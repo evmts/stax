@@ -41,26 +41,43 @@ export interface HostLayersOptions {
   readonly account: EthAddress
   readonly nodeMode?: NodeMode
   readonly chainId?: number
+  readonly initialBalanceWei?: bigint
+  readonly attestationSecret?: string
   readonly walletLayer?: Layer.Layer<WalletService>
   readonly nodeLayer?: Layer.Layer<StaxNode>
   readonly vfsLayer?: Layer.Layer<VfsService>
 }
 
+function generateSessionAttestationSecret(): string {
+  const bytes = new Uint8Array(32)
+  crypto.getRandomValues(bytes)
+  let hex = ""
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i]!.toString(16).padStart(2, "0")
+  }
+  return hex
+}
+
 /**
  * Pure DI boundary shared 100% between Web (`stack.tevm.sh`) and Electrobun (`apps/desktop`).
- * Swapping `walletLayer`, `nodeLayer`, `vfsLayer`, and `platform` changes runtime bindings
- * without touching a single line of Host UI or state-machine code.
+ * Shares a per-session cryptographic HMAC attestation secret between `StaxNode` and `WalletService`
+ * so every transaction approval cryptographically verifies the real local fork simulation receipt.
  */
 export function makeHostLayers(options: HostLayersOptions): Layer.Layer<HostServices> {
+  const attestationSecret = options.attestationSecret ?? generateSessionAttestationSecret()
   const platformLayer = Layer.succeed(HostPlatform, options.platform)
-  const walletLayer = options.walletLayer ?? WalletServiceMemory(options.account)
+  const walletLayer = options.walletLayer ?? WalletServiceMemory(options.account, attestationSecret)
   const nodeLayer =
     options.nodeLayer ??
     StaxNodeLayer({
       mode: options.nodeMode ?? "trusted_fork",
       chainId: options.chainId ?? 8453,
+      attestationSecret,
       initialAccounts: {
-        [options.account]: { balanceWei: 10_000_000_000_000_000_000n, nonce: 0 },
+        [options.account]: {
+          balanceWei: options.initialBalanceWei ?? 1_000_000_000_000_000_000n,
+          nonce: 0,
+        },
       },
     })
   const vfsLayer = options.vfsLayer ?? VfsServiceMemory
@@ -87,5 +104,6 @@ export function makeWebHostLayers(account: EthAddress, origin = "https://stack.t
     account,
     nodeMode: "trusted_fork",
     chainId: 8453,
+    initialBalanceWei: 1_000_000_000_000_000_000n,
   })
 }
