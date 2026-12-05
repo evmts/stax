@@ -225,6 +225,25 @@ button {
   opacity: 0.9;
 }
 
+.stax-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.stax-secondary-btn:hover {
+  background: var(--hover);
+}
+
 .stax-text-btn {
   display: inline-flex;
   align-items: center;
@@ -259,7 +278,7 @@ button {
 /* Conversation Stream */
 .stax-stream {
   flex: 1;
-  padding: 16px 0 180px;
+  padding: 16px 0 220px;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -353,10 +372,11 @@ button {
 }
 
 .stax-frame-head {
-  height: 40px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 6px 16px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   border-bottom: 1px solid var(--line);
 }
@@ -369,6 +389,7 @@ button {
   font-size: 16px;
   line-height: 24px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .stax-frame-ver {
@@ -379,6 +400,7 @@ button {
   font-size: 12px;
   line-height: 16px;
   color: var(--faint);
+  white-space: nowrap;
 }
 
 .stax-frame-ver:hover {
@@ -491,6 +513,87 @@ button {
   color: var(--ink);
   font-weight: 600;
   background: var(--hover);
+}
+
+/* JIT Custom App Controls (inline choices, presets, slippage, source preview, share link) */
+.stax-choice-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stax-value-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stax-chip-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.stax-chip-btn {
+  border: 1px solid var(--line);
+  background: transparent;
+  padding: 2px 8px;
+  border-radius: var(--r-ctl);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.stax-chip-btn:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+
+.stax-chip-btn[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--ink);
+  font-weight: 500;
+}
+
+.stax-source-box {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  background: var(--ground);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--ink);
+}
+
+.stax-share-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stax-name-input {
+  border: 1px solid var(--line-strong);
+  background: var(--ground);
+  padding: 6px 10px;
+  border-radius: var(--r-ctl);
+  font-size: 16px;
+  line-height: 24px;
+  width: 100%;
+  min-width: 0;
+}
+
+.stax-name-input:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* Blocked View (2px left danger rule, serif heading, zero red fill, zero bypass) */
@@ -659,6 +762,20 @@ button {
   }
   .stax-composer-dock[data-docked="bottom"] {
     padding: 10px 16px 16px;
+  }
+  .stax-frame-head {
+    padding: 6px 12px;
+    gap: 4px;
+  }
+  .stax-frame-head .stax-keyhint {
+    display: none;
+  }
+  .stax-frame-head .stax-text-btn {
+    padding: 0 4px;
+    height: 30px;
+  }
+  .stax-frame-head .stax-frame-ver {
+    padding: 2px 2px;
   }
   .stax-flat-row {
     grid-template-columns: 76px minmax(0, 1fr) auto;

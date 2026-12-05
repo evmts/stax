@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { UiSchema } from "@effect/ui"
+import { generateCustomSwapSource, sanitizeAppSlug } from "./jit.ts"
 import {
   INITIAL_PRACTICE_POOL,
   formatMicroToUsdc,
@@ -38,16 +39,38 @@ export type ThemeMode = typeof ThemeModeSchema.Type
 export const IntegrityStatusSchema = Schema.Literals(["idle", "verified", "blocked"])
 export type IntegrityStatus = typeof IntegrityStatusSchema.Type
 
-export const FirstRunStepSchema = Schema.Literals(["fresh", "opened", "swapped", "refused", "done"])
+export const FirstRunStepSchema = Schema.Literals([
+  "fresh",
+  "asked-swap",
+  "opened",
+  "swapped",
+  "saved",
+  "shared",
+  "refused",
+  "done",
+])
 export type FirstRunStep = typeof FirstRunStepSchema.Type
 
 export const McpClientSchema = Schema.Literals(["claude", "codex", "antigravity", "cli"])
 export type McpClient = typeof McpClientSchema.Type
 
+export const SwapVariantSchema = Schema.Literals(["published", "custom-jit"])
+export type SwapVariant = typeof SwapVariantSchema.Type
+
 export const EmbeddedFrameSchema = Schema.Struct({
   id: Schema.String,
   mountKey: Schema.String,
-  kind: Schema.Literals(["app", "explorer", "wallet-sim", "greenfield", "mcp", "tip-jar", "activity", "settings"]),
+  kind: Schema.Literals([
+    "app",
+    "custom-swap",
+    "explorer",
+    "wallet-sim",
+    "greenfield",
+    "mcp",
+    "tip-jar",
+    "activity",
+    "settings",
+  ]),
   title: Schema.String,
   uri: Schema.String,
   collapsed: Schema.optional(Schema.Boolean),
@@ -55,8 +78,27 @@ export const EmbeddedFrameSchema = Schema.Struct({
   verifiedFromChain: Schema.optional(Schema.Boolean),
   versionLabel: Schema.optional(Schema.String),
   proofOpen: Schema.optional(Schema.Boolean),
+  manifestDigest: Schema.optional(Schema.String),
+  shareUrl: Schema.optional(Schema.String),
+  staxUri: Schema.optional(Schema.String),
+  savedSlug: Schema.optional(Schema.String),
+  isShared: Schema.optional(Schema.Boolean),
+  sourceOpen: Schema.optional(Schema.Boolean),
 })
 export type EmbeddedFrame = typeof EmbeddedFrameSchema.Type
+
+export const SavedCustomAppSchema = Schema.Struct({
+  slug: Schema.String,
+  version: Schema.String,
+  slippageBps: Schema.Number,
+  defaultAmountEth: Schema.String,
+  manifestDigest: Schema.String,
+  staxUri: Schema.String,
+  shareUrl: Schema.String,
+  vfsPath: Schema.String,
+  shared: Schema.Boolean,
+})
+export type SavedCustomApp = typeof SavedCustomAppSchema.Type
 
 export const ChatEntrySchema = Schema.Struct({
   id: Schema.String,
@@ -67,6 +109,9 @@ export const ChatEntrySchema = Schema.Struct({
   cardFrameId: Schema.optional(Schema.String),
   detailsText: Schema.optional(Schema.String),
   matchedPreview: Schema.optional(Schema.Boolean),
+  offerSwapChoice: Schema.optional(Schema.Boolean),
+  shareUrl: Schema.optional(Schema.String),
+  staxUri: Schema.optional(Schema.String),
 })
 export type ChatEntry = typeof ChatEntrySchema.Type
 
@@ -108,6 +153,9 @@ export const ActivityEntrySchema = Schema.Struct({
 })
 export type ActivityEntry = typeof ActivityEntrySchema.Type
 
+export const ComposerSheetModeSchema = Schema.Literals(["none", "save-app", "share-app"])
+export type ComposerSheetMode = typeof ComposerSheetModeSchema.Type
+
 export const HostModelSchema = Schema.Struct({
   mode: HostModeSchema,
   theme: ThemeModeSchema,
@@ -124,6 +172,13 @@ export const HostModelSchema = Schema.Struct({
   poolEthReserveWeiStr: Schema.String,
   poolUsdcReserveMicroStr: Schema.String,
   swapAmountEth: Schema.String,
+  customSlippageBps: Schema.Number,
+  customAppNameDraft: Schema.String,
+  customAppSavedSlug: Schema.String,
+  customAppShared: Schema.Boolean,
+  customAppShareCopied: Schema.Boolean,
+  composerSheet: ComposerSheetModeSchema,
+  savedApps: Schema.Array(SavedCustomAppSchema),
   tipAmountEth: Schema.String,
   tipTotalEthWeiStr: Schema.String,
   walletDrawerOpen: Schema.Boolean,
@@ -154,10 +209,11 @@ export const HostModelSchema = Schema.Struct({
 export type HostModel = typeof HostModelSchema.Type
 
 export const SLASH_COMMANDS = [
-  { command: "/practice", description: "Try a swap with practice money" },
-  { command: "/build", description: "Connect your coding agent to build an app" },
-  { command: "/new tip-jar", description: "Create a local starter app right here" },
+  { command: "/swap", description: "Ask to swap ETH for USDC (install or build custom)" },
+  { command: "/build", description: "Connect your coding agent to build apps" },
+  { command: "/new tip-jar", description: "Build a custom local tip jar right here" },
   { command: "/activity", description: "See your transactions from this session" },
+  { command: "/refuse", description: "Preview a risky permission you should refuse" },
   { command: "/browser", description: "Return to the browser conversation" },
   { command: "/theme", description: "Switch between Paper and Night" },
   { command: "/about", description: "Version, security model, and audit report" },
@@ -166,7 +222,14 @@ export const SLASH_COMMANDS = [
 export const HostEvent = UiSchema.TaggedEnum({
   RequestedSwapPreview: { amountEth: Schema.String, isTip: Schema.Boolean },
   RequestedSignActivePreview: { trigger: Schema.Literals(["user", "agent"]) },
-  RequestedCopyMcp: { command: Schema.String },
+  RequestedInstallPublishedSwap: {},
+  RequestedSaveCustomApp: {
+    slug: Schema.String,
+    slippageBps: Schema.Number,
+    defaultAmountEth: Schema.String,
+    makeShareable: Schema.Boolean,
+  },
+  RequestedCopyText: { text: Schema.String, kind: Schema.Literals(["mcp", "share"]) },
   RequestedHostReverify: {},
 })
 
@@ -178,7 +241,43 @@ export const HostMsg = UiSchema.TaggedEnum({
   NavigateStaxUri: { uri: Schema.String },
   IntegrityVerified: { uri: Schema.String, digest: Schema.String },
   IntegrityBlocked: { uri: Schema.String, reason: Schema.String },
+  AskToSwap: { promptText: Schema.optional(Schema.String) },
   StartPractice: {},
+  RequestInstallPublishedSwap: {},
+  PublishedSwapInstalled: {
+    manifestDigest: Schema.String,
+    staxUri: Schema.String,
+    verifiedFiles: Schema.Number,
+  },
+  BuildCustomSwapJit: {},
+  SetCustomSlippageBps: { bps: Schema.Number },
+  ToggleCustomSource: { frameId: Schema.String },
+  OpenSaveAppSheet: {},
+  OpenShareAppSheet: {},
+  UpdateCustomAppNameDraft: { value: Schema.String },
+  SubmitSaveCustomApp: { makeShareable: Schema.optional(Schema.Boolean) },
+  CustomAppSealed: {
+    slug: Schema.String,
+    version: Schema.String,
+    manifestDigest: Schema.String,
+    staxUri: Schema.String,
+    shareUrl: Schema.String,
+    vfsPath: Schema.String,
+    shared: Schema.Boolean,
+  },
+  OpenSavedApp: { slug: Schema.String },
+  OpenVerifiedSharedApp: {
+    slug: Schema.String,
+    version: Schema.String,
+    slippageBps: Schema.Number,
+    defaultAmountEth: Schema.String,
+    manifestDigest: Schema.String,
+    staxUri: Schema.String,
+    shareUrl: Schema.String,
+    vfsPath: Schema.String,
+  },
+  RequestCopyShareLink: { shareUrl: Schema.String },
+  MarkShareCopied: {},
   UpdateSwapInput: { amountEth: Schema.String },
   UpdateTipInput: { amountEth: Schema.String },
   RequestSwapPreview: { isTip: Schema.optional(Schema.Boolean) },
@@ -238,39 +337,54 @@ export interface Recommendation {
   readonly leadText: string
   readonly buttonLabel: string
   readonly command: string
-  readonly kind: "start" | "risk" | "build" | "copy" | "publish"
+  readonly kind: "ask-swap" | "save" | "share" | "risk" | "build"
 }
 
 export function deriveRecommendation(model: HostModel): Recommendation | null {
   if (model.integrityStatus === "blocked") return null
+  if (model.composerSheet !== "none" || model.walletDrawerOpen) return null
   if (model.mode === "normal") {
     if (model.firstRun === "fresh") {
       return {
-        leadText: "Try it with practice money.",
-        buttonLabel: "Start",
-        command: "/practice",
-        kind: "start",
+        leadText: "Ask to swap with practice money.",
+        buttonLabel: "Ask to swap",
+        command: "/swap",
+        kind: "ask-swap",
       }
     }
-    if (model.firstRun === "swapped") {
+    const hasCustom = model.frames.some((f) => f.id === "custom-swap-main")
+    if (model.firstRun === "swapped" && hasCustom && !model.customAppSavedSlug) {
       return {
-        leadText: "Now see one you should refuse.",
+        leadText: "Want to keep this custom swap app?",
+        buttonLabel: "Save app",
+        command: "/save",
+        kind: "save",
+      }
+    }
+    if (model.firstRun === "saved" && model.customAppSavedSlug && !model.customAppShared) {
+      return {
+        leadText: `Saved "${model.customAppSavedSlug}" locally. Want to share it?`,
+        buttonLabel: "Make shareable",
+        command: "/share",
+        kind: "share",
+      }
+    }
+    if (model.firstRun === "swapped" || model.firstRun === "shared") {
+      return {
+        leadText: "Now see a transaction you should refuse.",
         buttonLabel: "Show me",
-        command: "/refuse-demo",
+        command: "/refuse",
         kind: "risk",
       }
     }
     if (model.firstRun === "refused") {
       return {
-        leadText: "That app is 180 lines. Your coding agent can build one here.",
-        buttonLabel: "Build an app",
+        leadText: "Your own coding agent can build apps here too.",
+        buttonLabel: "Connect an agent",
         command: "/build",
         kind: "build",
       }
     }
-    return null
-  }
-  if (!model.projectName) {
     return null
   }
   return null
@@ -282,9 +396,9 @@ export type ResolvedInput =
   | { readonly kind: "stax_uri"; readonly uri: string }
   | { readonly kind: "address"; readonly address: string }
   | { readonly kind: "tx_hash"; readonly hash: string }
+  | { readonly kind: "swap_intent"; readonly text: string; readonly amountEth?: string }
   | { readonly kind: "freeform"; readonly text: string }
 
-/** Deterministic input parser — zero keyword-matching heuristics. */
 export function resolveInput(raw: string): ResolvedInput {
   const trimmed = raw.trim()
   if (!trimmed) return { kind: "empty" }
@@ -294,13 +408,25 @@ export function resolveInput(raw: string): ResolvedInput {
   }
   if (/^0x[0-9a-fA-F]{64}$/.test(trimmed)) return { kind: "tx_hash", hash: trimmed }
   if (/^0x[0-9a-fA-F]{40}$/.test(trimmed)) return { kind: "address", address: trimmed }
+  const swapMatch = /\bswap\b/i.test(trimmed)
+  if (swapMatch) {
+    const numMatch = trimmed.match(/(\d+(?:\.\d+)?)\s*eth/i)
+    return numMatch?.[1]
+      ? { kind: "swap_intent", text: trimmed, amountEth: numMatch[1] }
+      : { kind: "swap_intent", text: trimmed }
+  }
   return { kind: "freeform", text: trimmed }
 }
 
-export function getFilteredCommands(query: string) {
+export function getFilteredCommands(query: string, savedApps: ReadonlyArray<SavedCustomApp> = []) {
+  const dynamicSaved = savedApps.map((app) => ({
+    command: `/open ${app.slug}`,
+    description: app.shared ? `Open your shareable app (${app.slug})` : `Open your saved app (${app.slug})`,
+  }))
+  const all = [...dynamicSaved, ...SLASH_COMMANDS]
   const q = query.trim().toLowerCase()
-  if (!q || q === "/") return SLASH_COMMANDS
-  return SLASH_COMMANDS.filter(
+  if (!q || q === "/") return all
+  return all.filter(
     (c) => c.command.toLowerCase().includes(q) || c.description.toLowerCase().includes(q),
   )
 }
@@ -315,6 +441,27 @@ export function computeLiveSwapQuoteDisplay(model: HostModel): string {
     nonce: model.activity.length,
   })
   return formatMicroToUsdc(out)
+}
+
+export function computeMinReceivedUsdcDisplay(model: HostModel): string {
+  const wei = parseEthToWei(model.swapAmountEth)
+  if (!wei) return "0.00"
+  const out = quoteEthForUsdcMicro(wei, {
+    ethReserveWei: BigInt(model.poolEthReserveWeiStr),
+    usdcReserveMicro: BigInt(model.poolUsdcReserveMicroStr),
+    userUsdcMicro: BigInt(model.usdcBalanceMicroStr),
+    nonce: model.activity.length,
+  })
+  const minOut = (out * BigInt(10_000 - model.customSlippageBps)) / 10_000n
+  return formatMicroToUsdc(minOut)
+}
+
+export function getCustomSwapSourcePreview(model: HostModel): string {
+  return generateCustomSwapSource(model.customAppSavedSlug || "custom-swap", {
+    slippageBps: model.customSlippageBps,
+    quickPresets: ["0.05", "0.1", "0.25"],
+    defaultAmountEth: model.swapAmountEth || "0.1",
+  })
 }
 
 export function formatMcpCommand(client: McpClient, endpoint: string): string {
@@ -347,6 +494,13 @@ export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): Host
     poolEthReserveWeiStr: INITIAL_PRACTICE_POOL.ethReserveWei.toString(),
     poolUsdcReserveMicroStr: INITIAL_PRACTICE_POOL.usdcReserveMicro.toString(),
     swapAmountEth: "0.1",
+    customSlippageBps: 50,
+    customAppNameDraft: "my-swap",
+    customAppSavedSlug: "",
+    customAppShared: false,
+    customAppShareCopied: false,
+    composerSheet: "none",
+    savedApps: [],
     tipAmountEth: "0.01",
     tipTotalEthWeiStr: "0",
     walletDrawerOpen: false,
@@ -399,7 +553,6 @@ function withActiveStream(model: HostModel, next: ReadonlyArray<ChatEntry>): Hos
   return model.mode === "normal" ? { ...model, chat: next } : { ...model, creatorChat: next }
 }
 
-/** One live view at a time: opening a view collapses earlier views into 40px single-line stubs. */
 function openSingleView(frames: ReadonlyArray<EmbeddedFrame>, nextFrame: EmbeddedFrame): ReadonlyArray<EmbeddedFrame> {
   const exists = frames.some((f) => f.id === nextFrame.id)
   if (exists) {
@@ -422,17 +575,34 @@ function appendSystemLine(model: HostModel, text: string, extra?: Partial<ChatEn
 }
 
 function runCommand(model: HostModel, rawCommand: string): HostModel {
-  const cmd = rawCommand.trim().toLowerCase()
+  const trimmed = rawCommand.trim()
+  const cmd = trimmed.toLowerCase()
   const base: HostModel = {
     ...model,
     composerDraft: "",
     commandPaletteOpen: false,
     commandQuery: "",
     commandIndex: 0,
+    composerSheet: "none",
     lastPolicyError: "",
   }
-  if (cmd === "/practice" || cmd === "/swap" || cmd.startsWith("/open")) {
-    return updateHostModel(base, { _tag: "StartPractice" })
+  if (cmd === "/swap" || cmd === "/practice") {
+    return updateHostModel(base, { _tag: "AskToSwap" })
+  }
+  if (cmd.startsWith("/open ")) {
+    const slug = sanitizeAppSlug(trimmed.slice(6))
+    const saved = base.savedApps.find((a) => a.slug === slug)
+    if (saved) return updateHostModel(base, { _tag: "OpenSavedApp", slug })
+    return updateHostModel(base, { _tag: "AskToSwap", promptText: `Open ${trimmed.slice(6).trim()}` })
+  }
+  if (cmd === "/save") {
+    return updateHostModel(base, { _tag: "OpenSaveAppSheet" })
+  }
+  if (cmd === "/share") {
+    return updateHostModel(base, { _tag: "OpenShareAppSheet" })
+  }
+  if (cmd === "/refuse") {
+    return updateHostModel(base, { _tag: "ShowRiskyApprovalBeat", nowMs: base.nowMs || Date.now() })
   }
   if (cmd === "/theme") {
     return updateHostModel(base, { _tag: "ToggleTheme" })
@@ -475,9 +645,7 @@ function runCommand(model: HostModel, rawCommand: string): HostModel {
     }
     const alreadyInChat = base.chat.some((e) => e.cardFrameId === "explorer-main")
     const updatedFrames = openSingleView(base.frames, expFrame)
-    if (alreadyInChat) {
-      return { ...base, mode: "normal", frames: updatedFrames }
-    }
+    if (alreadyInChat) return { ...base, mode: "normal", frames: updatedFrames }
     return appendSystemLine(
       { ...base, mode: "normal", frames: updatedFrames },
       base.activity.length === 0
@@ -489,13 +657,13 @@ function runCommand(model: HostModel, rawCommand: string): HostModel {
   if (cmd === "/about") {
     return appendSystemLine(
       base,
-      "Stax local-first Ethereum host. Runs apps against a local copy of Base and simulates transactions before signing. Full verification audit is at /audit/report.html.",
+      "Stax local-first Ethereum host. Runs apps against a local copy of Base, builds apps just in time, and simulates transactions before signing. Full verification audit is at /audit/report.html.",
     )
   }
   if (cmd === "/publish") {
     return updateHostModel(base, { _tag: "RequestPublishReview", nowMs: base.nowMs || Date.now() })
   }
-  return appendSystemLine(base, `Unknown command "${rawCommand.trim()}". Type / to see available commands.`)
+  return appendSystemLine(base, `Unknown command "${trimmed}". Type / to see available commands.`)
 }
 
 export function isRiskyApproval(sim: PendingSimulation | null): boolean {
@@ -503,22 +671,13 @@ export function isRiskyApproval(sim: PendingSimulation | null): boolean {
   return sim.kind === "risky-approval" || sim.kind === "publish" || sim.funds === "real"
 }
 
-/**
- * Pure state transition function enforcing Stax Host invariants:
- * - Fail-closed verification: ONLY `IntegrityVerified` may enter `verified`.
- * - Hard-fail integrity block clears verified state with zero bypasses.
- * - `MaximizeFrame`, `MinimizeFrame`, and `ApproveWalletTx` are strictly `personOnly`.
- * - Risky/real-funds/publish approvals require deliberate chord (`forceChord`) after 600ms arm delay.
- * - Maximizing or minimizing NEVER remounts frames (`frames` array & `mountKey` stay intact).
- * - Toasts suppress noise below `TOAST_THRESHOLD_MS` (300ms).
- */
 export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
   switch (msg._tag) {
     case "SetMode": {
       if (msg.mode === "creator" && model.creatorChat.length === 0) {
         return runCommand(model, "/build")
       }
-      return { ...model, mode: msg.mode, maximizedFrameId: null, lastPolicyError: "" }
+      return { ...model, mode: msg.mode, maximizedFrameId: null, composerSheet: "none", lastPolicyError: "" }
     }
 
     case "ToggleTheme":
@@ -554,45 +713,296 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         integrityBlockReason: msg.reason,
         walletDrawerOpen: false,
         pendingSimulation: null,
+        composerSheet: "none",
       }
 
-    case "StartPractice": {
+    case "AskToSwap": {
+      const promptText = msg.promptText?.trim() || `Swap ${model.swapAmountEth} ETH for USDC`
+      const stream = model.chat
+      const withUser: HostModel = {
+        ...model,
+        mode: "normal",
+        firstRun: model.firstRun === "fresh" ? "asked-swap" : model.firstRun,
+        composerDraft: "",
+        commandPaletteOpen: false,
+        composerSheet: "none",
+        lastPolicyError: "",
+        chat: [...stream, { id: `u-${stream.length + 1}`, role: "user", text: promptText }],
+      }
+      return appendSystemLine(
+        withUser,
+        "You do not have a swap app installed yet. You can install the published Swap app, or build a custom one right now.",
+        { offerSwapChoice: true },
+      )
+    }
+
+    case "StartPractice":
+      return updateHostModel(model, { _tag: "AskToSwap" })
+
+    case "RequestInstallPublishedSwap":
+      return { ...model, lastPolicyError: "" }
+
+    case "PublishedSwapInstalled": {
       const swapFrame: EmbeddedFrame = {
         id: "swap-main",
         mountKey: "mount:swap-main",
         kind: "app",
         title: "Swap",
-        uri: "swap.stax.eth",
+        uri: msg.staxUri,
         collapsed: false,
-        verifiedFromChain: false,
-        versionLabel: "practice",
+        verifiedFromChain: true,
+        versionLabel: "1.4.0",
+        manifestDigest: msg.manifestDigest,
+        staxUri: msg.staxUri,
       }
-      const nextFrames = openSingleView(model.frames, swapFrame)
-      const hasSwap = model.chat.some((e) => e.cardFrameId === "swap-main")
+      const clearedChoice = model.chat.map((e) => (e.offerSwapChoice ? { ...e, offerSwapChoice: false } : e))
       const nextBase: HostModel = {
         ...model,
         mode: "normal",
         walletActive: true,
-        firstRun: model.firstRun === "fresh" ? "opened" : model.firstRun,
-        frames: nextFrames,
-        composerDraft: "",
-        commandPaletteOpen: false,
-        commandQuery: "",
+        firstRun: model.firstRun === "fresh" || model.firstRun === "asked-swap" ? "opened" : model.firstRun,
+        chat: clearedChoice,
+        frames: openSingleView(model.frames, swapFrame),
         lastPolicyError: "",
       }
-      if (hasSwap) return nextBase
       return appendSystemLine(
         nextBase,
-        `Practice wallet ready. It holds ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH and exists only on this computer.`,
+        `Installed Swap 1.4.0 (${msg.verifiedFiles} files verified). Practice wallet ready with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH.`,
         { cardFrameId: "swap-main" },
       )
     }
+
+    case "BuildCustomSwapJit": {
+      const slug = model.customAppSavedSlug
+      const customFrame: EmbeddedFrame = {
+        id: "custom-swap-main",
+        mountKey: "mount:custom-swap-main",
+        kind: "custom-swap",
+        title: slug || "Custom swap",
+        uri: slug ? `stax://local/${slug}@0.1.0` : "stax://jit/custom-swap",
+        collapsed: false,
+        verifiedFromChain: model.customAppShared,
+        versionLabel: model.customAppShared ? "0.1.0 · shareable" : slug ? "saved" : "custom · unsaved",
+        savedSlug: slug || undefined,
+        isShared: model.customAppShared,
+      }
+      const clearedChoice = model.chat.map((e) => (e.offerSwapChoice ? { ...e, offerSwapChoice: false } : e))
+      const hasCard = clearedChoice.some((e) => e.cardFrameId === "custom-swap-main")
+      const nextBase: HostModel = {
+        ...model,
+        mode: "normal",
+        walletActive: true,
+        firstRun: model.firstRun === "fresh" || model.firstRun === "asked-swap" ? "opened" : model.firstRun,
+        chat: clearedChoice,
+        frames: openSingleView(model.frames, customFrame),
+        composerSheet: "none",
+        lastPolicyError: "",
+      }
+      if (hasCard) return nextBase
+      return appendSystemLine(
+        nextBase,
+        `Built a custom swap app just in time with quick ETH presets and a ${(model.customSlippageBps / 100).toFixed(1)}% slippage guard. Practice wallet holds ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH locally.`,
+        { cardFrameId: "custom-swap-main" },
+      )
+    }
+
+    case "SetCustomSlippageBps":
+      return {
+        ...model,
+        customSlippageBps: msg.bps,
+        walletDrawerOpen: false,
+        pendingSimulation: null,
+      }
+
+    case "ToggleCustomSource":
+      return {
+        ...model,
+        frames: model.frames.map((f) => (f.id === msg.frameId ? { ...f, sourceOpen: !f.sourceOpen } : f)),
+      }
+
+    case "OpenSaveAppSheet":
+      return {
+        ...model,
+        composerSheet: "save-app",
+        walletDrawerOpen: false,
+        commandPaletteOpen: false,
+        customAppNameDraft: model.customAppSavedSlug || model.customAppNameDraft || "my-swap",
+        lastPolicyError: "",
+      }
+
+    case "OpenShareAppSheet":
+      return {
+        ...model,
+        composerSheet: "share-app",
+        walletDrawerOpen: false,
+        commandPaletteOpen: false,
+        customAppNameDraft: model.customAppSavedSlug || model.customAppNameDraft || "my-swap",
+        lastPolicyError: "",
+      }
+
+    case "UpdateCustomAppNameDraft":
+      return { ...model, customAppNameDraft: msg.value, lastPolicyError: "" }
+
+    case "SubmitSaveCustomApp":
+      return { ...model, lastPolicyError: "" }
+
+    case "CustomAppSealed": {
+      const record: SavedCustomApp = {
+        slug: msg.slug,
+        version: msg.version,
+        slippageBps: model.customSlippageBps,
+        defaultAmountEth: model.swapAmountEth,
+        manifestDigest: msg.manifestDigest,
+        staxUri: msg.staxUri,
+        shareUrl: msg.shareUrl,
+        vfsPath: msg.vfsPath,
+        shared: msg.shared,
+      }
+      const nextSaved = [record, ...model.savedApps.filter((a) => a.slug !== msg.slug)]
+      const nextFrames = model.frames.map((f) =>
+        f.id === "custom-swap-main"
+          ? {
+              ...f,
+              title: msg.slug,
+              uri: msg.staxUri,
+              savedSlug: msg.slug,
+              isShared: msg.shared,
+              verifiedFromChain: msg.shared,
+              manifestDigest: msg.manifestDigest,
+              staxUri: msg.staxUri,
+              shareUrl: msg.shareUrl,
+              versionLabel: msg.shared ? `${msg.version} · shareable` : `${msg.version} · saved`,
+            }
+          : f,
+      )
+      const nextBase: HostModel = {
+        ...model,
+        composerSheet: "none",
+        customAppNameDraft: msg.slug,
+        customAppSavedSlug: msg.slug,
+        customAppShared: msg.shared,
+        customAppShareCopied: false,
+        savedApps: nextSaved,
+        frames: nextFrames,
+        firstRun: msg.shared ? "shared" : "saved",
+        lastPolicyError: "",
+      }
+      if (msg.shared) {
+        return appendSystemLine(
+          nextBase,
+          `Sealed "${msg.slug}" (${msg.version}) and made it shareable. Anyone with this link verifies the exact same files before running it.`,
+          {
+            shareUrl: msg.shareUrl,
+            staxUri: msg.staxUri,
+            detailsText: `Seal ${msg.manifestDigest} · Stored at ${msg.vfsPath}`,
+          },
+        )
+      }
+      return appendSystemLine(
+        nextBase,
+        `Saved "${msg.slug}" to this computer. Reopen it anytime with /open ${msg.slug}, or make it shareable.`,
+        {
+          detailsText: `Seal ${msg.manifestDigest} · Stored at ${msg.vfsPath}`,
+        },
+      )
+    }
+
+    case "OpenSavedApp": {
+      const saved = model.savedApps.find((a) => a.slug === msg.slug)
+      if (!saved) return appendSystemLine(model, `No saved app named "${msg.slug}".`)
+      const frame: EmbeddedFrame = {
+        id: "custom-swap-main",
+        mountKey: "mount:custom-swap-main",
+        kind: "custom-swap",
+        title: saved.slug,
+        uri: saved.staxUri,
+        collapsed: false,
+        verifiedFromChain: saved.shared,
+        manifestDigest: saved.manifestDigest,
+        staxUri: saved.staxUri,
+        shareUrl: saved.shareUrl,
+        savedSlug: saved.slug,
+        isShared: saved.shared,
+        versionLabel: saved.shared ? `${saved.version} · shareable` : `${saved.version} · saved`,
+      }
+      const nextBase: HostModel = {
+        ...model,
+        mode: "normal",
+        walletActive: true,
+        customSlippageBps: saved.slippageBps,
+        swapAmountEth: saved.defaultAmountEth,
+        customAppSavedSlug: saved.slug,
+        customAppShared: saved.shared,
+        frames: openSingleView(model.frames, frame),
+      }
+      if (model.chat.some((e) => e.cardFrameId === "custom-swap-main")) return nextBase
+      return appendSystemLine(nextBase, `Opened your saved app "${saved.slug}".`, {
+        cardFrameId: "custom-swap-main",
+      })
+    }
+
+    case "OpenVerifiedSharedApp": {
+      const record: SavedCustomApp = {
+        slug: msg.slug,
+        version: msg.version,
+        slippageBps: msg.slippageBps,
+        defaultAmountEth: msg.defaultAmountEth,
+        manifestDigest: msg.manifestDigest,
+        staxUri: msg.staxUri,
+        shareUrl: msg.shareUrl,
+        vfsPath: msg.vfsPath,
+        shared: true,
+      }
+      const nextSaved = [record, ...model.savedApps.filter((a) => a.slug !== msg.slug)]
+      const frame: EmbeddedFrame = {
+        id: "custom-swap-main",
+        mountKey: "mount:custom-swap-main",
+        kind: "custom-swap",
+        title: msg.slug,
+        uri: msg.staxUri,
+        collapsed: false,
+        verifiedFromChain: true,
+        manifestDigest: msg.manifestDigest,
+        staxUri: msg.staxUri,
+        shareUrl: msg.shareUrl,
+        savedSlug: msg.slug,
+        isShared: true,
+        versionLabel: `${msg.version} · shareable`,
+      }
+      const nextBase: HostModel = {
+        ...model,
+        mode: "normal",
+        walletActive: true,
+        firstRun: "opened",
+        customSlippageBps: msg.slippageBps,
+        swapAmountEth: msg.defaultAmountEth,
+        customAppNameDraft: msg.slug,
+        customAppSavedSlug: msg.slug,
+        customAppShared: true,
+        savedApps: nextSaved,
+        frames: openSingleView(model.frames, frame),
+        lastPolicyError: "",
+      }
+      return appendSystemLine(
+        nextBase,
+        `Opened "${msg.slug}" (${msg.version}) from share link. Files match the link seal.`,
+        {
+          cardFrameId: "custom-swap-main",
+          detailsText: `Seal ${msg.manifestDigest} · Stored at ${msg.vfsPath}`,
+        },
+      )
+    }
+
+    case "RequestCopyShareLink":
+      return { ...model, customAppShareCopied: true }
+
+    case "MarkShareCopied":
+      return { ...model, customAppShareCopied: true }
 
     case "UpdateSwapInput":
       return {
         ...model,
         swapAmountEth: msg.amountEth,
-        // Editing immediately invalidates any open stale preview
         walletDrawerOpen: false,
         pendingSimulation: null,
         lastPolicyError: "",
@@ -626,6 +1036,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         walletDrawerOpen: true,
         pendingSimulation: msg.simulation,
         commandPaletteOpen: false,
+        composerSheet: "none",
         lastPolicyError: "",
       }
 
@@ -634,6 +1045,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         ...model,
         walletDrawerOpen: true,
         commandPaletteOpen: false,
+        composerSheet: "none",
         lastPolicyError: "",
         pendingSimulation: {
           receiptId: "risk-demo-1",
@@ -654,6 +1066,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         ...model,
         walletDrawerOpen: true,
         commandPaletteOpen: false,
+        composerSheet: "none",
         lastPolicyError: "",
         pendingSimulation: {
           receiptId: "publish-tip-jar-0.1.0",
@@ -680,7 +1093,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
       if (wasRisk) {
         return appendSystemLine(
-          { ...cleared, firstRun: model.firstRun === "swapped" ? "refused" : model.firstRun },
+          { ...cleared, firstRun: "refused" },
           "Refused. Nothing changed.",
         )
       }
@@ -752,9 +1165,18 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       const nextTipTotal = msg.tipAddedWeiStr
         ? (BigInt(model.tipTotalEthWeiStr) + BigInt(msg.tipAddedWeiStr)).toString()
         : model.tipTotalEthWeiStr
+      const targetFrameId = msg.isTip
+        ? "tip-jar-main"
+        : model.frames.some((f) => f.id === "custom-swap-main" && f.collapsed !== true)
+          ? "custom-swap-main"
+          : "swap-main"
       const nextFrames = model.frames.map((f) =>
-        f.id === (msg.isTip ? "tip-jar-main" : "swap-main") ? { ...f, lastSummary: summary } : f,
+        f.id === targetFrameId ? { ...f, lastSummary: summary } : f,
       )
+      const nextFirstRun: FirstRunStep =
+        !msg.isTip && (model.firstRun === "fresh" || model.firstRun === "asked-swap" || model.firstRun === "opened")
+          ? "swapped"
+          : model.firstRun
       const nextModel: HostModel = {
         ...model,
         walletDrawerOpen: false,
@@ -765,7 +1187,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         poolEthReserveWeiStr: msg.nextPoolEthWeiStr,
         poolUsdcReserveMicroStr: msg.nextPoolUsdcMicroStr,
         tipTotalEthWeiStr: nextTipTotal,
-        firstRun: !msg.isTip && (model.firstRun === "fresh" || model.firstRun === "opened") ? "swapped" : model.firstRun,
+        firstRun: nextFirstRun,
         activity: [nextActivity, ...model.activity],
         frames: nextFrames,
         lastPolicyError: "",
@@ -885,7 +1307,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
     }
 
     case "MoveCommandIndex": {
-      const filtered = getFilteredCommands(model.commandQuery)
+      const filtered = getFilteredCommands(model.commandQuery, model.savedApps)
       if (filtered.length === 0) return model
       const nextIdx = (model.commandIndex + msg.delta + filtered.length) % filtered.length
       return { ...model, commandIndex: nextIdx }
@@ -893,25 +1315,32 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
 
     case "SubmitComposer": {
       if (model.commandPaletteOpen) {
-        const filtered = getFilteredCommands(model.commandQuery)
+        const filtered = getFilteredCommands(model.commandQuery, model.savedApps)
         const picked = filtered[model.commandIndex] ?? filtered[0]
         if (picked) return runCommand(model, picked.command)
       }
       const parsed = resolveInput(model.composerDraft)
       if (parsed.kind === "empty") {
+        if (model.mode === "normal" && model.chat.some((e) => e.offerSwapChoice === true)) {
+          return updateHostModel(model, { _tag: "BuildCustomSwapJit" })
+        }
         const rec = deriveRecommendation(model)
         if (!rec) return model
-        if (rec.kind === "start") return runCommand(model, rec.command)
+        if (rec.kind === "ask-swap") return updateHostModel(model, { _tag: "AskToSwap" })
+        if (rec.kind === "save") return updateHostModel(model, { _tag: "OpenSaveAppSheet" })
+        if (rec.kind === "share") return updateHostModel(model, { _tag: "OpenShareAppSheet" })
         if (rec.kind === "build") return runCommand(model, "/build")
         if (rec.kind === "risk") return updateHostModel(model, { _tag: "ShowRiskyApprovalBeat", nowMs: model.nowMs || Date.now() })
-        if (rec.kind === "copy") return updateHostModel(model, { _tag: "MarkMcpCopied" })
-        if (rec.kind === "publish") return updateHostModel(model, { _tag: "RequestPublishReview", nowMs: model.nowMs || Date.now() })
         return model
       }
       if (parsed.kind === "command") return runCommand(model, parsed.command)
+      if (parsed.kind === "swap_intent") {
+        const withAmount = parsed.amountEth ? { ...model, swapAmountEth: parsed.amountEth } : model
+        return updateHostModel(withAmount, { _tag: "AskToSwap", promptText: parsed.text })
+      }
       if (parsed.kind === "stax_uri") {
         if (parsed.uri === "tip-jar") return updateHostModel(model, { _tag: "CreateLocalTipJar" })
-        return updateHostModel(model, { _tag: "StartPractice" })
+        return updateHostModel(model, { _tag: "AskToSwap", promptText: `Open ${parsed.uri}` })
       }
       if (parsed.kind === "address" || parsed.kind === "tx_hash") {
         const stream = activeStream(model)
@@ -921,7 +1350,6 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         )
         return runCommand(withUser, "/activity")
       }
-      // Honest response when no agent is connected (zero fake chatbot replies!)
       const stream = activeStream(model)
       const withUser = withActiveStream(
         { ...model, composerDraft: "", commandPaletteOpen: false },
@@ -929,7 +1357,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       )
       return appendSystemLine(
         withUser,
-        "No agent is connected, so Stax cannot answer freeform questions. It can open apps, addresses, or transactions, or pair your coding agent with /build.",
+        "No agent is connected, so Stax cannot answer freeform questions. Ask to swap, open an address, or pair your coding agent with /build.",
       )
     }
 
@@ -959,7 +1387,15 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
 
     case "DismissOverlay":
       if (model.commandPaletteOpen) {
-        return { ...model, commandPaletteOpen: false, commandQuery: "", composerDraft: model.composerDraft === "/" ? "" : model.composerDraft }
+        return {
+          ...model,
+          commandPaletteOpen: false,
+          commandQuery: "",
+          composerDraft: model.composerDraft === "/" ? "" : model.composerDraft,
+        }
+      }
+      if (model.composerSheet !== "none") {
+        return { ...model, composerSheet: "none", lastPolicyError: "" }
       }
       if (model.walletDrawerOpen) {
         return updateHostModel(model, { _tag: "CancelWalletTx" })

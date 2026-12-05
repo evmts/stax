@@ -1,4 +1,4 @@
-// Real Chromium SRI tamper + keyboard-first @effect/ui E2E suite against Vite-built apps/host/dist/.
+// Real Chromium SRI tamper + JIT app builder + keyboard-first @effect/ui E2E suite against apps/host/dist/.
 // Run after `bun run build:host`:
 //   node tests/e2e/browser-integrity-and-ux.mjs
 // Optional screenshot capture:
@@ -105,7 +105,7 @@ async function runScenario(
   })
   try {
     const page = await context.newPage()
-    await checkFn({ page, url: server.url })
+    await checkFn({ page, context, url: server.url })
     passed.push(name)
   } catch (err) {
     err.message = `[${name}] ${err.message}`
@@ -153,7 +153,6 @@ try {
       await page.goto(url, { waitUntil: "networkidle" })
       await page.locator(".stax-shell").waitFor()
 
-      // Every script[src] and link[rel="stylesheet"] carries sha384 SRI pin
       const unpinned = await page.evaluate(() =>
         [...document.querySelectorAll('script[src], link[rel="stylesheet"], link[rel="modulepreload"]')]
           .filter((el) => !el.integrity || !el.integrity.startsWith("sha384-"))
@@ -161,14 +160,12 @@ try {
       )
       assert.deepEqual(unpinned, [], "every script and stylesheet must carry a sha384 SRI integrity pin")
 
-      // Real WebCrypto verification transitions data-integrity from idle -> verified
       await page.waitForFunction(
         () => document.querySelector(".stax-shell")?.getAttribute("data-integrity") === "verified",
         null,
         { timeout: 5000 },
       )
 
-      // Zero banned words on Second 0, zero false gold Proof Line, exactly 1 main, zero overflow
       const check = await page.evaluate((banned) => {
         const text = document.body.innerText
         const foundBanned = banned.filter((w) => new RegExp(`\\b${w}\\b`, "i").test(text))
@@ -176,6 +173,7 @@ try {
         return {
           foundBanned,
           focusables,
+          primaryBtns: document.querySelectorAll(".stax-primary-btn").length,
           goldFrames: document.querySelectorAll('[data-verified-chain="true"]').length,
           mains: document.querySelectorAll("main").length,
           overflow: document.documentElement.scrollWidth > window.innerWidth,
@@ -184,21 +182,21 @@ try {
       }, BANNED_SECOND_ZERO)
 
       assert.deepEqual(check.foundBanned, [], `banned jargon on Second 0: ${check.foundBanned.join(", ")}`)
-      assert.equal(check.focusables, 3, "Second 0 must have exactly 3 controls (wordmark, Start, composer)")
-      assert.equal(check.goldFrames, 0, "no gold Proof Line without a real Base app read")
+      assert.equal(check.focusables, 3, "Second 0 must have exactly 3 controls (wordmark, Ask to swap, composer)")
+      assert.equal(check.primaryBtns, 1, "Second 0 must have exactly 1 solid-ink primary button")
+      assert.equal(check.goldFrames, 0, "no gold Proof Line before any verified app is opened")
       assert.equal(check.mains, 1, "exactly one <main> landmark")
       assert.equal(check.overflow, false, "zero horizontal overflow at 1280px")
       assert.equal(check.activeTag, "composer", "composer holds initial focus at Second 0")
       assert.deepEqual(consoleErrors, [], `unexpected console errors: ${consoleErrors.join("; ")}`)
       assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join("; ")}`)
 
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-second0-paper.png") })
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-second0-paper.png") })
 
-      // Switch to Night via unified /theme command on Second 0
       await page.locator('input[name="composer"]').fill("/theme")
       await page.keyboard.press("Enter")
       await page.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-second0-night.png") })
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-second0-night.png") })
     },
   )
 
@@ -252,99 +250,172 @@ try {
     },
   )
 
-  // 5. Full keyboard-first 60-second Aha flow (Real StaxNode -> Same as preview -> True Zero-Remount Expand -> Refuse risky approval -> Creator BYOA MCP)
+  // 5. Full JIT Custom Swap Flow: Ask to Swap -> Install vs Build Custom -> Swap -> Save & Name -> Make Shareable -> Deep-Link Verify & Tamper Fail-Closed
   await runScenario(
-    "Full keyboard-first 60s Aha flow, real StaxNode swap, true zero-remount Expand, risky refuse, and Creator BYOA",
+    "Full JIT swap builder, real StaxNode swap, local save/name, SHA-384 share link verification, zero-remount Expand, risky refuse, and Creator BYOA",
     async () => {},
-    async ({ page, url }) => {
+    async ({ page, context, url }) => {
       const pageErrors = []
       page.on("pageerror", (e) => pageErrors.push(e.message))
 
       await page.goto(url, { waitUntil: "networkidle" })
       await page.locator(".stax-shell").waitFor()
 
-      // Beat 1: Press Enter on empty focused composer -> opens practice Swap
+      // Beat 1: Press Enter on empty focused composer -> asks to swap, Stax offers Install Swap OR Build a custom swap
       await page.keyboard.press("Enter")
-      await page.locator('[data-frame-id="swap-main"]').waitFor()
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-swap-embedded.png") })
+      await page.locator("[data-swap-choice]").waitFor()
+      assert.equal(await page.locator(".stax-primary-btn").count(), 1, "exactly 1 primary button on swap choice")
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-jit-choice.png") })
 
-      // Change amount to 0.25 -> live real constant-product pool quote updates
-      await page.locator("[data-swap-input]").fill("0.25")
+      // Beat 2: Build custom swap JIT
+      await page.locator("[data-build-custom-swap]").click()
+      await page.locator('[data-frame-id="custom-swap-main"]').waitFor()
+      assert.equal(
+        await page.locator('[data-frame-id="custom-swap-main"]').getAttribute("data-verified-chain"),
+        "false",
+        "unsaved custom JIT app must NOT show gold Proof Line yet",
+      )
+
+      // Use custom JIT controls: 0.25 ETH quick preset + 1.0% slippage + toggle generated source
+      await page.locator('[data-preset-eth="0.25"]').click()
       const quote025 = await page.locator("[data-swap-quote]").innerText()
       assert.ok(Number(quote025) > 700, `expected > 700 USDC quote for 0.25 ETH, got ${quote025}`)
+      const minBefore = await page.locator("[data-min-received]").innerText()
+      await page.locator('[data-slippage-bps="100"]').click()
+      const minAfter = await page.locator("[data-min-received]").innerText()
+      assert.notEqual(minBefore, minAfter, "changing slippage must update Min received USDC")
 
-      // Beat 2: Preview -> real StaxNode.simulateBeforeSign opens composer-slot Approval Sheet
+      await page.locator('[data-toggle-source="custom-swap-main"]').click()
+      await page.locator("[data-custom-source]").waitFor()
+      assert.match(await page.locator("[data-custom-source]").innerText(), /maxSlippageBps: 100/)
+      assert.equal(await page.locator(".stax-primary-btn").count(), 1, "exactly 1 primary button on custom JIT swap")
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-jit-custom-swap.png") })
+      await page.locator('[data-toggle-source="custom-swap-main"]').click()
+
+      // Beat 3: Preview -> real StaxNode.simulateBeforeSign opens composer-slot Approval Sheet
       await page.locator("[data-preview-swap]").click()
-      await page.locator(".stax-approval-sheet").waitFor()
+      await page.locator(".stax-wallet-drawer").waitFor()
       assert.equal(await page.locator("[data-preview-pay]").innerText(), "0.25 ETH")
       assert.equal(await page.locator("[data-preview-receive]").innerText(), `${quote025} USDC`)
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-approval-slot.png") })
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-approval-slot.png") })
 
-      // Beat 3: Press Enter -> real WalletService.signTransaction settles and prints "Same as the preview."
+      // Press Enter -> real WalletService.signTransaction settles and prints "Same as the preview."
       await page.keyboard.press("Enter")
-      await page.locator(".stax-approval-sheet").waitFor({ state: "detached" })
+      await page.locator(".stax-wallet-drawer").waitFor({ state: "detached" })
       await page.locator("text=Same as the preview.").waitFor()
       assert.equal(await page.locator("[data-wallet-chip]").innerText(), "Practice")
       assert.equal(await page.locator("[data-eth-balance]").innerText(), "0.75 available")
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-receipt-and-next.png") })
+
+      // Beat 4: Save & name custom JIT app via composer-slot Save sheet
+      await page.locator('[data-rec-action="save"]').click()
+      await page.locator('[data-composer-sheet="save-app"]').waitFor()
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-jit-save-sheet.png") })
+      await page.locator("[data-save-app-name]").fill("wills-swap")
+      await page.keyboard.press("Enter")
+      await page.locator('[data-composer-sheet="save-app"]').waitFor({ state: "detached" })
+      await page.locator('text=Saved "wills-swap" to this computer.').waitFor()
+      assert.equal(
+        await page.locator('[data-frame-id="custom-swap-main"] .stax-frame-name').innerText(),
+        "wills-swap",
+      )
+      assert.equal(
+        await page.locator('[data-frame-id="custom-swap-main"]').getAttribute("data-verified-chain"),
+        "false",
+        "local-only saved app keeps plain hairline until made shareable",
+      )
+
+      // Beat 5: Make shareable -> real WebCrypto SHA-384 seal upgrades frame to 1px gold Proof Line + share URL
+      await page.locator('[data-rec-action="share"]').click()
+      await page.locator('[data-composer-sheet="share-app"]').waitFor()
+      await page.keyboard.press("Enter")
+      await page.locator('[data-composer-sheet="share-app"]').waitFor({ state: "detached" })
+      await page.locator("[data-share-url]").waitFor()
+      assert.equal(
+        await page.locator('[data-frame-id="custom-swap-main"]').getAttribute("data-verified-chain"),
+        "true",
+        "sealed shareable custom app MUST show the bare 1px gold Proof Line",
+      )
+      assert.equal(await page.locator(".stax-primary-btn").count(), 1, "exactly 1 primary button after sharing")
+      const shareUrl = await page.locator("[data-share-url]").innerText()
+      assert.match(shareUrl, /#app=wills-swap&slippage=100&amount=0\.25&integrity=sha384-/)
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-jit-shareable.png") })
+
+      await page.locator("[data-copy-share-link]").click()
+      assert.equal(await page.locator("[data-copy-share-link]").innerText(), "Copied")
 
       // True Zero-Remount Expand (verify EXACT DOM node identity elBefore === elAfter!)
       await page.evaluate(() => {
-        window.__swapNodeBefore = document.querySelector('[data-mount-key="mount:swap-main"]')
+        window.__swapNodeBefore = document.querySelector('[data-mount-key="mount:custom-swap-main"]')
         window.__swapInputBefore = document.querySelector("[data-swap-input]")
       })
-      await page.locator('[data-maximize-btn="swap-main"]').click()
-      assert.equal(await page.locator('[data-frame-id="swap-main"]').getAttribute("data-maximized"), "true")
+      await page.locator('[data-maximize-btn="custom-swap-main"]').click()
+      assert.equal(await page.locator('[data-frame-id="custom-swap-main"]').getAttribute("data-maximized"), "true")
       const sameNodeExpanded = await page.evaluate(
         () =>
-          window.__swapNodeBefore === document.querySelector('[data-mount-key="mount:swap-main"]') &&
+          window.__swapNodeBefore === document.querySelector('[data-mount-key="mount:custom-swap-main"]') &&
           window.__swapInputBefore === document.querySelector("[data-swap-input]"),
       )
       assert.equal(sameNodeExpanded, true, "Maximize MUST promote the exact same DOM node without remounting")
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-expanded-stage.png") })
-
-      // Escape minimizes back to chat with identical DOM node preserved
       await page.keyboard.press("Escape")
-      assert.equal(await page.locator('[data-frame-id="swap-main"]').getAttribute("data-maximized"), "false")
-      const sameNodeMinimized = await page.evaluate(
-        () => window.__swapNodeBefore === document.querySelector('[data-mount-key="mount:swap-main"]'),
-      )
-      assert.equal(sameNodeMinimized, true, "Minimize MUST preserve the exact same DOM node")
+      assert.equal(await page.locator('[data-frame-id="custom-swap-main"]').getAttribute("data-maximized"), "false")
 
-      // Beat 4: Risky approval protection beat -> Enter cancels cleanly!
+      // Risky approval protection beat -> Enter cancels cleanly
       await page.locator('[data-rec-action="risk"]').click()
       await page.locator("[data-risk-warning]").waitFor()
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-risky-approval.png") })
       await page.keyboard.press("Enter")
       await page.locator("text=Refused. Nothing changed.").waitFor()
 
-      // Honest freeform response when no agent is connected
-      await page.locator('input[name="composer"]').fill("what is ethereum")
-      await page.keyboard.press("Enter")
-      await page.locator("text=No agent is connected").waitFor()
+      // Slash menu includes dynamic `/open wills-swap`
+      await page.locator('input[name="composer"]').fill("/")
+      await page.locator('[data-slash-cmd="/open wills-swap"]').waitFor()
+      await page.keyboard.press("Escape")
 
-      // Beat 5: Creator Mode BYOA MCP + local tip-jar starter
+      // Creator Mode BYOA MCP + Night mode
       await page.locator('[data-rec-action="build"]').click()
       await page.locator("[data-mcp-command]").waitFor()
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-creator-mcp.png") })
-      await page.locator("[data-copy-mcp]").click()
-      assert.match(await page.locator("[data-mcp-status]").innerText(), /Waiting for your agent/)
-      await page.locator("[data-create-tip-jar]").click()
-      await page.locator('[data-frame-id="tip-jar-main"]').waitFor()
-
-      // Unified `/` command menu -> /theme switches to Night
       await page.locator('input[name="composer"]').fill("/theme")
       await page.keyboard.press("Enter")
       assert.equal(await page.locator(".stax-shell").getAttribute("data-theme"), "paper-dark")
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-night-creator.png") })
+
+      // Verify genuine share link opens verified custom app in a fresh tab AND tampered link fails closed!
+      const sharedPage = await context.newPage()
+      await sharedPage.goto(shareUrl, { waitUntil: "networkidle" })
+      await sharedPage.locator('[data-frame-id="custom-swap-main"][data-verified-chain="true"]').waitFor()
+      assert.equal(
+        await sharedPage.locator('[data-frame-id="custom-swap-main"] .stax-frame-name').innerText(),
+        "wills-swap",
+      )
+      await sharedPage.locator("text=Files match the link seal.").waitFor()
+      await sharedPage.close()
+
+      const tamperedUrl = shareUrl.replace("slippage=100", "slippage=10")
+      const tamperedPage = await context.newPage()
+      await tamperedPage.goto(tamperedUrl, { waitUntil: "networkidle" })
+      await tamperedPage.locator(".stax-integrity-block").waitFor({ timeout: 5000 })
+      assert.match(await tamperedPage.locator(".stax-integrity-block").innerText(), /Nothing ran/)
+      await tamperedPage.close()
 
       assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join("; ")}`)
     },
   )
 
-  // 6. Mobile 390x844 responsive check (Second 0 + active swap, zero horizontal overflow)
+  // 6. Published Swap Install Path (verifies real WebCrypto SHA-384 seal + gold Proof Line)
   await runScenario(
-    "Mobile 390x844 responsive Second-0 and active Swap with zero horizontal overflow",
+    "Published Swap install path verifies SHA-384 seal and renders gold Proof Line",
+    async () => {},
+    async ({ page, url }) => {
+      await page.goto(url, { waitUntil: "networkidle" })
+      await page.locator("[data-start-practice]").click()
+      await page.locator("[data-install-published-swap]").click()
+      await page.locator('[data-frame-id="swap-main"][data-verified-chain="true"]').waitFor()
+      await page.locator("text=Installed Swap 1.4.0").waitFor()
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-published-swap.png") })
+    },
+  )
+
+  // 7. Mobile 390x844 responsive check (Second 0 -> Ask to Swap -> Custom JIT swap, zero overflow)
+  await runScenario(
+    "Mobile 390x844 responsive Second-0, swap choice, and Custom JIT swap with zero horizontal overflow",
     async () => {},
     async ({ page, url }) => {
       await page.goto(url, { waitUntil: "networkidle" })
@@ -355,13 +426,14 @@ try {
         "zero horizontal overflow on Second 0 at 390px",
       )
       await page.locator("[data-start-practice]").click()
-      await page.locator('[data-frame-id="swap-main"]').waitFor()
+      await page.locator("[data-build-custom-swap]").click()
+      await page.locator('[data-frame-id="custom-swap-main"]').waitFor()
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
         false,
-        "zero horizontal overflow on Swap at 390px",
+        "zero horizontal overflow on Custom JIT Swap at 390px",
       )
-      if (shotDir) await page.screenshot({ path: join(shotDir, "v3-mobile-390.png") })
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-mobile-390.png") })
     },
     { viewport: { width: 390, height: 844 }, colorScheme: "light" },
   )

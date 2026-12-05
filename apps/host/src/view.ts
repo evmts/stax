@@ -1,12 +1,15 @@
 import { Effect } from "effect"
 import { Html, HtmlServer } from "@effect/ui/html"
+import { sanitizeAppSlug } from "./jit.ts"
 import {
   HostEvent,
   HostModelSchema,
   HostMsg,
   computeLiveSwapQuoteDisplay,
+  computeMinReceivedUsdcDisplay,
   deriveRecommendation,
   formatMcpCommand,
+  getCustomSwapSourcePreview,
   getFilteredCommands,
   initialHostModel,
   isRiskyApproval,
@@ -22,7 +25,14 @@ type H = Html.H<HostMessage>
 
 const ComposerInputRef = Html.ref("StaxComposerInput", "input")
 
-function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame) {
+const QUICK_ETH_PRESETS = ["0.05", "0.1", "0.25"] as const
+const SLIPPAGE_OPTIONS = [
+  { bps: 10, label: "0.1%" },
+  { bps: 50, label: "0.5%" },
+  { bps: 100, label: "1.0%" },
+] as const
+
+function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExternalPrimary: boolean) {
   if (frame.kind === "app") {
     const quote = computeLiveSwapQuoteDisplay(model)
     const ethAvail = formatWeiToEth(BigInt(model.ethBalanceWeiStr))
@@ -57,7 +67,124 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame) {
         ),
         h.div.class("stax-actions-end").children(
           h.button
-            .class("stax-primary-btn")
+            .class(hasExternalPrimary ? "stax-secondary-btn" : "stax-primary-btn")
+            .attr("type", "submit")
+            .attr("data-preview-swap", "")
+            .children("Preview", h.span.class("stax-keyhint").children("\u21b5")),
+        ),
+      )
+  }
+
+  if (frame.kind === "custom-swap") {
+    const quote = computeLiveSwapQuoteDisplay(model)
+    const minOut = computeMinReceivedUsdcDisplay(model)
+    const ethAvail = formatWeiToEth(BigInt(model.ethBalanceWeiStr))
+    const usdcAvail = formatMicroToUsdc(BigInt(model.usdcBalanceMicroStr))
+    const isSaved = Boolean(frame.savedSlug)
+    const isShared = frame.isShared === true
+
+    return h.form
+      .class("stax-frame-body")
+      .on("submit", HostMsg.RequestSwapPreview({ isTip: false }))
+      .children(
+        h.div.class("stax-flat-row").children(
+          h.label.class("stax-row-label").attr("for", `swap-in-${frame.id}`).children("You pay"),
+          h.div.class("stax-value-stack").children(
+            h.input
+              .class("stax-figure-input")
+              .attr("id", `swap-in-${frame.id}`)
+              .attr("data-swap-input", "")
+              .attr("type", "text")
+              .attr("inputmode", "decimal")
+              .attr("aria-label", "ETH amount to swap")
+              .value(model.swapAmountEth)
+              .on("input", ({ value }) => HostMsg.UpdateSwapInput({ amountEth: value })),
+            h.div.class("stax-chip-group").children(
+              ...QUICK_ETH_PRESETS.map((amt) =>
+                h.button
+                  .class("stax-chip-btn")
+                  .attr("type", "button")
+                  .attr("data-preset-eth", amt)
+                  .attr("aria-pressed", model.swapAmountEth.trim() === amt ? "true" : "false")
+                  .on("click", HostMsg.UpdateSwapInput({ amountEth: amt }))
+                  .children(`${amt} ETH`),
+              ),
+            ),
+          ),
+          h.div.class("stax-row-unit").children(
+            h.div.children("ETH"),
+            h.div.class("stax-row-avail").attr("data-eth-balance", "").children(`${ethAvail} available`),
+          ),
+        ),
+        h.div.class("stax-flat-row").children(
+          h.span.class("stax-row-label").children("You get"),
+          h.div.class("stax-value-stack").children(
+            h.span.class("stax-figure").attr("data-swap-quote", "").children(quote),
+            h.span.class("stax-row-avail").attr("data-min-received", "").children(`Min ${minOut} USDC`),
+          ),
+          h.div.class("stax-row-unit").children(
+            h.div.children("USDC"),
+            h.div.class("stax-row-avail").attr("data-usdc-balance", "").children(`${usdcAvail} available`),
+          ),
+        ),
+        h.div.class("stax-flat-row").children(
+          h.span.class("stax-row-label").children("Max slippage"),
+          h.div.class("stax-chip-group").children(
+            ...SLIPPAGE_OPTIONS.map((opt) =>
+              h.button
+                .class("stax-chip-btn")
+                .attr("type", "button")
+                .attr("data-slippage-bps", String(opt.bps))
+                .attr("aria-pressed", model.customSlippageBps === opt.bps ? "true" : "false")
+                .on("click", HostMsg.SetCustomSlippageBps({ bps: opt.bps }))
+                .children(opt.label),
+            ),
+          ),
+          h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("guard")),
+        ),
+        ...(frame.sourceOpen
+          ? [
+              h.pre
+                .class("stax-source-box")
+                .attr("data-custom-source", "")
+                .children(getCustomSwapSourcePreview(model)),
+            ]
+          : []),
+        h.div.class("stax-actions-end").children(
+          ...(isShared && frame.shareUrl
+            ? [
+                h.button
+                  .class("stax-text-btn")
+                  .attr("type", "button")
+                  .attr("data-card-copy-link", "")
+                  .on("click", HostMsg.RequestCopyShareLink({ shareUrl: frame.shareUrl }))
+                  .children(model.customAppShareCopied ? "Link copied" : "Copy link"),
+              ]
+            : isSaved
+              ? [
+                  h.button
+                    .class("stax-text-btn")
+                    .attr("type", "button")
+                    .attr("data-open-share-app", "")
+                    .on("click", HostMsg.OpenShareAppSheet())
+                    .children("Make shareable"),
+                ]
+              : [
+                  h.button
+                    .class("stax-text-btn")
+                    .attr("type", "button")
+                    .attr("data-open-save-app", "")
+                    .on("click", HostMsg.OpenSaveAppSheet())
+                    .children("Save app"),
+                  h.button
+                    .class("stax-text-btn")
+                    .attr("type", "button")
+                    .attr("data-open-share-app", "")
+                    .on("click", HostMsg.OpenShareAppSheet())
+                    .children("Share"),
+                ]),
+          h.button
+            .class(hasExternalPrimary ? "stax-secondary-btn" : "stax-primary-btn")
             .attr("type", "submit")
             .attr("data-preview-swap", "")
             .children("Preview", h.span.class("stax-keyhint").children("\u21b5")),
@@ -153,7 +280,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame) {
     )
   }
 
-  // Activity / Local Explorer view (shows ONLY real transactions from this session — never a fake feed)
+  // Activity / Local Explorer view (shows ONLY real transactions from this session)
   return h.div.class("stax-frame-body").children(
     ...(model.activity.length === 0
       ? [h.p.class("stax-line-fact").children("No transactions yet. Try a practice swap to record one locally.")]
@@ -178,10 +305,20 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame) {
   )
 }
 
-function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame) {
+function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExternalPrimary: boolean) {
   const isMax = model.maximizedFrameId === frame.id
   const isCollapsed = !isMax && frame.collapsed === true
   const verifiedFromChain = frame.verifiedFromChain === true
+  const proofText =
+    frame.kind === "custom-swap"
+      ? frame.isShared
+        ? "Sealed and shareable. Anyone opening the link verifies the exact same files before running it."
+        : frame.savedSlug
+          ? "Saved locally on this computer. Not shared yet."
+          : "Built just in time on this computer. Save or share it whenever you are ready."
+      : verifiedFromChain
+        ? "Checked and unchanged since published."
+        : "Local practice app running on this computer. Not published on Base."
 
   return h.section
     .class("stax-frame-shell")
@@ -207,6 +344,16 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame) {
             ? [h.span.class("stax-row-avail").children(frame.lastSummary)]
             : []),
           h.div.class("stax-spacer"),
+          ...(!isCollapsed && frame.kind === "custom-swap"
+            ? [
+                h.button
+                  .class("stax-text-btn")
+                  .attr("type", "button")
+                  .attr("data-toggle-source", frame.id)
+                  .on("click", HostMsg.ToggleCustomSource({ frameId: frame.id }))
+                  .children(frame.sourceOpen ? "Hide source" : "Source"),
+              ]
+            : []),
           ...(isCollapsed
             ? [
                 h.button
@@ -235,18 +382,16 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame) {
         ...(frame.proofOpen
           ? [
               h.div.class("stax-proof-strip").children(
-                h.span.children(
-                  verifiedFromChain
-                    ? "Checked against Base. Unchanged since published."
-                    : "Local practice app running on this computer. Not published on Base.",
-                ),
-                ...(model.verifiedDigest
-                  ? [h.span.class("stax-mono").children(`Host seal: ${model.verifiedDigest}`)]
-                  : []),
+                h.span.children(proofText),
+                ...(frame.manifestDigest
+                  ? [h.span.class("stax-mono").children(`App seal: ${frame.manifestDigest}`)]
+                  : model.verifiedDigest
+                    ? [h.span.class("stax-mono").children(`Host seal: ${model.verifiedDigest}`)]
+                    : []),
               ),
             ]
           : []),
-        ...(!isCollapsed ? [renderFrameBody(h, model, frame)] : []),
+        ...(!isCollapsed ? [renderFrameBody(h, model, frame, hasExternalPrimary)] : []),
       ),
     )
 }
@@ -344,17 +489,89 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
     )
 }
 
+function renderSaveOrShareSheet(h: H, model: HostModel) {
+  if (model.composerSheet === "none") return null
+  const isShare = model.composerSheet === "share-app"
+  const cleanSlug = sanitizeAppSlug(model.customAppNameDraft)
+
+  return h.form
+    .class("stax-approval-sheet", "stax-save-sheet")
+    .attr("role", "dialog")
+    .attr("aria-modal", "true")
+    .attr("aria-label", isShare ? "Make custom app shareable" : "Save custom app")
+    .attr("data-composer-sheet", model.composerSheet)
+    .on("submit", HostMsg.SubmitSaveCustomApp({ makeShareable: isShare }))
+    .children(
+      h.div.class("stax-sheet-head").children(isShare ? "Make custom app shareable" : "Save custom app"),
+      h.div.class("stax-flat-row").children(
+        h.label.class("stax-row-label").attr("for", "stax-custom-app-name").children("App name"),
+        h.input
+          .class("stax-name-input")
+          .attr("id", "stax-custom-app-name")
+          .attr("data-save-app-name", "")
+          .attr("type", "text")
+          .attr("placeholder", "my-swap")
+          .attr("aria-label", "App name")
+          .value(model.customAppNameDraft)
+          .on("input", ({ value }) => HostMsg.UpdateCustomAppNameDraft({ value })),
+        h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("0.1.0")),
+      ),
+      h.p.class("stax-line-fact").children(
+        isShare
+          ? `Seals the exact files for "${cleanSlug}" so anyone opening the link verifies them before anything runs.`
+          : `Saved on this computer as "${cleanSlug}". Reopen anytime with /open ${cleanSlug}.`,
+      ),
+      h.div.class("stax-actions-end").children(
+        isShare
+          ? [
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-cancel-sheet", "")
+                .on("click", HostMsg.DismissOverlay())
+                .children("Cancel", h.span.class("stax-keyhint").children("esc")),
+              h.button
+                .class("stax-primary-btn")
+                .attr("type", "submit")
+                .attr("data-confirm-share-app", "")
+                .children("Make shareable", h.span.class("stax-keyhint").children("\u21b5")),
+            ]
+          : [
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-cancel-sheet", "")
+                .on("click", HostMsg.DismissOverlay())
+                .children("Cancel", h.span.class("stax-keyhint").children("esc")),
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-save-and-share-btn", "")
+                .on("click", HostMsg.SubmitSaveCustomApp({ makeShareable: true }))
+                .children("Save and share"),
+              h.button
+                .class("stax-primary-btn")
+                .attr("type", "submit")
+                .attr("data-confirm-save-app", "")
+                .children("Save app", h.span.class("stax-keyhint").children("\u21b5")),
+            ],
+      ),
+    )
+}
+
 function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
-  const filtered = getFilteredCommands(model.commandQuery)
+  const filtered = getFilteredCommands(model.commandQuery, model.savedApps)
   const approval = model.walletDrawerOpen ? renderApprovalInComposerSlot(h, model) : null
+  const saveSheet = !approval && model.composerSheet !== "none" ? renderSaveOrShareSheet(h, model) : null
+  const activeSheet = approval ?? saveSheet
 
   return h.div
     .class("stax-composer-dock")
     .attr("data-docked", dockedBottom ? "bottom" : "inline")
     .children(
       h.div.class("stax-composer-inner").children(
-        ...(approval
-          ? [approval]
+        ...(activeSheet
+          ? [activeSheet]
           : [
               ...(model.commandPaletteOpen
                 ? [
@@ -385,12 +602,12 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                   .class("stax-composer-input")
                   .attr("type", "text")
                   .attr("name", "composer")
-                  .attr("aria-label", "Open an app, address, or transaction")
+                  .attr("aria-label", "Ask to swap, open an app, or type /")
                   .attr(
                     "placeholder",
                     model.mode === "creator"
                       ? "Paste an address, or type / for commands"
-                      : "Open an app, address, or transaction",
+                      : "Ask to swap, open an app, or type /",
                   )
                   .value(model.composerDraft)
                   .on("input", ({ value }) => HostMsg.UpdateComposerDraft({ value })),
@@ -414,7 +631,37 @@ export const StaxHostComponent = Html.component({
     NavigateStaxUri: ($, payload) => $.set(updateHostModel($.model, payload)),
     IntegrityVerified: ($, payload) => $.set(updateHostModel($.model, payload)),
     IntegrityBlocked: ($, payload) => $.set(updateHostModel($.model, payload)),
+    AskToSwap: ($, payload) => $.set(updateHostModel($.model, payload)),
     StartPractice: ($, payload) => $.set(updateHostModel($.model, payload)),
+    RequestInstallPublishedSwap: ($, payload) =>
+      $.set(updateHostModel($.model, payload)).emit(HostEvent.RequestedInstallPublishedSwap()),
+    PublishedSwapInstalled: ($, payload) => $.set(updateHostModel($.model, payload)),
+    BuildCustomSwapJit: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SetCustomSlippageBps: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ToggleCustomSource: ($, payload) => $.set(updateHostModel($.model, payload)),
+    OpenSaveAppSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
+    OpenShareAppSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
+    UpdateCustomAppNameDraft: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SubmitSaveCustomApp: ($, payload) => {
+      const slug = sanitizeAppSlug($.model.customAppNameDraft)
+      const makeShareable = payload.makeShareable === true || $.model.composerSheet === "share-app"
+      return $.set(updateHostModel($.model, payload)).emit(
+        HostEvent.RequestedSaveCustomApp({
+          slug,
+          slippageBps: $.model.customSlippageBps,
+          defaultAmountEth: $.model.swapAmountEth || "0.1",
+          makeShareable,
+        }),
+      )
+    },
+    CustomAppSealed: ($, payload) => $.set(updateHostModel($.model, payload)),
+    OpenSavedApp: ($, payload) => $.set(updateHostModel($.model, payload)),
+    OpenVerifiedSharedApp: ($, payload) => $.set(updateHostModel($.model, payload)),
+    RequestCopyShareLink: ($, payload) =>
+      $.set(updateHostModel($.model, payload)).emit(
+        HostEvent.RequestedCopyText({ text: payload.shareUrl, kind: "share" }),
+      ),
+    MarkShareCopied: ($, payload) => $.set(updateHostModel($.model, payload)),
     UpdateSwapInput: ($, payload) => $.set(updateHostModel($.model, payload)),
     UpdateTipInput: ($, payload) => $.set(updateHostModel($.model, payload)),
     RequestSwapPreview: ($, payload) => {
@@ -432,10 +679,10 @@ export const StaxHostComponent = Html.component({
         HostEvent.RequestedSignActivePreview({ trigger: payload.trigger }),
       )
     },
-    RequestCopyMcp: ($, payload) => {
+    RequestCopyMcp: ($) => {
       const command = formatMcpCommand($.model.mcpClient, $.model.mcpEndpoint)
       return $.set(updateHostModel($.model, { _tag: "MarkMcpCopied" })).emit(
-        HostEvent.RequestedCopyMcp({ command }),
+        HostEvent.RequestedCopyText({ text: command, kind: "mcp" }),
       )
     },
     RequestHostReverify: ($, payload) =>
@@ -473,6 +720,7 @@ export const StaxHostComponent = Html.component({
     const isOpening = model.mode === "normal" && stream.length === 0 && model.integrityStatus !== "blocked"
     const rec = deriveRecommendation(model)
     const frameById = new Map(model.frames.map((f) => [f.id, f]))
+    const streamInert = model.walletDrawerOpen || model.composerSheet !== "none"
 
     return h.div
       .class("stax-shell")
@@ -548,7 +796,7 @@ export const StaxHostComponent = Html.component({
                             .class("stax-primary-btn")
                             .attr("type", "button")
                             .attr("data-start-practice", "")
-                            .on("click", HostMsg.StartPractice())
+                            .on("click", HostMsg.AskToSwap({}))
                             .children(rec.buttonLabel, h.span.class("stax-keyhint").children("\u21b5")),
                         ),
                       ]
@@ -558,7 +806,7 @@ export const StaxHostComponent = Html.component({
               : [
                   h.section
                     .class("stax-stream")
-                    .attr("inert", model.walletDrawerOpen ? "" : undefined)
+                    .attr("inert", streamInert ? "" : undefined)
                     .children(
                       h.ol.class("stax-timeline", "stax-chat-timeline").children(
                         ...stream.map((entry) => {
@@ -569,6 +817,52 @@ export const StaxHostComponent = Html.component({
                               : h.p
                                   .class("stax-line-fact", entry.tone === "danger" ? "danger" : "")
                                   .children(entry.text),
+                            ...(entry.offerSwapChoice
+                              ? [
+                                  h.div.class("stax-choice-row").attr("data-swap-choice", "").children(
+                                    h.button
+                                      .class("stax-primary-btn")
+                                      .attr("type", "button")
+                                      .attr("data-build-custom-swap", "")
+                                      .on("click", HostMsg.BuildCustomSwapJit())
+                                      .children(
+                                        "Build a custom swap",
+                                        h.span.class("stax-keyhint").children("\u21b5"),
+                                      ),
+                                    h.button
+                                      .class("stax-text-btn")
+                                      .attr("type", "button")
+                                      .attr("data-install-published-swap", "")
+                                      .on("click", HostMsg.RequestInstallPublishedSwap())
+                                      .children("Install Swap"),
+                                  ),
+                                ]
+                              : []),
+                            ...(entry.shareUrl
+                              ? [
+                                  h.div.class("stax-share-box").attr("data-share-box", "").children(
+                                    h.div.class("stax-code-line").attr("data-share-url", "").children(entry.shareUrl),
+                                    h.div.class("stax-choice-row").children(
+                                      h.button
+                                        .class(rec ? "stax-secondary-btn" : "stax-primary-btn")
+                                        .attr("type", "button")
+                                        .attr("data-copy-share-link", "")
+                                        .on("click", HostMsg.RequestCopyShareLink({ shareUrl: entry.shareUrl }))
+                                        .children(model.customAppShareCopied ? "Copied" : "Copy link"),
+                                      ...(entry.staxUri
+                                        ? [
+                                            h.button
+                                              .class("stax-text-btn")
+                                              .attr("type", "button")
+                                              .attr("data-copy-stax-uri", "")
+                                              .on("click", HostMsg.RequestCopyShareLink({ shareUrl: entry.staxUri }))
+                                              .children("Copy stax:// URI"),
+                                          ]
+                                        : []),
+                                    ),
+                                  ),
+                                ]
+                              : []),
                             ...(entry.detailsText
                               ? [
                                   h.details.class("stax-details").children(
@@ -577,11 +871,13 @@ export const StaxHostComponent = Html.component({
                                   ),
                                 ]
                               : []),
-                            ...(frame ? [renderFrameShell(h, model, frame)] : []),
+                            ...(frame
+                              ? [renderFrameShell(h, model, frame, (rec !== null || streamInert) && model.maximizedFrameId === null)]
+                              : []),
                           )
                         }),
                       ),
-                      ...(rec && !model.walletDrawerOpen && model.maximizedFrameId === null
+                      ...(rec && !streamInert && model.maximizedFrameId === null
                         ? [
                             h.div.class("stax-rec-row").attr("data-recommendation", rec.kind).children(
                               h.span.class("stax-line-fact").children(rec.leadText),
@@ -593,13 +889,13 @@ export const StaxHostComponent = Html.component({
                                   "click",
                                   rec.kind === "risk"
                                     ? HostMsg.ShowRiskyApprovalBeat({ nowMs: Date.now() })
-                                    : rec.kind === "build"
-                                      ? HostMsg.ExecuteSlashCommand({ command: "/build" })
-                                      : rec.kind === "copy"
-                                        ? HostMsg.RequestCopyMcp()
-                                        : rec.kind === "publish"
-                                          ? HostMsg.RequestPublishReview({ nowMs: Date.now() })
-                                          : HostMsg.ExecuteSlashCommand({ command: rec.command }),
+                                    : rec.kind === "save"
+                                      ? HostMsg.OpenSaveAppSheet()
+                                      : rec.kind === "share"
+                                        ? HostMsg.OpenShareAppSheet()
+                                        : rec.kind === "build"
+                                          ? HostMsg.ExecuteSlashCommand({ command: "/build" })
+                                          : HostMsg.AskToSwap({}),
                                 )
                                 .children(rec.buttonLabel, h.span.class("stax-keyhint").children("\u21b5")),
                             ),

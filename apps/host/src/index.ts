@@ -1,3 +1,4 @@
+export * from "./jit.ts"
 export * from "./layers.ts"
 export * from "./model.ts"
 export * from "./practice.ts"
