@@ -1,0 +1,6 @@
+name = "stax_formal"
+version = "0.1.0"
+defaultTargets = ["StaxFormal"]
+
+[[lean_lib]]
+name = "StaxFormal"
