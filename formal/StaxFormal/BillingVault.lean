@@ -38,6 +38,9 @@ inductive VaultError where
   | claimWindowStillOpen
   | exceedsReservationMax
   | nonMonotonicSettlement
+  | insufficientFees
+  | invalidRecipient
+  | feeOnTransferNotSupported
   deriving DecidableEq, Repr
 
 def update1 {α : Type} (f : Nat → α) (key : Nat) (val : α) : Nat → α :=
@@ -88,6 +91,19 @@ def withdraw (s : VaultState) (acct asset amount : Nat) : Except VaultError Vaul
       s with
       free := update2 s.free acct asset (s.free acct asset - amount)
       totalFree := update1 s.totalFree asset (s.totalFree asset - amount)
+    }
+
+/-- Owner/treasury claims settled operator fees strictly from `claimable(asset)`.
+    Never touches any customer's `free` or `reserved` balance. -/
+def claimFees (s : VaultState) (asset amount : Nat) : Except VaultError VaultState :=
+  if amount == 0 then
+    Except.error VaultError.zeroAmount
+  else if amount > s.claimable asset then
+    Except.error VaultError.insufficientFees
+  else
+    Except.ok {
+      s with
+      claimable := update1 s.claimable asset (s.claimable asset - amount)
     }
 
 /-- Open a bounded per-job reservation moving `maxAmount` from `free` -> `reserved`. -/
@@ -250,7 +266,8 @@ theorem withdraw_conserves_three_buckets (s s' : VaultState) (acct asset amount 
     (hok : withdraw s acct asset amount = Except.ok s') :
     totalVaultBalance s' asset + amount = totalVaultBalance s asset ∧
     accountThreeBucket s' acct asset + amount = accountThreeBucket s acct asset ∧
-    s'.free acct asset + amount = s.free acct asset := by
+    s'.free acct asset + amount = s.free acct asset ∧
+    (∀ otherAsset, otherAsset ≠ asset → totalVaultBalance s' otherAsset = totalVaultBalance s otherAsset) := by
   unfold withdraw at hok
   split at hok
   · cases hok
@@ -264,13 +281,39 @@ theorem withdraw_conserves_three_buckets (s s' : VaultState) (acct asset amount 
       have htot : amount ≤ s.totalFree asset := by
         simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hbounds
         omega
-      refine ⟨?_, ?_, ?_⟩
+      refine ⟨?_, ?_, ?_, ?_⟩
       · simp only [totalVaultBalance, update1_self]
         omega
       · simp only [accountThreeBucket, update2_self]
         omega
       · simp only [update2_self]
         omega
+      · intro otherAsset hne
+        simp only [totalVaultBalance, update1_other _ _ _ _ hne]
+
+/-- Fee claim strictly conserves 3-bucket accounting (`post + amount = pre`) while never
+    touching any customer's `free` or `reserved` balance or any other asset. -/
+theorem claimFees_conserves_three_buckets (s s' : VaultState) (asset amount : Nat)
+    (hok : claimFees s asset amount = Except.ok s') :
+    totalVaultBalance s' asset + amount = totalVaultBalance s asset ∧
+    s'.claimable asset + amount = s.claimable asset ∧
+    (∀ u a, s'.free u a = s.free u a ∧ s'.reserved u a = s.reserved u a) ∧
+    (∀ otherAsset, otherAsset ≠ asset → totalVaultBalance s' otherAsset = totalVaultBalance s otherAsset) := by
+  unfold claimFees at hok
+  split at hok
+  · cases hok
+  · split at hok
+    · cases hok
+    · rename_i _ hnotgt
+      cases hok
+      have hle : amount ≤ s.claimable asset := Nat.le_of_not_gt hnotgt
+      refine ⟨?_, ?_, fun _ _ => ⟨rfl, rfl⟩, ?_⟩
+      · simp only [totalVaultBalance, update1_self]
+        omega
+      · simp only [update1_self]
+        omega
+      · intro otherAsset hne
+        simp only [totalVaultBalance, update1_other _ _ _ _ hne]
 
 /-- Opening a bounded reservation strictly conserves all 3 buckets across every asset
     (`free -> reserved`, `claimable` untouched). -/
@@ -683,5 +726,473 @@ theorem enterprise_standing_always_two (s : VaultState) (acct : Nat)
     (hent : s.enterprise acct = true) :
     standingOf s acct = 2 := by
   simp [standingOf, hent]
+
+-- ---------------------------------------------------------------------------
+-- 6. Explicit External-Asset-Balance Solvency Model & Theorems (Astra H6)
+-- ---------------------------------------------------------------------------
+
+/-- Extended vault state pairing internal 3-bucket accounting (`VaultState`) with external
+    on-chain asset balances:
+    - `vaultAssetBalance asset` mirrors `address(this).balance` / `IERC20(asset).balanceOf(address(this))`
+    - `recipientBalance acct asset` mirrors `IERC20(asset).balanceOf(acct)` -/
+structure SolvencyState where
+  vault : VaultState
+  vaultAssetBalance : Nat → Nat
+  recipientBalance : Nat → Nat → Nat
+
+/-- Empty initial vault state with zero internal and external balances across all assets. -/
+def initialSolvency (supportedAssets enterprises : List Nat) : SolvencyState :=
+  { vault := {
+      free := fun _ _ => 0
+      reserved := fun _ _ => 0
+      totalFree := fun _ => 0
+      totalReserved := fun _ => 0
+      claimable := fun _ => 0
+      hasPaidHistory := fun _ => false
+      enterprise := fun u => enterprises.contains u
+      supportedAsset := fun a => supportedAssets.contains a
+      reservations := fun _ => none
+    }
+    vaultAssetBalance := fun _ => 0
+    recipientBalance := fun _ _ => 0 }
+
+/-- External-to-internal 3-bucket solvency invariant for a single asset:
+    `vaultAssetBalance(asset) = totalFree(asset) + totalReserved(asset) + claimable(asset)`. -/
+def SolvencyInvariant (st : SolvencyState) (asset : Nat) : Prop :=
+  st.vaultAssetBalance asset =
+    st.vault.totalFree asset + st.vault.totalReserved asset + st.vault.claimable asset
+
+/-- Global external solvency invariant holding simultaneously across every asset. -/
+def AllAssetsSolvent (st : SolvencyState) : Prop :=
+  ∀ asset, SolvencyInvariant st asset
+
+/-- Balance-checked deposit mirroring `_depositToken`:
+    requires exact external vault balance delta `actualReceived == amount`, rejecting
+    fee-on-transfer or rebasing tokens with `VaultError.feeOnTransferNotSupported`. -/
+def depositChecked
+    (st : SolvencyState)
+    (acct asset amount actualReceived : Nat) :
+    Except VaultError SolvencyState :=
+  if actualReceived != amount then
+    Except.error VaultError.feeOnTransferNotSupported
+  else
+    match deposit st.vault acct asset amount with
+    | Except.error e => Except.error e
+    | Except.ok v' =>
+      Except.ok {
+        st with
+        vault := v'
+        vaultAssetBalance := update1 st.vaultAssetBalance asset (st.vaultAssetBalance asset + actualReceived)
+      }
+
+/-- Balance-checked withdrawal mirroring `withdraw` + `_transferOut` (Astra H6):
+    - Rejects self-recipient (`isSelfRecipient = true`) with `VaultError.invalidRecipient`.
+    - Measures BOTH vault balance delta (`actualVaultDebit == amount`) AND recipient balance
+      delta (`actualRecipientCredit == amount`), rejecting sender-fee and recipient-fee tokens
+      with `VaultError.feeOnTransferNotSupported`. -/
+def withdrawChecked
+    (st : SolvencyState)
+    (acct asset amount actualVaultDebit actualRecipientCredit : Nat)
+    (isSelfRecipient : Bool) :
+    Except VaultError SolvencyState :=
+  if isSelfRecipient then
+    Except.error VaultError.invalidRecipient
+  else if actualVaultDebit != amount || actualRecipientCredit != amount then
+    Except.error VaultError.feeOnTransferNotSupported
+  else if actualVaultDebit > st.vaultAssetBalance asset then
+    Except.error VaultError.feeOnTransferNotSupported
+  else
+    match withdraw st.vault acct asset amount with
+    | Except.error e => Except.error e
+    | Except.ok v' =>
+      Except.ok {
+        st with
+        vault := v'
+        vaultAssetBalance := update1 st.vaultAssetBalance asset (st.vaultAssetBalance asset - actualVaultDebit)
+        recipientBalance := update2 st.recipientBalance acct asset (st.recipientBalance acct asset + actualRecipientCredit)
+      }
+
+/-- Balance-checked fee claim mirroring `claimFees` / `claimFeesAmount` + `_transferOut` (Astra H6):
+    - Rejects self-recipient (`isSelfRecipient = true`) with `VaultError.invalidRecipient`.
+    - Measures BOTH vault balance delta (`actualVaultDebit == amount`) AND recipient balance
+      delta (`actualRecipientCredit == amount`), rejecting sender-fee and recipient-fee tokens
+      with `VaultError.feeOnTransferNotSupported`. -/
+def claimFeesChecked
+    (st : SolvencyState)
+    (recipient asset amount actualVaultDebit actualRecipientCredit : Nat)
+    (isSelfRecipient : Bool) :
+    Except VaultError SolvencyState :=
+  if isSelfRecipient then
+    Except.error VaultError.invalidRecipient
+  else if actualVaultDebit != amount || actualRecipientCredit != amount then
+    Except.error VaultError.feeOnTransferNotSupported
+  else if actualVaultDebit > st.vaultAssetBalance asset then
+    Except.error VaultError.feeOnTransferNotSupported
+  else
+    match claimFees st.vault asset amount with
+    | Except.error e => Except.error e
+    | Except.ok v' =>
+      Except.ok {
+        st with
+        vault := v'
+        vaultAssetBalance := update1 st.vaultAssetBalance asset (st.vaultAssetBalance asset - actualVaultDebit)
+        recipientBalance := update2 st.recipientBalance recipient asset (st.recipientBalance recipient asset + actualRecipientCredit)
+      }
+
+/-- Lift `openReservation` onto `SolvencyState` (pure internal bucket transfer, external balances unchanged). -/
+def openReservationChecked
+    (st : SolvencyState)
+    (resId acct asset maxAmount expiry claimWindowSeconds now : Nat) :
+    Except VaultError SolvencyState :=
+  match openReservation st.vault resId acct asset maxAmount expiry claimWindowSeconds now with
+  | Except.error e => Except.error e
+  | Except.ok v' => Except.ok { st with vault := v' }
+
+/-- Lift `settleCumulative` onto `SolvencyState` (pure internal bucket transfer, external balances unchanged). -/
+def settleCumulativeChecked
+    (st : SolvencyState)
+    (resId newCumulative now : Nat) :
+    Except VaultError (SolvencyState × Nat) :=
+  match settleCumulative st.vault resId newCumulative now with
+  | Except.error e => Except.error e
+  | Except.ok (v', delta) => Except.ok ({ st with vault := v' }, delta)
+
+/-- Lift `closeReservation` onto `SolvencyState` (pure internal bucket transfer, external balances unchanged). -/
+def closeReservationChecked
+    (st : SolvencyState)
+    (resId : Nat)
+    (isOperator : Bool)
+    (now : Nat) :
+    Except VaultError (SolvencyState × Nat) :=
+  match closeReservation st.vault resId isOperator now with
+  | Except.error e => Except.error e
+  | Except.ok (v', refunded) => Except.ok ({ st with vault := v' }, refunded)
+
+/-- Unified action type over all external-balance-checked vault transitions. -/
+inductive CheckedVaultAction where
+  | deposit (acct asset amount actualReceived : Nat)
+  | withdraw (acct asset amount actualVaultDebit actualRecipientCredit : Nat) (isSelfRecipient : Bool)
+  | claimFees (recipient asset amount actualVaultDebit actualRecipientCredit : Nat) (isSelfRecipient : Bool)
+  | openReservation (resId acct asset maxAmount expiry claimWindowSeconds now : Nat)
+  | settleCumulative (resId newCumulative now : Nat)
+  | closeReservation (resId : Nat) (isOperator : Bool) (now : Nat)
+  deriving DecidableEq, Repr
+
+/-- Single balance-checked vault step. -/
+def stepChecked (st : SolvencyState) : CheckedVaultAction → Except VaultError SolvencyState
+  | CheckedVaultAction.deposit acct asset amount actualReceived =>
+    depositChecked st acct asset amount actualReceived
+  | CheckedVaultAction.withdraw acct asset amount debit credit isSelf =>
+    withdrawChecked st acct asset amount debit credit isSelf
+  | CheckedVaultAction.claimFees recipient asset amount debit credit isSelf =>
+    claimFeesChecked st recipient asset amount debit credit isSelf
+  | CheckedVaultAction.openReservation resId acct asset maxAmount expiry win now =>
+    openReservationChecked st resId acct asset maxAmount expiry win now
+  | CheckedVaultAction.settleCumulative resId newCum now =>
+    match settleCumulativeChecked st resId newCum now with
+    | Except.error e => Except.error e
+    | Except.ok (st', _) => Except.ok st'
+  | CheckedVaultAction.closeReservation resId isOp now =>
+    match closeReservationChecked st resId isOp now with
+    | Except.error e => Except.error e
+    | Except.ok (st', _) => Except.ok st'
+
+/-- Execute a finite trace of balance-checked vault actions (reverted actions leave state unchanged,
+    mirroring atomic EVM transaction revert semantics). -/
+def runTraceChecked : SolvencyState → List CheckedVaultAction → SolvencyState
+  | st, [] => st
+  | st, act :: rest =>
+    match stepChecked st act with
+    | Except.ok st' => runTraceChecked st' rest
+    | Except.error _ => runTraceChecked st rest
+
+/-- The empty initial vault is globally solvent across every asset. -/
+theorem initialSolvency_is_solvent (supportedAssets enterprises : List Nat) :
+    AllAssetsSolvent (initialSolvency supportedAssets enterprises) := by
+  intro asset
+  simp [SolvencyInvariant, initialSolvency]
+
+/-- Any incoming fee-on-transfer deposit (`actualReceived ≠ amount`) is unconditionally rejected. -/
+theorem depositChecked_rejects_fee_on_transfer
+    (st : SolvencyState) (acct asset amount actualReceived : Nat)
+    (hne : actualReceived ≠ amount) :
+    depositChecked st acct asset amount actualReceived = Except.error VaultError.feeOnTransferNotSupported := by
+  have hb : (actualReceived != amount) = true := bne_iff_ne.mpr hne
+  unfold depositChecked
+  simp [hb]
+
+/-- Balance-checked deposits preserve `vaultAssetBalance = totalFree + totalReserved + claimable`
+    for every asset. -/
+theorem depositChecked_preserves_solvency
+    (st st' : SolvencyState) (acct asset amount actualReceived : Nat)
+    (hsolv : AllAssetsSolvent st)
+    (hok : depositChecked st acct asset amount actualReceived = Except.ok st') :
+    AllAssetsSolvent st' := by
+  unfold depositChecked at hok
+  split at hok
+  · cases hok
+  · rename_i hnotNe
+    have heqRecv : actualReceived = amount := by
+      simp only [bne_iff_ne, ne_eq, Decidable.not_not] at hnotNe
+      exact hnotNe
+    cases hdep : deposit st.vault acct asset amount with
+    | error e => simp [hdep] at hok
+    | ok v' =>
+      simp only [hdep] at hok
+      cases hok
+      have hcons := deposit_conserves_three_buckets st.vault v' acct asset amount hdep
+      intro a
+      unfold SolvencyInvariant
+      by_cases ha : a = asset
+      · subst ha
+        have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+        have hpost : totalVaultBalance v' a = totalVaultBalance st.vault a + amount := hcons.1
+        simp only [update1_self, heqRecv]
+        unfold totalVaultBalance at hpre hpost
+        omega
+      · have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+        have hother : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons.2.2 a ha
+        simp only [update1_other _ _ _ _ ha]
+        unfold totalVaultBalance at hpre hother
+        omega
+
+/-- Self-recipient withdrawal (`recipient == address(this)`) is unconditionally rejected. -/
+theorem withdrawChecked_rejects_self_recipient
+    (st : SolvencyState) (acct asset amount debit credit : Nat) :
+    withdrawChecked st acct asset amount debit credit true = Except.error VaultError.invalidRecipient := by
+  rfl
+
+/-- Any outgoing sender-fee (`actualVaultDebit ≠ amount`) or recipient-fee (`actualRecipientCredit ≠ amount`)
+    ERC-20 withdrawal is unconditionally rejected with `feeOnTransferNotSupported`. -/
+theorem withdrawChecked_rejects_fee_on_transfer
+    (st : SolvencyState) (acct asset amount debit credit : Nat)
+    (hfot : debit ≠ amount ∨ credit ≠ amount) :
+    withdrawChecked st acct asset amount debit credit false =
+      Except.error VaultError.feeOnTransferNotSupported := by
+  have hor : (debit != amount || credit != amount) = true := by
+    cases hfot with
+    | inl hd => simp [bne_iff_ne.mpr hd]
+    | inr hc => simp [bne_iff_ne.mpr hc]
+  unfold withdrawChecked
+  simp [hor]
+
+/-- Balance-checked withdrawals preserve `vaultAssetBalance = totalFree + totalReserved + claimable`
+    for every asset. -/
+theorem withdrawChecked_preserves_solvency
+    (st st' : SolvencyState) (acct asset amount debit credit : Nat) (isSelf : Bool)
+    (hsolv : AllAssetsSolvent st)
+    (hok : withdrawChecked st acct asset amount debit credit isSelf = Except.ok st') :
+    AllAssetsSolvent st' := by
+  unfold withdrawChecked at hok
+  split at hok
+  · cases hok
+  · split at hok
+    · cases hok
+    · rename_i hnotSelf hnotFot
+      split at hok
+      · cases hok
+      · rename_i hnotOver
+        have hdebitEq : debit = amount := by
+          simp only [Bool.or_eq_true, bne_iff_ne, not_or, Decidable.not_not] at hnotFot
+          exact hnotFot.1
+        have hdebitLe : debit ≤ st.vaultAssetBalance asset := Nat.le_of_not_gt hnotOver
+        cases hw : withdraw st.vault acct asset amount with
+        | error e => simp [hw] at hok
+        | ok v' =>
+          simp only [hw] at hok
+          cases hok
+          have hcons := withdraw_conserves_three_buckets st.vault v' acct asset amount hw
+          intro a
+          unfold SolvencyInvariant
+          by_cases ha : a = asset
+          · subst ha
+            have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+            have hpost : totalVaultBalance v' a + amount = totalVaultBalance st.vault a := hcons.1
+            simp only [update1_self]
+            unfold totalVaultBalance at hpre hpost
+            omega
+          · have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+            have hother : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons.2.2.2 a ha
+            simp only [update1_other _ _ _ _ ha]
+            unfold totalVaultBalance at hpre hother
+            omega
+
+/-- Self-recipient fee claim (`recipient == address(this)`) is unconditionally rejected. -/
+theorem claimFeesChecked_rejects_self_recipient
+    (st : SolvencyState) (recipient asset amount debit credit : Nat) :
+    claimFeesChecked st recipient asset amount debit credit true = Except.error VaultError.invalidRecipient := by
+  rfl
+
+/-- Any outgoing sender-fee (`actualVaultDebit ≠ amount`) or recipient-fee (`actualRecipientCredit ≠ amount`)
+    ERC-20 fee claim is unconditionally rejected with `feeOnTransferNotSupported`. -/
+theorem claimFeesChecked_rejects_fee_on_transfer
+    (st : SolvencyState) (recipient asset amount debit credit : Nat)
+    (hfot : debit ≠ amount ∨ credit ≠ amount) :
+    claimFeesChecked st recipient asset amount debit credit false =
+      Except.error VaultError.feeOnTransferNotSupported := by
+  have hor : (debit != amount || credit != amount) = true := by
+    cases hfot with
+    | inl hd => simp [bne_iff_ne.mpr hd]
+    | inr hc => simp [bne_iff_ne.mpr hc]
+  unfold claimFeesChecked
+  simp [hor]
+
+/-- Balance-checked fee claims preserve `vaultAssetBalance = totalFree + totalReserved + claimable`
+    for every asset. -/
+theorem claimFeesChecked_preserves_solvency
+    (st st' : SolvencyState) (recipient asset amount debit credit : Nat) (isSelf : Bool)
+    (hsolv : AllAssetsSolvent st)
+    (hok : claimFeesChecked st recipient asset amount debit credit isSelf = Except.ok st') :
+    AllAssetsSolvent st' := by
+  unfold claimFeesChecked at hok
+  split at hok
+  · cases hok
+  · split at hok
+    · cases hok
+    · rename_i hnotSelf hnotFot
+      split at hok
+      · cases hok
+      · rename_i hnotOver
+        have hdebitEq : debit = amount := by
+          simp only [Bool.or_eq_true, bne_iff_ne, not_or, Decidable.not_not] at hnotFot
+          exact hnotFot.1
+        have hdebitLe : debit ≤ st.vaultAssetBalance asset := Nat.le_of_not_gt hnotOver
+        cases hc : claimFees st.vault asset amount with
+        | error e => simp [hc] at hok
+        | ok v' =>
+          simp only [hc] at hok
+          cases hok
+          have hcons := claimFees_conserves_three_buckets st.vault v' asset amount hc
+          intro a
+          unfold SolvencyInvariant
+          by_cases ha : a = asset
+          · subst ha
+            have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+            have hpost : totalVaultBalance v' a + amount = totalVaultBalance st.vault a := hcons.1
+            simp only [update1_self]
+            unfold totalVaultBalance at hpre hpost
+            omega
+          · have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+            have hother : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons.2.2.2 a ha
+            simp only [update1_other _ _ _ _ ha]
+            unfold totalVaultBalance at hpre hother
+            omega
+
+/-- Opening a reservation preserves global external-asset-balance solvency. -/
+theorem openReservationChecked_preserves_solvency
+    (st st' : SolvencyState) (resId acct asset maxAmount expiry win now : Nat)
+    (hsolv : AllAssetsSolvent st)
+    (hok : openReservationChecked st resId acct asset maxAmount expiry win now = Except.ok st') :
+    AllAssetsSolvent st' := by
+  unfold openReservationChecked at hok
+  cases ho : openReservation st.vault resId acct asset maxAmount expiry win now with
+  | error e => simp [ho] at hok
+  | ok v' =>
+    simp only [ho] at hok
+    cases hok
+    have hcons := (openReservation_conserves_three_buckets st.vault v' resId acct asset maxAmount expiry win now ho).1
+    intro a
+    unfold SolvencyInvariant
+    dsimp only
+    have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+    have hpost : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons a
+    unfold totalVaultBalance at hpre hpost
+    omega
+
+/-- Monotonic cumulative settlement preserves global external-asset-balance solvency. -/
+theorem settleCumulativeChecked_preserves_solvency
+    (st st' : SolvencyState) (resId newCum now delta : Nat)
+    (hsolv : AllAssetsSolvent st)
+    (hok : settleCumulativeChecked st resId newCum now = Except.ok (st', delta)) :
+    AllAssetsSolvent st' := by
+  unfold settleCumulativeChecked at hok
+  cases hs : settleCumulative st.vault resId newCum now with
+  | error e => simp [hs] at hok
+  | ok pair =>
+    rcases pair with ⟨v', d⟩
+    simp only [hs] at hok
+    cases hok
+    have hcons := (settleCumulative_conserves_three_buckets st.vault v' resId newCum now delta hs).1
+    intro a
+    unfold SolvencyInvariant
+    dsimp only
+    have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+    have hpost : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons a
+    unfold totalVaultBalance at hpre hpost
+    omega
+
+/-- Closing or reclaiming a reservation preserves global external-asset-balance solvency. -/
+theorem closeReservationChecked_preserves_solvency
+    (st st' : SolvencyState) (resId : Nat) (isOp : Bool) (now refunded : Nat)
+    (hsolv : AllAssetsSolvent st)
+    (hok : closeReservationChecked st resId isOp now = Except.ok (st', refunded)) :
+    AllAssetsSolvent st' := by
+  unfold closeReservationChecked at hok
+  cases hc : closeReservation st.vault resId isOp now with
+  | error e => simp [hc] at hok
+  | ok pair =>
+    rcases pair with ⟨v', ref⟩
+    simp only [hc] at hok
+    cases hok
+    have hcons := (closeReservation_conserves_three_buckets st.vault v' resId isOp now refunded hc).1
+    intro a
+    unfold SolvencyInvariant
+    dsimp only
+    have hpre : st.vaultAssetBalance a = totalVaultBalance st.vault a := hsolv a
+    have hpost : totalVaultBalance v' a = totalVaultBalance st.vault a := hcons a
+    unfold totalVaultBalance at hpre hpost
+    omega
+
+/-- Unified single-step solvency preservation theorem across all 6 balance-checked vault actions
+    (deposit, withdraw, claimFees, openReservation, settleCumulative, closeReservation). -/
+theorem stepChecked_preserves_solvency
+    (st st' : SolvencyState) (act : CheckedVaultAction)
+    (hsolv : AllAssetsSolvent st)
+    (hok : stepChecked st act = Except.ok st') :
+    AllAssetsSolvent st' := by
+  cases act with
+  | deposit acct asset amount actualReceived =>
+    exact depositChecked_preserves_solvency st st' acct asset amount actualReceived hsolv hok
+  | withdraw acct asset amount debit credit isSelf =>
+    exact withdrawChecked_preserves_solvency st st' acct asset amount debit credit isSelf hsolv hok
+  | claimFees recipient asset amount debit credit isSelf =>
+    exact claimFeesChecked_preserves_solvency st st' recipient asset amount debit credit isSelf hsolv hok
+  | openReservation resId acct asset maxAmount expiry win now =>
+    exact openReservationChecked_preserves_solvency st st' resId acct asset maxAmount expiry win now hsolv hok
+  | settleCumulative resId newCum now =>
+    unfold stepChecked at hok
+    cases hs : settleCumulativeChecked st resId newCum now with
+    | error e => simp [hs] at hok
+    | ok pair =>
+      rcases pair with ⟨s1, d⟩
+      simp only [hs] at hok
+      cases hok
+      exact settleCumulativeChecked_preserves_solvency st st' resId newCum now d hsolv hs
+  | closeReservation resId isOp now =>
+    unfold stepChecked at hok
+    cases hc : closeReservationChecked st resId isOp now with
+    | error e => simp [hc] at hok
+    | ok pair =>
+      rcases pair with ⟨s1, ref⟩
+      simp only [hc] at hok
+      cases hok
+      exact closeReservationChecked_preserves_solvency st st' resId isOp now ref hsolv hc
+
+/-- Inductive trace solvency theorem: starting from ANY solvent state (including `initialSolvency`),
+    after ANY arbitrary finite sequence of balance-checked deposits, withdrawals, fee claims,
+    reservations, settlements, and closes (including reverted adversarial fee-on-transfer attempts),
+    `vaultAssetBalance asset = totalFree asset + totalReserved asset + claimable asset` holds
+    for EVERY asset. -/
+theorem traceChecked_preserves_solvency
+    (st : SolvencyState) (actions : List CheckedVaultAction)
+    (hsolv : AllAssetsSolvent st) :
+    AllAssetsSolvent (runTraceChecked st actions) := by
+  induction actions generalizing st with
+  | nil => exact hsolv
+  | cons act rest ih =>
+    unfold runTraceChecked
+    cases hstep : stepChecked st act with
+    | error _ => exact ih st hsolv
+    | ok st' => exact ih st' (stepChecked_preserves_solvency st st' act hsolv hstep)
 
 end StaxFormal.BillingVault

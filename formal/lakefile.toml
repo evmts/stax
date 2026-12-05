@@ -1,6 +1,11 @@
 name = "stax_formal"
 version = "0.1.0"
-defaultTargets = ["StaxFormal"]
+defaultTargets = ["StaxFormal", "stax-oracle"]
+moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "StaxFormal"
+
+[[lean_exe]]
+name = "stax-oracle"
+root = "Main"
