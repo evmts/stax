@@ -1,0 +1,23 @@
+{
+  "name": "@stax/services",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./registry": "./src/registry.ts",
+    "./wallet": "./src/wallet.ts",
+    "./explorer": "./src/explorer.ts",
+    "./vfs": "./src/vfs.ts",
+    "./sync": "./src/sync.ts",
+    "./channel": "./src/channel.ts"
+  },
+  "scripts": {
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@stax/core": "workspace:*",
+    "effect": "4.1.6"
+  }
+}

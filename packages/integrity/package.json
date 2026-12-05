@@ -1,0 +1,19 @@
+{
+  "name": "@stax/integrity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./verifier": "./src/verifier.ts",
+    "./vite": "./src/vite-plugin.ts"
+  },
+  "scripts": {
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@stax/core": "workspace:*",
+    "effect": "4.1.6"
+  }
+}

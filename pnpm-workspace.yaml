@@ -4,8 +4,10 @@ packages:
   - infra
 verifyDepsBeforeRun: false
 allowBuilds:
+  dprint: false
   esbuild: true
   workerd: true
+  sharp: false
 overrides:
   effect: 4.1.6
   "@effect/ui": https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6
