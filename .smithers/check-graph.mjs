@@ -91,8 +91,80 @@ function dfs(name) {
 }
 for (const name of Object.keys(declared)) dfs(name)
 
+// Verify .smithers/factory.json projection, flow catalog, and trigger schema invariants
+const factoryJsonPath = path.join(root, ".smithers/factory.json")
+if (!fs.existsSync(factoryJsonPath)) {
+  problems.push("missing .smithers/factory.json")
+} else {
+  const factoryJson = JSON.parse(fs.readFileSync(factoryJsonPath, "utf8"))
+  const flowRows = Array.isArray(factoryJson.flows) ? factoryJson.flows : []
+  const flowIds = new Set()
+  for (const row of flowRows) {
+    if (!row?.id || !row?.path) {
+      problems.push(`invalid flow catalog entry in .smithers/factory.json: ${JSON.stringify(row)}`)
+      continue
+    }
+    if (flowIds.has(row.id)) {
+      problems.push(`duplicate flow id "${row.id}" in .smithers/factory.json`)
+    }
+    flowIds.add(row.id)
+    if (!fs.existsSync(path.join(root, row.path))) {
+      problems.push(`flow "${row.id}" points to missing path ${row.path}`)
+    }
+  }
+
+  // Every .smithers/flows/<id>/flow.ts on disk must be declared in factory.json
+  const flowsDir = path.join(root, ".smithers/flows")
+  if (fs.existsSync(flowsDir)) {
+    for (const entry of fs.readdirSync(flowsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue
+      const candidate = path.join(flowsDir, entry.name, "flow.ts")
+      if (fs.existsSync(candidate) && !flowIds.has(entry.name)) {
+        problems.push(`discovered flow .smithers/flows/${entry.name}/flow.ts is missing from .smithers/factory.json`)
+      }
+    }
+  }
+
+  if (!Array.isArray(factoryJson.on) || factoryJson.on.length === 0) {
+    problems.push(".smithers/factory.json must declare a non-empty Dispatcher `on` rule array")
+  } else {
+    for (const rule of factoryJson.on) {
+      const ruleFlows = Array.isArray(rule?.flow) ? rule.flow : [rule?.flow]
+      for (const fid of ruleFlows) {
+        if (typeof fid !== "string" || !flowIds.has(fid)) {
+          problems.push(`factory.json on[${JSON.stringify(rule?.event)}] references undeclared flow ${JSON.stringify(fid)}`)
+        }
+      }
+    }
+  }
+
+  const triggers = factoryJson?.contributes?.triggers
+  if (triggers !== undefined) {
+    if (!Array.isArray(triggers)) {
+      problems.push(".smithers/factory.json contributes.triggers must be an array")
+    } else {
+      for (const t of triggers) {
+        if (!t?.title || typeof t.title !== "string") {
+          problems.push(`factory.json trigger missing required "title": ${JSON.stringify(t)}`)
+        }
+        if (!t?.flow || !flowIds.has(t.flow)) {
+          problems.push(`factory.json trigger "${t?.title ?? t?.id ?? "?"}" references undeclared flow ${JSON.stringify(t?.flow)}`)
+        }
+        if ("schedule" in t) {
+          problems.push(`factory.json trigger "${t?.title ?? t?.id ?? "?"}" uses legacy "schedule" key; CronTrigger requires "cron"`)
+        }
+        if (t?.on === "cron") {
+          if (typeof t.cron !== "string" || !/^\S+( \S+){4}$/.test(t.cron)) {
+            problems.push(`factory.json cron trigger "${t?.title ?? "?"}" must specify a valid 5-field "cron" expression`)
+          }
+        }
+      }
+    }
+  }
+}
+
 if (problems.length > 0) {
   console.error(`stax build graph check failed:\n  ${problems.join("\n  ")}`)
   process.exit(1)
 }
-console.log(`stax build graph ok: ${Object.keys(actual).length} workspace packages + contracts + formal verified (acyclic, PACKAGE.ts complete)`)
+console.log(`stax build graph ok: ${Object.keys(actual).length} workspace packages + contracts + formal + factory.json verified (acyclic, PACKAGE.ts complete)`)

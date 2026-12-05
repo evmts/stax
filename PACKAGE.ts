@@ -25,10 +25,13 @@ const lint = S.Shell.Test({
 })
 
 const graph = S.Shell.Test({
-  summary: "Verify factory/smithers.ts package table matches every workspace package.json and PACKAGE.ts.",
+  summary: "Verify factory/smithers.ts package table, PACKAGE.ts completeness, and .smithers/factory.json trigger/flow parity.",
   shell: "node .smithers/check-graph.mjs",
   data: [
     S.file(".smithers/check-graph.mjs"),
+    S.file(".smithers/FACTORY.ts"),
+    S.file(".smithers/factory.json"),
+    S.glob(".smithers/flows/*/flow.ts"),
     S.file("factory/smithers.ts"),
     S.file("factory/unit.ts"),
     S.file("factory/lib/smithers-stub.mjs"),
@@ -70,12 +73,13 @@ const contracts = S.Shell.Test({
 })
 
 const formal = S.Shell.Test({
-  summary: "Build all Lean 4 proof modules in formal/ and verify zero sorry placeholders.",
-  shell: "PATH=\"$HOME/.elan/bin:$PATH\"; (cd formal && lake build) && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean",
+  summary: "Build all Lean 4 proof modules and stax-oracle in formal/ and verify zero sorry placeholders.",
+  shell: "PATH=\"$HOME/.elan/bin:$PATH\"; (cd formal && lake build) && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean formal/Main.lean",
   data: [
     S.file("formal/lakefile.toml"),
     S.file("formal/lean-toolchain"),
     S.file("formal/StaxFormal.lean"),
+    S.file("formal/Main.lean"),
     S.glob("formal/StaxFormal/*.lean"),
   ],
   tools: [node],
@@ -89,6 +93,8 @@ const uphill = S.Shell.Test({
   data: [
     S.glob(".agents/uphill/**"),
     S.glob("formal/StaxFormal/*.lean"),
+    S.glob("contracts/test/*.sol"),
+    S.glob("docs/**"),
     S.glob("wiki/*.md"),
     S.file(".smithers/mythical/history.json"),
   ],
@@ -98,11 +104,12 @@ const uphill = S.Shell.Test({
 })
 
 const docsCheck = S.Shell.Test({
-  summary: "Verify wiki link hygiene and Mythical History freshness without mutating wiki/.",
+  summary: "Verify wiki/docs link hygiene, Mermaid-first guides, and Mythical History freshness without mutating wiki/.",
   shell: "out=$(node .agents/uphill/metrics/documentation.mjs) && printf '%s\\n' \"$out\" | grep -q '^wiki-links-valid pass' && printf '%s\\n' \"$out\" | grep -q '^mythical-history-fresh pass'",
   data: [
     S.file("README.md"),
     S.file("AGENTS.md"),
+    S.glob("docs/**"),
     S.glob("wiki/*.md"),
     S.file(".smithers/mythical/history.json"),
     S.file(".agents/uphill/metrics/documentation.mjs"),

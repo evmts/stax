@@ -1,56 +1,100 @@
 {
   "apiVersion": 1,
-  "id": "stax",
-  "repository": "git+https://github.com/evmts/stax.git",
-  "homepage": "https://stack.tevm.sh",
   "summary": "Stax: opinionated full-stack local-first Ethereum framework with hard-fail SRI, Lean 4 proofs, Foundry Base contracts, and Code-Mode MCP.",
-  "contributes": {
-    "triggers": [
-      {
-        "id": "ci-push",
-        "on": "github.push",
-        "flow": "ci",
-        "branches": ["main"]
-      },
-      {
-        "id": "gate-pr",
-        "on": "github.pull_request",
-        "flow": "gate"
-      },
-      {
-        "id": "uphill-daily",
-        "on": "cron",
-        "schedule": "0 6 * * *",
-        "flow": "uphill"
-      },
-      {
-        "id": "greenfield-manual",
-        "on": "manual",
-        "flow": "greenfield-app"
-      }
-    ]
-  },
   "flows": [
     {
+      "id": "ci",
+      "description": "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph parity, and security checks).",
+      "summary": "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph & security checks).",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/flows/ci/flow.ts",
+      "capabilities": ["fs:read:**", "proc:spawn:bun *", "proc:spawn:node *", "proc:spawn:forge *"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    },
+    {
+      "id": "gate",
+      "description": "Run trusted merge gate (Lean 4 proofs with 0 sorrys, native stax-oracle differential fuzzing, Foundry invariants, and Uphill backpressure).",
+      "summary": "Run trusted merge gate (Lean 4 proofs with 0 sorrys, SRI verifier fuzzing, Foundry fuzzing, Uphill metrics).",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/flows/gate/flow.ts",
+      "capabilities": [
+        "fs:read:**",
+        "proc:spawn:bun *",
+        "proc:spawn:node *",
+        "proc:spawn:forge *",
+        "proc:spawn:lake *"
+      ],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    },
+    {
       "id": "greenfield-app",
-      "description": "Plan, scaffold, seal with SRI stax.json, and verify a new local-first Ethereum application on Stax.",
-      "summary": "Scaffold and verify a greenfield Stax app with hard-fail SRI and Base entrypoint metadata.",
+      "description": "Plan and verify a greenfield local-first Ethereum app on Stax with SRI sealing and Base AppEntrypoint registration.",
+      "summary": "Scaffold, verify, and seal a local-first Stax Ethereum app with stax.json SRI manifest and Base entrypoint.",
       "featured": true,
       "kind": "ts",
       "path": ".smithers/flows/greenfield-app/flow.ts",
       "capabilities": ["fs:read:**", "proc:spawn:bun *", "proc:spawn:forge *"],
-      "model": "sol",
+      "model": null,
       "modelInvocable": true,
+      "flows": []
+    },
+    {
+      "id": "uphill",
+      "description": "Run 6-category Uphill backpressure checks across Lean verification, correctness, testing, security, footprint, and read-only wiki link hygiene.",
+      "summary": "Run Uphill backpressure checks across Lean verification, secret/path security, and wiki link hygiene.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/flows/uphill/flow.ts",
+      "capabilities": ["fs:read:**", "proc:spawn:bun *", "proc:spawn:node *"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    },
+    {
+      "id": "release",
+      "description": "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
+      "summary": "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/flows/release/flow.ts",
+      "capabilities": ["fs:read:**", "proc:spawn:bun *", "proc:spawn:pnpm *"],
+      "model": null,
+      "modelInvocable": false,
       "flows": []
     }
   ],
+  "on": [
+    {
+      "event": "change.opened",
+      "flow": ["ci", "gate"],
+      "description": "Run trusted CI and formal verification merge gate on every opened Change"
+    },
+    {
+      "event": "change.updated",
+      "flow": ["ci", "gate"],
+      "description": "Re-run trusted CI and formal verification gate on every updated Change"
+    },
+    {
+      "event": "change.landed",
+      "flow": ["uphill"],
+      "description": "Refresh Uphill backpressure metrics after landing on main"
+    },
+    {
+      "event": "schedule:0 6 * * *",
+      "flow": "uphill",
+      "description": "Daily verification, security, and documentation backpressure check"
+    }
+  ],
   "github": {
-    "repo": "evmts/stax",
-    "url": "https://github.com/evmts/stax",
     "mirror": "pull",
     "issues": "two-way",
     "changes": "send-upstream",
-    "maintainers": ["roninjin10"],
     "protectedPaths": [
       "WORKSPACE.ts",
       "PACKAGE.ts",
@@ -62,6 +106,58 @@
       "infra/alchemy.run.ts",
       ".agents/uphill",
       ".smithers"
+    ],
+    "maintainers": ["roninjin10"]
+  },
+  "issueTransitions": [
+    {
+      "id": "accept",
+      "title": "Accept for discussion",
+      "from": "proposed",
+      "to": "accepted",
+      "actor": "person"
+    },
+    {
+      "id": "needs-repro",
+      "title": "Needs minimal repro",
+      "from": "proposed",
+      "to": "needs-repro",
+      "actor": "anyone"
+    },
+    {
+      "id": "todo",
+      "title": "Commit to TODO",
+      "from": "accepted",
+      "to": "todo",
+      "actor": "person"
+    }
+  ],
+  "contributes": {
+    "triggers": [
+      {
+        "on": "github.push",
+        "flow": "ci",
+        "title": "ci-push",
+        "branches": ["main"]
+      },
+      {
+        "on": "github.pull_request",
+        "flow": "gate",
+        "title": "gate-pr"
+      },
+      {
+        "on": "cron",
+        "flow": "uphill",
+        "title": "uphill-daily",
+        "cron": "0 6 * * *",
+        "timezone": "UTC",
+        "overlap": "skip"
+      },
+      {
+        "on": "manual",
+        "flow": "greenfield-app",
+        "title": "greenfield-manual"
+      }
     ]
   }
 }

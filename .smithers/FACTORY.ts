@@ -79,4 +79,30 @@ export const factory = S.Factory({
     { id: "needs-repro", title: "Needs minimal repro", from: "proposed", to: "needs-repro", actor: "anyone" },
     { id: "todo", title: "Commit to TODO", from: "accepted", to: "todo", actor: "person" },
   ],
+  triggers: {
+    "ci-push": {
+      _tag: "TriggerBinding",
+      flow: "ci",
+      title: "ci-push",
+      on: { _tag: "Push", branches: ["main"] },
+    },
+    "gate-pr": {
+      _tag: "TriggerBinding",
+      flow: "gate",
+      title: "gate-pr",
+      on: { _tag: "PullRequest" },
+    },
+    "uphill-daily": {
+      _tag: "TriggerBinding",
+      flow: "uphill",
+      title: "uphill-daily",
+      on: { _tag: "Cron", cron: "0 6 * * *", timezone: "UTC", overlap: "skip" },
+    },
+    "greenfield-manual": {
+      _tag: "TriggerBinding",
+      flow: "greenfield-app",
+      title: "greenfield-manual",
+      on: { _tag: "Manual" },
+    },
+  },
 })

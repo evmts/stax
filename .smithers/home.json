@@ -108,7 +108,7 @@
           "type": "stats",
           "stats": [
             { "value": "Base", "label": "AppEntrypoint + StaxBillingVault" },
-            { "value": "3 Lean 4 Modules", "label": "0 sorrys formal guarantees" },
+            { "value": "6 Lean 4 Modules", "label": "0 sorrys formal guarantees" },
             { "value": "Pure DI", "label": "100% shared Web & Electrobun UI" },
             { "value": "Hard-Fail SRI", "label": "Zero soft-fail integrity verifier" }
           ]
