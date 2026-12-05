@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 import { Effect, Option, Redacted } from "effect"
 import {
   DeploymentConfig,
+  DeploymentConfigFromEnv,
   makeDeploymentConfigLayer,
 } from "./config.ts"
 import {
@@ -83,5 +84,50 @@ describe("@stax/infra Alchemy-Effect IaC & StaxEdge runtime", () => {
     expect(state.projection).toEqual({ x: 1, y: 2 })
     expect(state.cursor).toBe(2)
     expect(state.generation).toBe(2)
+
+    // Non-monotonic cursor jump returns 409 SyncFencingError
+    const jumped = await room.fetch(
+      new Request("https://sync.internal/append", {
+        method: "POST",
+        body: JSON.stringify({ cursor: 9, generation: 2, actor: "alice", payload: { z: 3 }, timestampMs: 4 }),
+      }),
+    )
+    expect(jumped.status).toBe(409)
+    const jumpBody = (await jumped.json()) as { error: string; reason: string }
+    expect(jumpBody.error).toBe("SyncFencingError")
+
+    // Unknown Durable Object route returns 404
+    const notFound = await room.fetch(new Request("https://sync.internal/does-not-exist"))
+    expect(notFound.status).toBe(404)
+  })
+
+  it("handles default StaxEdge routes and DeploymentConfigFromEnv defaults safely without private env vars", async () => {
+    const rootRes = await handleStaxEdgeRequest(new Request("https://stack.tevm.sh/"))
+    expect(rootRes.status).toBe(200)
+    expect(rootRes.headers.get("content-security-policy")).toBe(
+      STAX_SECURITY_HEADERS["content-security-policy"]!,
+    )
+    expect(rootRes.headers.get("referrer-policy")).toBe("no-referrer")
+    expect(await rootRes.json()).toEqual({
+      service: "StaxEdge",
+      hostname: "stack.tevm.sh",
+      message: "Stax local-first Ethereum edge gateway",
+    })
+
+    const defaultHealth = await handleStaxEdgeRequest(new Request("https://stack.tevm.sh/health"))
+    expect(defaultHealth.status).toBe(200)
+    expect(await defaultHealth.json()).toEqual({
+      ok: true,
+      service: "StaxEdge",
+      hostname: "stack.tevm.sh",
+      environment: "dev",
+    })
+
+    const envCfg = await Effect.runPromise(
+      DeploymentConfig.pipe(Effect.provide(DeploymentConfigFromEnv)),
+    )
+    expect(envCfg.stackName).toBe("stax-edge")
+    expect(envCfg.publicHostname).toBe("stack.tevm.sh")
+    expect(envCfg.r2BucketName).toBe("stax-app-artifacts")
   })
 })

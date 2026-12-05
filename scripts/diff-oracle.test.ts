@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { beforeAll, describe, expect, it } from "bun:test"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { Effect, Exit } from "effect"
@@ -1709,12 +1709,17 @@ async function buildAndExecuteSuite(): Promise<SuiteExecution> {
   return { checks, outputs, elapsedMs, totalVectors, reorgEquivalencePairs }
 }
 
-// Execute once for the entire test suite (single native stax-oracle subprocess!)
-const suitePromise = buildAndExecuteSuite()
-
 describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
-  it("runs 2,500+ deterministic vectors in a single native Lean 4 subprocess in <1s", async () => {
-    const suite = await suitePromise
+  let suite: Awaited<ReturnType<typeof buildAndExecuteSuite>>
+
+  // Execute once for the entire test suite (single native stax-oracle subprocess!)
+  // Allow generous setup timeout for TS vector generation + SQLite I/O under parallel CI load,
+  // while strictly enforcing native stax-oracle execution < 1000ms below.
+  beforeAll(async () => {
+    suite = await buildAndExecuteSuite()
+  }, 30_000)
+
+  it("runs 2,500+ deterministic vectors in a single native Lean 4 subprocess in <1s", () => {
     expect(suite.totalVectors).toBeGreaterThanOrEqual(2500)
     expect(suite.elapsedMs).toBeLessThan(1000)
     console.info(
@@ -1722,8 +1727,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     )
   })
 
-  it("Domain 1 (@stax/integrity): 0 discrepancies across verifyManifest & verifyResourceBytes", async () => {
-    const suite = await suitePromise
+  it("Domain 1 (@stax/integrity): 0 discrepancies across verifyManifest & verifyResourceBytes", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1734,8 +1738,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     expect(count).toBeGreaterThanOrEqual(300)
   })
 
-  it("Domain 2 (@stax/services + @stax/mcp): 0 discrepancies across intersectCapabilities, revokeCap, and personOnly", async () => {
-    const suite = await suitePromise
+  it("Domain 2 (@stax/services + @stax/mcp): 0 discrepancies across intersectCapabilities, revokeCap, and personOnly", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1746,8 +1749,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     expect(count).toBeGreaterThanOrEqual(400)
   })
 
-  it("Domain 3 (@stax/node): 0 discrepancies across routeNodeRead and EpochStateCache", async () => {
-    const suite = await suitePromise
+  it("Domain 3 (@stax/node): 0 discrepancies across routeNodeRead and EpochStateCache", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1758,8 +1760,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     expect(count).toBeGreaterThanOrEqual(600)
   })
 
-  it("Domain 4 (@stax/services SyncService + SyncJournal): 0 discrepancies & rollback+replay === fresh genesis fold", async () => {
-    const suite = await suitePromise
+  it("Domain 4 (@stax/services SyncService + SyncJournal): 0 discrepancies & rollback+replay === fresh genesis fold", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1785,8 +1786,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     }
   })
 
-  it("Domain 5 (BillingVault 3-bucket escrow): 0 discrepancies & exact conservation across all transitions", async () => {
-    const suite = await suitePromise
+  it("Domain 5 (BillingVault 3-bucket escrow): 0 discrepancies & exact conservation across all transitions", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1811,8 +1811,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     expect(count).toBeGreaterThanOrEqual(500)
   })
 
-  it("Domain 6 (@stax/mcp + McpAuth): 0 discrepancies across OTC single-use, delegation narrowing, & personOnly refusal", async () => {
-    const suite = await suitePromise
+  it("Domain 6 (@stax/mcp + McpAuth): 0 discrepancies across OTC single-use, delegation narrowing, & personOnly refusal", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test"
-import { Effect } from "effect"
+import { Cause, Effect, Exit } from "effect"
+import { PersonOnlyViolationError } from "@stax/core"
 import { HostPlatform } from "@stax/host"
 import { sealManifest } from "@stax/integrity"
 import { StaxNode } from "@stax/node"
@@ -161,5 +162,136 @@ describe("@stax/desktop Electrobun native host wrapper", () => {
       account: CREATOR,
       chainId: 8453,
     })
+
+    // End-to-end simulation -> person-only sign via desktop layers; agent trigger hard-refused
+    const signResult = await Effect.runPromise(
+      Effect.gen(function* () {
+        const wallet = yield* WalletService
+        const node = yield* StaxNode
+        const tx = {
+          chainId: 8453,
+          from: CREATOR,
+          to: OTHER,
+          data: "0x" as const,
+          valueWei: 1_000_000_000_000_000n,
+          nonce: 0,
+          gasLimit: 21_000n,
+        }
+        const simulation = yield* node.simulateBeforeSign(tx)
+        const signed = yield* wallet.signTransaction({ tx, simulation, trigger: "user" })
+        const agentExit = yield* Effect.exit(
+          wallet.signTransaction({ tx, simulation, trigger: "agent" }),
+        )
+        return { signed, agentExit }
+      }).pipe(Effect.provide(layers)),
+    )
+    expect(signResult.signed.signature.startsWith("0x")).toBe(true)
+    expect(Exit.isFailure(signResult.agentExit)).toBe(true)
+    if (Exit.isFailure(signResult.agentExit)) {
+      expect(Cause.squash(signResult.agentExit.cause)).toBeInstanceOf(PersonOnlyViolationError)
+    }
+  })
+
+  it("enforces stax:// error status codes (400/403/404), MIME types, and /scheme HTTP loopback verification headers", async () => {
+    const htmlBytes = enc.encode("<!doctype html><p>ok</p>")
+    const cssBytes = enc.encode("body { color: #111; }")
+    const svgBytes = enc.encode("<svg xmlns='http://www.w3.org/2000/svg'/>")
+    const wasmBytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+    const binBytes = new Uint8Array([0xde, 0xad, 0xbe, 0xef])
+    const sealed = await sealManifest(
+      {
+        "/index.html": htmlBytes,
+        "/app.css": cssBytes,
+        "/icon.svg": svgBytes,
+        "/vm.wasm": wasmBytes,
+        "/blob.bin": binBytes,
+      },
+      { appName: "mime-app", appVersion: "1.0.0", creator: CREATOR, capabilities: ["node:read"] },
+    )
+    const appId = `${CREATOR}/mime-app@1.0.0`
+    const bundles = new Map<string, StaxBundleRecord>([
+      [
+        appId,
+        {
+          manifest: sealed.manifest,
+          manifestIntegrity: sealed.manifestIntegrity,
+          files: new Map([
+            ["/index.html", htmlBytes],
+            ["/app.css", cssBytes],
+            ["/icon.svg", svgBytes],
+            ["/vm.wasm", wasmBytes],
+            ["/blob.bin", binBytes],
+          ]),
+        },
+      ],
+    ])
+
+    // Invalid URI -> 400 InvalidUri
+    const badUri = await resolveStaxSchemeUri("https://evil.example/index.html", bundles)
+    expect(badUri.ok).toBe(false)
+    expect(badUri.status).toBe(400)
+    expect(badUri.errorTag).toBe("InvalidUri")
+
+    // Non-canonical traversal / double-slash / backslash paths -> 400 InvalidPath
+    for (const badPath of ["../secret.js", "/assets//app.js", "/assets\\app.js"]) {
+      const res = await resolveStaxSchemeUri(`stax://${appId}/${badPath}`, bundles)
+      expect(res.ok).toBe(false)
+      expect(res.status).toBe(400)
+      expect(res.errorTag).toBe("InvalidPath")
+    }
+
+    // Missing bundle -> 404 BundleNotFound
+    const missing = await resolveStaxSchemeUri(`stax://${CREATOR}/no-such@1.0.0/index.html`, bundles)
+    expect(missing.ok).toBe(false)
+    expect(missing.status).toBe(404)
+    expect(missing.errorTag).toBe("BundleNotFound")
+
+    // Unlisted resource -> 403 UnlistedResourceError
+    const unlisted = await resolveStaxSchemeUri(`stax://${appId}/unlisted.js`, bundles)
+    expect(unlisted.ok).toBe(false)
+    expect(unlisted.status).toBe(403)
+    expect(unlisted.errorTag).toBe("UnlistedResourceError")
+
+    // MIME resolution across CSS, SVG, WASM, and unknown binary fallback
+    expect((await resolveStaxSchemeUri(`stax://${appId}/app.css`, bundles)).contentType).toBe(
+      "text/css; charset=utf-8",
+    )
+    expect((await resolveStaxSchemeUri(`stax://${appId}/icon.svg`, bundles)).contentType).toBe(
+      "image/svg+xml",
+    )
+    expect((await resolveStaxSchemeUri(`stax://${appId}/vm.wasm`, bundles)).contentType).toBe(
+      "application/wasm",
+    )
+    expect((await resolveStaxSchemeUri(`stax://${appId}/blob.bin`, bundles)).contentType).toBe(
+      "application/octet-stream",
+    )
+
+    // Loopback /scheme route exposes x-stax-verified: true/false alongside strict CSP & nosniff
+    const token = generateInstanceToken()
+    const handler = createDesktopLoopbackHandler({
+      host: LOOPBACK_HOST,
+      port: 4173,
+      instanceToken: token,
+      bundles,
+    })
+    const okScheme = await handler(
+      new Request(
+        `http://127.0.0.1:4173/scheme?uri=${encodeURIComponent(`stax://${appId}/vm.wasm`)}`,
+        { headers: { [INSTANCE_TOKEN_HEADER]: token } },
+      ),
+    )
+    expect(okScheme.status).toBe(200)
+    expect(okScheme.headers.get("x-stax-verified")).toBe("true")
+    expect(okScheme.headers.get("content-type")).toBe("application/wasm")
+    expect(okScheme.headers.get("x-content-type-options")).toBe("nosniff")
+
+    const failScheme = await handler(
+      new Request(
+        `http://127.0.0.1:4173/scheme?uri=${encodeURIComponent(`stax://${appId}/unlisted.js`)}`,
+        { headers: { [INSTANCE_TOKEN_HEADER]: token } },
+      ),
+    )
+    expect(failScheme.status).toBe(403)
+    expect(failScheme.headers.get("x-stax-verified")).toBe("false")
   })
 })

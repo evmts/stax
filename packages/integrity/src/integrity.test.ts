@@ -3,10 +3,15 @@ import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Cause, Effect, Exit } from "effect"
-import { SelfClaimMismatchError } from "@stax/core"
+import {
+  IntegrityMismatchError,
+  SelfClaimMismatchError,
+  UnlistedResourceError,
+} from "@stax/core"
 import {
   DuplicateCanonicalPathError,
   InvalidResourcePathError,
+  canonicalManifestJson,
   computeSri,
   normalizeCanonicalResourcePath,
   sealDistDirectory,
@@ -273,5 +278,92 @@ describe("@stax/integrity hard-fail verifier & Vite SRI plugin", () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it("supports SHA-512 end-to-end and hard-fails malformed manifests, non-canonical keys, missing entrypoints, and duplicate/external HTML attrs", async () => {
+    const files = new Map<string, Uint8Array>([
+      ["/index.html", enc.encode('<!doctype html><script type="module" src="/app.js"></script>')],
+      ["/app.js", enc.encode("export const alg = 'sha512';")],
+    ])
+    const sealed = await sealManifest(files, {
+      appName: "sha512-app",
+      appVersion: "1.0.0",
+      creator: CREATOR,
+      capabilities: ["node:read"],
+      algorithm: "sha512",
+    })
+    expect(sealed.manifestIntegrity.startsWith("sha512-")).toBe(true)
+    expect(sealed.entrypointIntegrity.startsWith("sha512-")).toBe(true)
+
+    const verified = await Effect.runPromise(
+      verifyManifest(sealed.manifest, "sha512-app", sealed.manifestIntegrity, {
+        expectedCreator: CREATOR,
+        expectedAppVersion: "1.0.0",
+      }),
+    )
+    const appBytes = files.get("/app.js")!
+    expect(await Effect.runPromise(verifyResourceBytes(verified, "/app.js", appBytes))).toEqual(appBytes)
+
+    // 1-bit flip under SHA-512 -> IntegrityMismatchError
+    const flipped = new Uint8Array(appBytes)
+    flipped[0] = flipped[0]! ^ 0x80
+    const flipExit = await Effect.runPromiseExit(verifyResourceBytes(verified, "/app.js", flipped))
+    expect(Exit.isFailure(flipExit)).toBe(true)
+    if (Exit.isFailure(flipExit)) {
+      expect(Cause.squash(flipExit.cause)).toBeInstanceOf(IntegrityMismatchError)
+    }
+
+    // Malformed expectedManifestDigest -> IntegrityMismatchError
+    const badDigestExit = await Effect.runPromiseExit(
+      verifyManifest(sealed.manifest, "sha512-app", "md5-invalid"),
+    )
+    expect(Exit.isFailure(badDigestExit)).toBe(true)
+    if (Exit.isFailure(badDigestExit)) {
+      expect(Cause.squash(badDigestExit.cause)).toBeInstanceOf(IntegrityMismatchError)
+    }
+
+    // Even with a matching digest, a manifest containing a non-canonical resource key MUST fail with InvalidResourcePathError
+    const nonCanonicalManifest = {
+      ...sealed.manifest,
+      resources: {
+        ...sealed.manifest.resources,
+        "assets/../escape.js": sealed.entrypointIntegrity,
+      },
+    }
+    const nonCanonDigest = await computeSri(canonicalManifestJson(nonCanonicalManifest), "sha512")
+    const nonCanonExit = await Effect.runPromiseExit(
+      verifyManifest(nonCanonicalManifest, "sha512-app", nonCanonDigest),
+    )
+    expect(Exit.isFailure(nonCanonExit)).toBe(true)
+    if (Exit.isFailure(nonCanonExit)) {
+      expect(Cause.squash(nonCanonExit.cause)).toBeInstanceOf(InvalidResourcePathError)
+    }
+
+    // Even with a matching digest, a manifest missing its declared entrypoint MUST fail with UnlistedResourceError
+    const missingEntryManifest = {
+      ...sealed.manifest,
+      resources: { "/app.js": sealed.manifest.resources["/app.js"]! },
+    }
+    const missingEntryDigest = await computeSri(canonicalManifestJson(missingEntryManifest), "sha512")
+    const missingEntryExit = await Effect.runPromiseExit(
+      verifyManifest(missingEntryManifest, "sha512-app", missingEntryDigest),
+    )
+    expect(Exit.isFailure(missingEntryExit)).toBe(true)
+    if (Exit.isFailure(missingEntryExit)) {
+      expect(Cause.squash(missingEntryExit.cause)).toBeInstanceOf(UnlistedResourceError)
+    }
+
+    // sealHtml rejects duplicate critical attributes and external script origins
+    expect(() =>
+      sealHtml('<html><script src="/app.js" src="/evil.js"></script></html>', {
+        "/app.js": sealed.manifest.resources["/app.js"]!,
+      }),
+    ).toThrow(/duplicate/i)
+
+    expect(() =>
+      sealHtml('<html><script src="https://cdn.evil.test/app.js"></script></html>', {
+        "/app.js": sealed.manifest.resources["/app.js"]!,
+      }),
+    ).toThrow(/non-same-origin/i)
   })
 })

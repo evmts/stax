@@ -1233,4 +1233,162 @@ contract StaxBillingVaultTest is Harness {
         eq(vault.claimableFees(asset), settled, "settled fees intact");
         _assertThreeBucketConservation(asset, alice, bob);
     }
+
+    function testFuzz_PayerNamespacedMultiActorIsolation(
+        bytes32 sharedResId,
+        uint64 aliceDepRaw,
+        uint64 bobDepRaw,
+        uint64 aliceMaxRaw,
+        uint64 bobMaxRaw,
+        uint64 aliceSettleRaw,
+        uint64 bobSettleRaw,
+        bool useUsdc,
+        bool aliceOperatorClose
+    ) public {
+        uint256 aliceDep = uint256(aliceDepRaw) + 1;
+        uint256 bobDep = uint256(bobDepRaw) + 1;
+        uint128 aliceMax = uint128((uint256(aliceMaxRaw) % aliceDep) + 1);
+        uint128 bobMax = uint128((uint256(bobMaxRaw) % bobDep) + 1);
+        uint128 aliceSettled = uint128(uint256(aliceSettleRaw) % (uint256(aliceMax) + 1));
+        uint128 bobSettled = uint128(uint256(bobSettleRaw) % (uint256(bobMax) + 1));
+        address asset = useUsdc ? address(usdc) : vault.NATIVE_ETH();
+
+        if (useUsdc) {
+            usdc.mint(alice, aliceDep);
+            vm.prank(alice);
+            usdc.approve(address(vault), aliceDep);
+            vm.prank(alice);
+            vault.depositToken(asset, aliceDep);
+
+            usdc.mint(bob, bobDep);
+            vm.prank(bob);
+            usdc.approve(address(vault), bobDep);
+            vm.prank(bob);
+            vault.depositToken(asset, bobDep);
+        } else {
+            vm.deal(alice, aliceDep);
+            vm.prank(alice);
+            vault.depositEth{value: aliceDep}();
+
+            vm.deal(bob, bobDep);
+            vm.prank(bob);
+            vault.depositEth{value: bobDep}();
+        }
+
+        uint64 minWindow = vault.MIN_CLAIM_WINDOW_SECONDS();
+        uint64 expiry = uint64(block.timestamp + minWindow + 600);
+        uint64 claimWindowEnd = expiry + minWindow;
+
+        ok(
+            vault.computeReservationKey(alice, sharedResId) != vault.computeReservationKey(bob, sharedResId),
+            "payer-namespaced storage keys must be distinct"
+        );
+
+        // Both payers open concurrent reservations under the exact same reservationId
+        vm.prank(alice);
+        vault.openReservation(sharedResId, asset, aliceMax, expiry, minWindow);
+        vm.prank(bob);
+        vault.openReservation(sharedResId, asset, bobMax, expiry, minWindow);
+        _assertThreeBucketConservation(asset, alice, bob);
+
+        // Operator settles Alice and Bob independently under sharedResId
+        vm.prank(operator);
+        eq(vault.settleCumulative(alice, sharedResId, aliceSettled), aliceSettled, "alice settlement");
+        vm.prank(operator);
+        eq(vault.settleCumulative(bob, sharedResId, bobSettled), bobSettled, "bob settlement");
+        eq(vault.claimableFees(asset), uint256(aliceSettled) + uint256(bobSettled), "combined fees");
+        _assertThreeBucketConservation(asset, alice, bob);
+
+        // Mixed closure: close Alice early or let both expire and reclaim permissionlessly
+        if (aliceOperatorClose) {
+            vm.prank(operator);
+            eq(vault.closeReservation(alice, sharedResId), aliceMax - aliceSettled, "alice early close");
+            ok(!vault.getReservation(bob, sharedResId).closed, "closing alice must not affect bob");
+        }
+
+        vm.warp(uint256(claimWindowEnd) + 1);
+        if (!aliceOperatorClose) {
+            vm.prank(keeper);
+            eq(vault.reclaimExpired(alice, sharedResId), aliceMax - aliceSettled, "alice post-expiry reclaim");
+        }
+        vm.prank(keeper);
+        eq(vault.reclaimExpired(bob, sharedResId), bobMax - bobSettled, "bob post-expiry reclaim");
+
+        eq(vault.freeBalance(alice, asset), aliceDep - aliceSettled, "alice final free balance exact");
+        eq(vault.freeBalance(bob, asset), bobDep - bobSettled, "bob final free balance exact");
+        eq(vault.reservedBalance(alice, asset), 0, "alice reserved cleared");
+        eq(vault.reservedBalance(bob, asset), 0, "bob reserved cleared");
+        _assertThreeBucketConservation(asset, alice, bob);
+    }
+
+    function testFuzz_UnauthorizedAccessRejected(address caller) public {
+        vm.assume(caller != address(0));
+        vm.assume(caller != owner);
+        vm.assume(caller != operator);
+        vm.assume(caller != alice);
+
+        address eth = vault.NATIVE_ETH();
+        vm.deal(alice, 2 ether);
+        vm.prank(alice);
+        vault.depositEth{value: 2 ether}();
+
+        bytes32 resId = keccak256("auth-fuzz-job");
+        uint64 expiry = uint64(block.timestamp + 600);
+        uint64 claimWindowEnd = expiry + 300;
+        vm.prank(alice);
+        vault.openReservation(resId, eth, 1 ether, expiry, 300);
+
+        vm.prank(operator);
+        vault.settleCumulative(alice, resId, 0.25 ether);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.settleCumulative(alice, resId, 0.5 ether);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.setSupportedAsset(address(usdc), false);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.setMeterOperator(caller);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.setEnterprise(caller, true);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.transferOwnership(caller);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.acceptOwnership();
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.claimFees(eth, caller);
+
+        vm.prank(caller);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.claimFeesAmount(eth, caller, 1);
+
+        vm.prank(caller);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, block.timestamp
+            )
+        );
+        vault.closeReservation(alice, resId);
+
+        vm.prank(caller);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, block.timestamp
+            )
+        );
+        vault.reclaimExpired(alice, resId);
+
+        _assertThreeBucketConservation(eth, alice, bob);
+    }
 }

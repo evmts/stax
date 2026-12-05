@@ -517,4 +517,101 @@ contract AppEntrypointTest is Harness {
         vm.prank(alice);
         entrypoint.updateMutableData(k0, advisory);
     }
+
+    function _isValidBase64Byte(bytes1 c) internal pure returns (bool) {
+        return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "/";
+    }
+
+    function testFuzz_RejectsMalformedSriFormats(
+        uint8 algoSelector,
+        uint8 mutateKind,
+        uint16 posSeed,
+        uint8 badByteRaw
+    ) public {
+        string memory baseSri;
+        uint256 dataEnd;
+        uint256 modAlgo = uint256(algoSelector) % 3;
+        if (modAlgo == 0) {
+            baseSri = VALID_SRI_256;
+            dataEnd = 50;
+        } else if (modAlgo == 1) {
+            baseSri = VALID_SRI_384;
+            dataEnd = 71;
+        } else {
+            baseSri = VALID_SRI_512;
+            dataEnd = 93;
+        }
+
+        bytes memory raw = bytes(baseSri);
+        bytes memory mutated;
+        uint256 kind = uint256(mutateKind) % 4;
+
+        if (kind == 0 || kind == 3) {
+            // Copy into an independent buffer before mutating so baseSri stays intact for kind == 3
+            mutated = new bytes(raw.length);
+            for (uint256 i = 0; i < raw.length; ++i) {
+                mutated[i] = raw[i];
+            }
+            uint256 pos = 7 + (uint256(posSeed) % (dataEnd - 7));
+            bytes1 candidate = bytes1(badByteRaw);
+            if (_isValidBase64Byte(candidate)) {
+                candidate = bytes1("=");
+            }
+            mutated[pos] = candidate;
+        } else if (kind == 1) {
+            // Wrong length: either truncate by 1..10 bytes or extend by 1 byte
+            if (badByteRaw % 2 == 0) {
+                uint256 drop = 1 + (uint256(posSeed) % 10);
+                mutated = new bytes(raw.length - drop);
+                for (uint256 i = 0; i < mutated.length; ++i) {
+                    mutated[i] = raw[i];
+                }
+            } else {
+                mutated = new bytes(raw.length + 1);
+                for (uint256 i = 0; i < raw.length; ++i) {
+                    mutated[i] = raw[i];
+                }
+                mutated[raw.length] = bytes1("A");
+            }
+        } else {
+            // Corrupt required trailing padding or inject illegal padding for sha384
+            mutated = new bytes(raw.length);
+            for (uint256 i = 0; i < raw.length; ++i) {
+                mutated[i] = raw[i];
+            }
+            if (modAlgo == 0) {
+                mutated[50] = bytes1("A");
+            } else if (modAlgo == 1) {
+                mutated[70] = bytes1("=");
+            } else {
+                uint256 padPos = (badByteRaw % 2 == 0) ? 93 : 94;
+                mutated[padPos] = bytes1("A");
+            }
+        }
+
+        vm.prank(alice);
+        if (kind == 3) {
+            vm.expectRevert(AppEntrypoint.InvalidManifestIntegrity.selector);
+            entrypoint.registerApp(
+                "fuzz-sri",
+                "1.0.0",
+                baseSri,
+                string(mutated),
+                _singleSource("https://stack.tevm.sh/fuzz-sri"),
+                bytes(""),
+                bytes("")
+            );
+        } else {
+            vm.expectRevert(AppEntrypoint.InvalidIntegrity.selector);
+            entrypoint.registerApp(
+                "fuzz-sri",
+                "1.0.0",
+                string(mutated),
+                baseSri,
+                _singleSource("https://stack.tevm.sh/fuzz-sri"),
+                bytes(""),
+                bytes("")
+            );
+        }
+    }
 }
