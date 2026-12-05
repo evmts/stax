@@ -1,0 +1,953 @@
+{
+  "schemaVersion": 1,
+  "repo": "evmts/stax",
+  "smithersUrl": "https://smithers.sh/evmts/stax",
+  "liveUrl": "https://stack.tevm.sh",
+  "commitSha": "c58dfb48df23",
+  "generatedAt": "2026-12-05T19:22:37.746Z",
+  "overallScore": 99,
+  "trust": {
+    "tier": "untrusted:contributor",
+    "badge": "Untrusted (Local / Contributor Run)",
+    "canWriteSharedCache": false,
+    "canSatisfyMergeGate": false,
+    "namespace": "untrusted/local",
+    "actor": "local-contributor"
+  },
+  "leanProofs": [
+    {
+      "module": "StaxFormal.BillingVault",
+      "file": "formal/StaxFormal/BillingVault.lean",
+      "theorems": [
+        "deposit_conserves_three_buckets",
+        "withdraw_conserves_three_buckets",
+        "claimFees_conserves_three_buckets",
+        "openReservation_conserves_three_buckets",
+        "openReservation_other_accounts_unchanged",
+        "settleCumulative_conserves_three_buckets",
+        "closeReservation_conserves_three_buckets",
+        "withdraw_never_touches_reserved_or_claimable",
+        "withdraw_overdraft_rejected",
+        "withdraw_other_accounts_unchanged",
+        "settleCumulative_exceeds_max_rejected",
+        "settleCumulative_decreasing_rejected",
+        "settleCumulative_after_window_rejected",
+        "settleCumulative_equal_replay_noop",
+        "settleCumulative_succeeds_then_replay_noop",
+        "settleCumulative_other_accounts_unchanged",
+        "closeReservation_non_operator_before_window_rejected",
+        "closeReservation_permissionless_reclaim_after_window",
+        "closeReservation_other_accounts_unchanged",
+        "deposit_upgrades_standing_to_paid",
+        "enterprise_standing_always_two",
+        "initialSolvency_is_solvent",
+        "depositChecked_rejects_fee_on_transfer",
+        "depositChecked_preserves_solvency",
+        "withdrawChecked_rejects_self_recipient",
+        "withdrawChecked_rejects_fee_on_transfer",
+        "withdrawChecked_preserves_solvency",
+        "claimFeesChecked_rejects_self_recipient",
+        "claimFeesChecked_rejects_fee_on_transfer",
+        "claimFeesChecked_preserves_solvency",
+        "openReservationChecked_preserves_solvency",
+        "settleCumulativeChecked_preserves_solvency",
+        "closeReservationChecked_preserves_solvency",
+        "stepChecked_preserves_solvency",
+        "traceChecked_preserves_solvency"
+      ],
+      "theoremCount": 35,
+      "sorrys": 0
+    },
+    {
+      "module": "StaxFormal.Capabilities",
+      "file": "formal/StaxFormal/Capabilities.lean",
+      "theorems": [
+        "personOnly_rejects_agent",
+        "user_always_authorized",
+        "intersect_subset_manifest",
+        "intersect_subset_userApproved",
+        "intersect_mem_iff",
+        "intersect_idempotent_mem",
+        "intersect_comm_mem",
+        "revoke_removes_capability"
+      ],
+      "theoremCount": 8,
+      "sorrys": 0
+    },
+    {
+      "module": "StaxFormal.Integrity",
+      "file": "formal/StaxFormal/Integrity.lean",
+      "theorems": [
+        "unlisted_path_rejected",
+        "digest_mismatch_rejected",
+        "verified_implies_listed_and_matching",
+        "selfClaim_mismatch_rejected",
+        "manifest_digest_mismatch_rejected",
+        "empty_cache_sound",
+        "insert_verified_preserves_cache_sound",
+        "cached_bytes_satisfy_verifyResource"
+      ],
+      "theoremCount": 8,
+      "sorrys": 0
+    },
+    {
+      "module": "StaxFormal.McpAuth",
+      "file": "formal/StaxFormal/McpAuth.lean",
+      "theorems": [
+        "sanitizeScopes_never_contains_person_only",
+        "sanitizeScopes_subset_input",
+        "untrusted_sanitizeScopes_forbids_privileged",
+        "sanitizeScopes_idempotent",
+        "nonMaintainer_cannot_mint_trusted",
+        "redeemOtc_marks_redeemed_atomically",
+        "redeemOtc_single_use_no_replay",
+        "redeemOtc_already_redeemed_rejected",
+        "redeemOtc_expired_rejected",
+        "redeemOtc_issued_token_never_has_person_only",
+        "redeemOtc_untrusted_token_forbids_privileged",
+        "delegateToken_rejects_scope_escalation",
+        "delegateToken_rejects_expiry_extension",
+        "delegateToken_extend_expiry_rejected",
+        "delegateToken_scopes_subset_parent",
+        "delegateToken_strictly_narrows_scopes",
+        "delegateToken_bounds_expiry_tenant_and_person_only",
+        "delegateToken_untrusted_parent_locked",
+        "revokeToken_cascades_to_descendants",
+        "authorize_person_only_always_denied",
+        "authorize_untrusted_forbids_writes",
+        "authorize_revoked_or_expired_denied"
+      ],
+      "theoremCount": 22,
+      "sorrys": 0
+    },
+    {
+      "module": "StaxFormal.NodeRouter",
+      "file": "formal/StaxFormal/NodeRouter.lean",
+      "theorems": [
+        "trusted_fork_mutable_never_upstream",
+        "trusted_fork_post_fork_block_never_upstream",
+        "trusted_fork_above_fork_never_upstream",
+        "trusted_fork_mutable_exact_target",
+        "trusted_fork_historical_le_fork_exact",
+        "trusted_fork_post_fork_bytecode_never_upstream",
+        "routeBlockByNumber_eq_historical_block",
+        "light_client_never_routes_to_unverified_fork",
+        "trusted_local_never_routes_remote_or_fork",
+        "finalized_bytecode_cache_hit_always_lru",
+        "address_history_always_minimal_indexer",
+        "routeNodeRead_total_and_deterministic",
+        "advanceEpoch_increments_epoch",
+        "advanceEpoch_preserves_immutable",
+        "advanceEpoch_clears_mutable",
+        "immutable_survives_arbitrary_epoch_advances",
+        "mutable_roundtrip_and_cleared_on_advance"
+      ],
+      "theoremCount": 17,
+      "sorrys": 0
+    },
+    {
+      "module": "StaxFormal.SyncJournal",
+      "file": "formal/StaxFormal/SyncJournal.lean",
+      "theorems": [
+        "stale_generation_rejected",
+        "same_gen_le_cursor_rejected",
+        "same_gen_non_contiguous_cursor_rejected",
+        "higher_gen_le_cursor_rejected",
+        "appendFrame_monotone",
+        "duplicate_op_identical_payload_noop",
+        "duplicate_op_conflicting_payload_rejected",
+        "appendFrame_preserves_pendingIntents",
+        "replayFrames_preserves_intents_and_gen_monotone",
+        "enqueueIntent_preserves_chain_state",
+        "rollbackTo_above_cursor_rejected",
+        "rollbackTo_increments_generation_and_preserves_intents",
+        "rollbackTo_truncates_orphaned_suffix",
+        "appendFrame_preserves_canonical_invariants",
+        "replayFrames_fresh_appends_verbatim",
+        "rollback_then_replay_equals_fresh_genesis_fold",
+        "rollback_then_replay_matches_fresh_replay_from_genesis"
+      ],
+      "theoremCount": 17,
+      "sorrys": 0
+    }
+  ],
+  "benchmarks": {
+    "runtime": "bun 1.4.1",
+    "platform": "darwin-arm64",
+    "passed": true,
+    "generatedAt": "2026-12-05T19:22:33.501Z",
+    "metrics": {
+      "integrity/computeSri-64kb": {
+        "payloadBytes": 65536,
+        "algorithm": "sha384",
+        "p50Ms": 0.1424,
+        "p95Ms": 0.277,
+        "opsPerSec": 6222,
+        "mbPerSec": 388.9,
+        "budgetMaxP95Ms": 8,
+        "budgetMinMbPerSec": 25,
+        "passed": true
+      },
+      "integrity/computeSri-1mib": {
+        "payloadBytes": 1048576,
+        "algorithm": "sha384",
+        "p50Ms": 1.5881,
+        "p95Ms": 2.7923,
+        "opsPerSec": 557,
+        "mbPerSec": 557.4,
+        "budgetMaxP95Ms": 30,
+        "budgetMinMbPerSec": 50,
+        "passed": true
+      },
+      "integrity/verifyResourceBytes": {
+        "payloadBytes": 16384,
+        "p50Us": 73,
+        "p95Us": 185.7,
+        "opsPerSec": 9520,
+        "budgetMaxP95Us": 3000,
+        "passed": true
+      },
+      "node/routeNodeRead": {
+        "samples": 400000,
+        "p50Us": 0.017,
+        "p95Us": 0.0321,
+        "opsPerSec": 52663628,
+        "budgetMinOpsPerSec": 1000000,
+        "passed": true
+      },
+      "services/ServiceRegistry.findByRdns": {
+        "samples": 80000,
+        "p50Us": 0.3636,
+        "p95Us": 4.9002,
+        "opsPerSec": 1070498,
+        "budgetMinOpsPerSec": 50000,
+        "passed": true
+      },
+      "mcp/run": {
+        "samples": 80,
+        "p50Ms": 6.0693,
+        "p95Ms": 9.5661,
+        "opsPerSec": 149,
+        "budgetMaxP95Ms": 25,
+        "passed": true
+      },
+      "host/bundleSize": {
+        "built": true,
+        "rawBytes": 378122,
+        "gzipBytes": 117665,
+        "gzipKb": 114.91,
+        "budgetGzipBytes": 153600,
+        "files": [
+          {
+            "path": "apps/host/dist/assets/index-UQ-iJz2r.js",
+            "rawBytes": 368181,
+            "gzipBytes": 115177
+          },
+          {
+            "path": "apps/host/dist/assets/style-DyTGIUd4.css",
+            "rawBytes": 9941,
+            "gzipBytes": 2488
+          }
+        ],
+        "passed": true,
+        "note": "114.91 KiB gz <= 150 KiB budget"
+      }
+    }
+  },
+  "categories": [
+    {
+      "id": "verification",
+      "title": "Formal Verification",
+      "description": "Keep all Lean 4 proof modules verified with 0 sorrys, native differential oracle compiled when configured, and Foundry fuzz/invariant suites green.",
+      "score": 100,
+      "metrics": [
+        {
+          "name": "lean-zero-sorrys",
+          "description": "Zero `sorry` placeholders across formal/StaxFormal.lean and formal/StaxFormal/*.lean.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "6 modules verified with 0 sorrys"
+            }
+          ]
+        },
+        {
+          "name": "lean-proof-modules",
+          "description": "Formal Lean 4 proof modules covering Integrity, Capabilities, BillingVault, and NodeRouter (target >= 3).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "6",
+              "target": "3",
+              "score": 100,
+              "status": "pass",
+              "note": "BillingVault, Capabilities, Integrity, McpAuth, NodeRouter, SyncJournal"
+            }
+          ]
+        },
+        {
+          "name": "lean-theorem-count",
+          "description": "Named Lean 4 theorems proving core Stax safety invariants (target >= 15).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "107",
+              "target": "15",
+              "score": 100,
+              "status": "pass",
+              "note": "107 named theorems/lemmas across 6 modules"
+            }
+          ]
+        },
+        {
+          "name": "lean-oracle-binary",
+          "description": "Native Lean 4 differential oracle (`formal/.lake/build/bin/stax-oracle`) compiled and executable when declared.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "native stax-oracle compiled and executable"
+            }
+          ]
+        },
+        {
+          "name": "foundry-fuzz-invariants",
+          "description": "Foundry fuzz (`testFuzz_*`) and stateful invariant (`invariant_*`) test functions in contracts/test/*.sol (target >= 3).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "9",
+              "target": "3",
+              "score": 100,
+              "status": "pass",
+              "note": "3 fuzz + 6 invariant functions across 4 Foundry suites"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "correctness",
+      "title": "Build & Correctness",
+      "description": "Keep stock VibeLang typechecking, Smithers workspace graph parity, PACKAGE.ts ownership, and per-package test presence green.",
+      "score": 100,
+      "metrics": [
+        {
+          "name": "vibelang-typecheck",
+          "description": "Zero type errors from `vibelang -p tsconfig.json --noEmit`.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "vibelang -p tsconfig.json --noEmit passed"
+            }
+          ]
+        },
+        {
+          "name": "graph-parity",
+          "description": "Keep factory/smithers.ts aligned with every workspace package.json and PACKAGE.ts (`node .smithers/check-graph.mjs`).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "factory/smithers.ts matches workspace package.json & PACKAGE.ts"
+            }
+          ]
+        },
+        {
+          "name": "package-test-ratio",
+          "description": "Percentage of workspace packages and apps with test suites (target = 100%).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "100",
+              "target": "100",
+              "score": 100,
+              "status": "pass",
+              "note": "8/8 workspace packages have test suites"
+            }
+          ]
+        },
+        {
+          "name": "package-ts-completeness",
+          "description": "Percentage of workspace packages, apps, infra, contracts, and formal roots declaring PACKAGE.ts (target = 100%).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "100",
+              "target": "100",
+              "score": 100,
+              "status": "pass",
+              "note": "10/10 packages & roots declare PACKAGE.ts"
+            }
+          ]
+        },
+        {
+          "name": "no-todo-markers",
+          "description": "Zero unresolved TODO, FIXME, XXX, or HACK markers in production source.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "0 unresolved TODO/FIXME markers"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "testing",
+      "title": "Testing & Fuzz Depth",
+      "description": "Maintain deep Bun unit/property/fuzz suites, Foundry contract and invariant suites, and Playwright browser E2E coverage.",
+      "score": 100,
+      "metrics": [
+        {
+          "name": "unit-test-files",
+          "description": "Workspace Bun unit and integration test suites across packages, apps, and infra (target >= 8).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "11",
+              "target": "8",
+              "score": 100,
+              "status": "pass",
+              "note": "11 Bun test suites across 8 packages"
+            }
+          ]
+        },
+        {
+          "name": "property-fuzz-suites",
+          "description": "Property-based, stateful fuzz, and 1-bit SRI tamper test suites (target >= 4).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "4",
+              "target": "4",
+              "score": 100,
+              "status": "pass",
+              "note": "4 suites with property/fuzz or 1-bit tamper verification"
+            }
+          ]
+        },
+        {
+          "name": "foundry-contract-tests",
+          "description": "Foundry unit, fuzz, and stateful invariant contract tests in contracts/test/*.sol (target >= 15).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "30",
+              "target": "15",
+              "score": 100,
+              "status": "pass",
+              "note": "24 unit/fuzz + 6 invariant tests across 5 files"
+            }
+          ]
+        },
+        {
+          "name": "e2e-spec-files",
+          "description": "Playwright browser E2E specs verifying the Paper-theme host shell and flows (target >= 1).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "1",
+              "target": "1",
+              "score": 100,
+              "status": "pass",
+              "note": "1 Playwright browser E2E spec(s)"
+            }
+          ]
+        },
+        {
+          "name": "bun-test-pass",
+          "description": "All Bun test suites across packages, apps, and infra pass with zero failures.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "53 passed, 0 failed across 11 files"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security & Trust Boundaries",
+      "description": "Enforce secret hygiene, zero host paths, strict typing, hard-fail SRI, personOnly refusal, and universal package purity.",
+      "score": 100,
+      "metrics": [
+        {
+          "name": "secret-scan",
+          "description": "Zero secret tokens, API keys, or private keys in tracked source, config, and docs.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "108 files scanned, 0 credential patterns"
+            }
+          ]
+        },
+        {
+          "name": "no-host-paths",
+          "description": "Zero hardcoded local host home directories in tracked files.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "0 hardcoded local home paths"
+            }
+          ]
+        },
+        {
+          "name": "no-ts-ignore",
+          "description": "Zero @ts-ignore, @ts-expect-error, or @ts-nocheck directives in production source.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "0 TypeScript suppression directives"
+            }
+          ]
+        },
+        {
+          "name": "hard-fail-integrity",
+          "description": "Integrity verifier exposes no soft-fail or bypass flags.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "hard-fail SRI invariants enforced without bypass flags"
+            }
+          ]
+        },
+        {
+          "name": "person-only-enforcement",
+          "description": "personOnly guards enforced across @stax/mcp, WalletService, @stax/host, and Capabilities.lean.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "personOnly enforced across @stax/mcp, WalletService, @stax/host, and Capabilities.lean"
+            }
+          ]
+        },
+        {
+          "name": "universal-no-node-imports",
+          "description": "Universal runtime packages (@stax/core, @stax/services, @stax/node, @stax/integrity verifier) import zero node:* or bun:* modules.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "17 universal runtime files checked, 0 node:/bun: imports"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "footprint",
+      "title": "Footprint & Performance",
+      "description": "Keep built host bundle gzip size under 150 KB, benchmark latency budgets green, and source files compact and modular.",
+      "score": 95,
+      "metrics": [
+        {
+          "name": "pkg-source-bytes",
+          "description": "Keep each package's non-test production source cohesive and bounded (target <= 180kB).",
+          "score": 100,
+          "items": [
+            {
+              "item": "packages/core",
+              "value": "9.34kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/integrity",
+              "value": "35.32kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/mcp",
+              "value": "92.22kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/node",
+              "value": "18.77kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/services",
+              "value": "154.20kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "apps/desktop",
+              "value": "10.96kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "apps/host",
+              "value": "87.78kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "infra",
+              "value": "5.46kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "max-source-file-lines",
+          "description": "Keep individual production source files modular and below 700 lines.",
+          "score": 67,
+          "items": [
+            {
+              "item": "packages/core",
+              "value": "216",
+              "target": "700",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/integrity",
+              "value": "734",
+              "target": "700",
+              "score": 93,
+              "status": "pass",
+              "note": "packages/integrity/src/vite-plugin.ts (734 lines)"
+            },
+            {
+              "item": "packages/mcp",
+              "value": "1902",
+              "target": "700",
+              "score": 0,
+              "status": "fail",
+              "note": "packages/mcp/src/server.ts (1902 lines)"
+            },
+            {
+              "item": "packages/node",
+              "value": "414",
+              "target": "700",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "packages/services",
+              "value": "1249",
+              "target": "700",
+              "score": 0,
+              "status": "fail",
+              "note": "packages/services/src/sqlite-sync.ts (1249 lines)"
+            },
+            {
+              "item": "apps/desktop",
+              "value": "328",
+              "target": "700",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
+              "item": "apps/host",
+              "value": "979",
+              "target": "700",
+              "score": 44,
+              "status": "fail",
+              "note": "apps/host/src/model.ts (979 lines)"
+            },
+            {
+              "item": "infra",
+              "value": "102",
+              "target": "700",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "host-dist-gzip-bytes",
+          "description": "Keep compiled apps/host/dist/assets gzipped footprint <= 150kB.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "117.39kB",
+              "target": "150kB",
+              "score": 100,
+              "status": "pass",
+              "note": "2 built asset(s), 378.12kB raw -> 117.39kB gz"
+            }
+          ]
+        },
+        {
+          "name": "bench-regression-gate",
+          "description": "All performance and footprint budgets in benchmarks/latest.json pass with zero regressions.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "all budgets passed (52663628 routeNodeRead op/s, verify p95=185.7us)"
+            }
+          ]
+        },
+        {
+          "name": "bench-verify-sri-p95-us",
+          "description": "Keep 16 KiB SHA-384 verifyResourceBytes p95 latency <= 3000 us.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "186",
+              "target": "3000",
+              "score": 100,
+              "status": "pass",
+              "note": "16 KiB SHA-384 verifyResourceBytes p50=73us p95=185.7us"
+            }
+          ]
+        },
+        {
+          "name": "bench-mcp-run-p95-ms",
+          "description": "Keep Code-Mode MCP run cell p95 latency <= 10 ms.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "9.57",
+              "target": "10",
+              "score": 100,
+              "status": "pass",
+              "note": "Code-Mode MCP run cell p50=6.0693ms p95=9.5661ms"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "documentation",
+      "title": "Docs, Wiki & Diagrams",
+      "description": "Validate wiki and developer guide links, llms.txt bundles, Mermaid-first guides, prose hygiene, and Mythical History freshness.",
+      "score": 100,
+      "metrics": [
+        {
+          "name": "wiki-pages",
+          "description": "Obsidian-compatible wiki pages discovered in wiki/ (target >= 7).",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "9",
+              "target": "7",
+              "score": 100,
+              "status": "pass",
+              "note": "9 Obsidian wiki pages + 6 developer guides"
+            }
+          ]
+        },
+        {
+          "name": "wiki-links-valid",
+          "description": "Zero broken relative Markdown links or [[wikilinks]] across README.md, AGENTS.md, wiki/*.md, and docs/*.md.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "17 markdown doc(s) checked (9 wiki, 6 guides), 0 broken links"
+            }
+          ]
+        },
+        {
+          "name": "llms-txt-present",
+          "description": "Compact docs/llms.txt (<= 1.5 KiB) and concatenated docs/llms-full.txt generated and present.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "docs/llms.txt (1505B <= 1.5KiB) + docs/llms-full.txt (48.52kB)"
+            }
+          ]
+        },
+        {
+          "name": "docs-diagram-first",
+          "description": "Every developer guide in docs/*.md opens with a Mermaid architecture or sequence diagram.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "6/6 docs/*.md open with Mermaid diagrams"
+            }
+          ]
+        },
+        {
+          "name": "docs-prose-hygiene",
+          "description": "Zero em-dashes and zero semicolons in public developer docs prose.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "7 public doc(s) checked: 0 em-dashes, 0 prose semicolons"
+            }
+          ]
+        },
+        {
+          "name": "mythical-history-fresh",
+          "description": "Valid .smithers/mythical/history.json populated with jj epic milestones alongside wiki/Mythical-History.md.",
+          "score": 100,
+          "items": [
+            {
+              "item": null,
+              "value": "pass",
+              "target": "pass",
+              "score": 100,
+              "status": "pass",
+              "note": "5 epics tracked via jj"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "opportunities": [
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
+      "metric": "max-source-file-lines",
+      "item": "packages/mcp",
+      "score": 0,
+      "gain": 100,
+      "summary": "max-source-file-lines (packages/mcp): 1902 -> 700 (packages/mcp/src/server.ts (1902 lines))"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
+      "metric": "max-source-file-lines",
+      "item": "packages/services",
+      "score": 0,
+      "gain": 100,
+      "summary": "max-source-file-lines (packages/services): 1249 -> 700 (packages/services/src/sqlite-sync.ts (1249 lines))"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
+      "metric": "max-source-file-lines",
+      "item": "apps/host",
+      "score": 44,
+      "gain": 56,
+      "summary": "max-source-file-lines (apps/host): 979 -> 700 (apps/host/src/model.ts (979 lines))"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
+      "metric": "max-source-file-lines",
+      "item": "packages/integrity",
+      "score": 93,
+      "gain": 7,
+      "summary": "max-source-file-lines (packages/integrity): 734 -> 700 (packages/integrity/src/vite-plugin.ts (734 lines))"
+    }
+  ],
+  "digestSha256": "e68bce9a8cbd5a7901dcca96500ab2b9e3514c451c0728b50d88075e4384ec4f"
+}

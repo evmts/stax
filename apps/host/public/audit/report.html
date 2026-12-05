@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="en" data-theme="paper-dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Stax Backpressure Audit Report (99/100)</title>
+<style>
+  :root,
+  [data-theme="paper-dark"] {
+    --bg: #0d1514;
+    --surface: #13201e;
+    --surface-muted: #192927;
+    --ink: #f7f4ee;
+    --ink-muted: #9eb3af;
+    --border: #253b38;
+    --gold: #c9a24b;
+    --accent: #45c4b2;
+    --gauge-track: rgba(158, 179, 175, 0.16);
+    --tone-pass: #45c4b2;
+    --tone-pass-bg: rgba(69, 196, 178, 0.12);
+    --tone-warn: #d8a94a;
+    --tone-warn-bg: rgba(216, 169, 74, 0.14);
+    --tone-fail: #f87171;
+    --tone-fail-bg: rgba(248, 113, 113, 0.14);
+  }
+  [data-theme="paper-light"] {
+    --bg: #f7f4ee;
+    --surface: #ffffff;
+    --surface-muted: #efeae0;
+    --ink: #0d1514;
+    --ink-muted: #4b5a58;
+    --border: #dcd4c5;
+    --gold: #a67c24;
+    --accent: #0f766e;
+    --gauge-track: rgba(13, 21, 20, 0.10);
+    --tone-pass: #0f766e;
+    --tone-pass-bg: rgba(15, 118, 110, 0.10);
+    --tone-warn: #a67c24;
+    --tone-warn-bg: rgba(166, 124, 36, 0.12);
+    --tone-fail: #b91c1c;
+    --tone-fail-bg: rgba(185, 28, 28, 0.10);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono, code {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  }
+  code { font-size: 12px; }
+  .proof-line { height: 1px; background: var(--gold); opacity: 0.7; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 28px 20px 64px; }
+  header.top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  h1 { margin: 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+  h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { margin: 3px 0 0; font-size: 13px; color: var(--ink-muted); }
+  .meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-muted); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .pill-pass { border-color: var(--tone-pass); color: var(--tone-pass); background: var(--tone-pass-bg); }
+  .pill-warn { border-color: var(--tone-warn); color: var(--tone-warn); background: var(--tone-warn-bg); }
+  .pill-fail { border-color: var(--tone-fail); color: var(--tone-fail); background: var(--tone-fail-bg); }
+  .theme-btn {
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-muted);
+    color: var(--ink);
+  }
+  .theme-btn:hover { border-color: var(--accent); }
+  .gauges {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .gauge-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 10px;
+    text-align: center;
+    text-decoration: none;
+    color: inherit;
+    transition: border-color 120ms ease;
+  }
+  .gauge-card:hover { border-color: var(--gold); }
+  .gauge-card.overall { border-color: var(--gold); }
+  .gauge-title { margin-top: 8px; font-size: 13px; font-weight: 600; }
+  .gauge-sub { margin-top: 2px; font-size: 11px; color: var(--ink-muted); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    justify-content: center;
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-bottom: 24px;
+  }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .proof-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 10px;
+  }
+  .bench-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 10px;
+  }
+  .mini-card {
+    min-width: 0;
+    background: var(--surface-muted);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 11px 12px;
+    overflow-wrap: anywhere;
+  }
+  .mini-label { font-size: 11px; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mini-val { font-size: 17px; font-weight: 600; margin-top: 4px; color: var(--ink); }
+  .mini-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 9px 10px; border-top: 1px solid var(--border); vertical-align: top; }
+  th {
+    color: var(--ink-muted);
+    font-weight: 600;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    border-top: none;
+  }
+  .status-pass { color: var(--tone-pass); font-weight: 600; }
+  .status-warn { color: var(--tone-warn); font-weight: 600; }
+  .status-fail { color: var(--tone-fail); font-weight: 600; }
+  .opp-list { margin: 0; padding-left: 18px; font-size: 13px; }
+  .opp-list li { margin-bottom: 6px; }
+  footer.foot {
+    margin-top: 24px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+  <div class="proof-line" aria-hidden="true"></div>
+  <div class="wrap">
+    <header class="top">
+      <div>
+        <h1>Stax Uphill Lighthouse Audit</h1>
+        <div class="meta">
+          <span>Repo: <code>evmts/stax</code></span>
+          <span>Commit: <code>c58dfb48df23</code></span>
+          <span>Generated: <code>2026-12-05T19:22:37.746Z</code></span>
+          <span>SHA-256: <code>e68bce9a8cbd</code></span>
+        </div>
+      </div>
+      <div class="actions">
+        <span class="pill pill-warn">Untrusted (Local / Contributor Run)</span>
+        <span class="pill">Namespace: <code>untrusted/local</code></span>
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Toggle Paper light and dark theme">Paper Light</button>
+      </div>
+    </header>
+
+    <section class="gauges" aria-label="Lighthouse category scores">
+      <div class="gauge-card overall">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 99 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="2.8" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">99</text>
+  </svg>
+        <div class="gauge-title">Overall Stax</div>
+        <div class="gauge-sub">6 categories</div>
+      </div>
+      <a class="gauge-card" href="#cat-verification">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 100 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="0.0" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">100</text>
+  </svg>
+        <div class="gauge-title">Formal Verification</div>
+        <div class="gauge-sub">5 audits</div>
+      </a><a class="gauge-card" href="#cat-correctness">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 100 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="0.0" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">100</text>
+  </svg>
+        <div class="gauge-title">Build &amp; Correctness</div>
+        <div class="gauge-sub">5 audits</div>
+      </a><a class="gauge-card" href="#cat-testing">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 100 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="0.0" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">100</text>
+  </svg>
+        <div class="gauge-title">Testing &amp; Fuzz Depth</div>
+        <div class="gauge-sub">5 audits</div>
+      </a><a class="gauge-card" href="#cat-security">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 100 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="0.0" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">100</text>
+  </svg>
+        <div class="gauge-title">Security &amp; Trust Boundaries</div>
+        <div class="gauge-sub">6 audits</div>
+      </a><a class="gauge-card" href="#cat-footprint">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 95 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="13.8" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">95</text>
+  </svg>
+        <div class="gauge-title">Footprint &amp; Performance</div>
+        <div class="gauge-sub">6 audits</div>
+      </a><a class="gauge-card" href="#cat-documentation">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 100 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="0.0" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">100</text>
+  </svg>
+        <div class="gauge-title">Docs, Wiki &amp; Diagrams</div>
+        <div class="gauge-sub">6 audits</div>
+      </a>
+    </section>
+
+    <div class="legend">
+      <span><i class="dot" style="background:var(--tone-fail)"></i>0-49 Poor</span>
+      <span><i class="dot" style="background:var(--tone-warn)"></i>50-89 Needs Work</span>
+      <span><i class="dot" style="background:var(--tone-pass)"></i>90-100 Good</span>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Lean 4 Formal Verification (107 theorems, 0 sorrys)</h2>
+          <p class="sub">Machine-checked invariants in <code>formal/StaxFormal/</code></p>
+        </div>
+        <span class="pill pill-pass">0 sorrys verified</span>
+      </div>
+      <div class="proof-grid">
+        <div class="mini-card">
+          <div class="mini-label">StaxFormal.BillingVault</div>
+          <div class="mini-val mono">35 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/BillingVault.lean</div>
+        </div><div class="mini-card">
+          <div class="mini-label">StaxFormal.Capabilities</div>
+          <div class="mini-val mono">8 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/Capabilities.lean</div>
+        </div><div class="mini-card">
+          <div class="mini-label">StaxFormal.Integrity</div>
+          <div class="mini-val mono">8 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/Integrity.lean</div>
+        </div><div class="mini-card">
+          <div class="mini-label">StaxFormal.McpAuth</div>
+          <div class="mini-val mono">22 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/McpAuth.lean</div>
+        </div><div class="mini-card">
+          <div class="mini-label">StaxFormal.NodeRouter</div>
+          <div class="mini-val mono">17 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/NodeRouter.lean</div>
+        </div><div class="mini-card">
+          <div class="mini-label">StaxFormal.SyncJournal</div>
+          <div class="mini-val mono">17 theorems</div>
+          <div class="mini-sub mono">0 sorrys · formal/StaxFormal/SyncJournal.lean</div>
+        </div>
+      </div>
+    </section>
+
+    
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Performance &amp; Footprint Benchmarks</h2>
+          <p class="sub">bun 1.4.1 · darwin-arm64 · measured from real workspace packages</p>
+        </div>
+        <span class="pill pill-pass">All Budgets Green</span>
+      </div>
+      <div class="bench-grid">
+        <div class="mini-card">
+          <div class="mini-label">SRI Hash (64 KB)</div>
+          <div class="mini-val mono">388.9 MB/s</div>
+          <div class="mini-sub mono">p95 0.277 ms</div>
+        </div><div class="mini-card">
+          <div class="mini-label">SRI Hash (1 MiB)</div>
+          <div class="mini-val mono">557.4 MB/s</div>
+          <div class="mini-sub mono">p95 2.7923 ms</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Verify Bytes (16 KB)</div>
+          <div class="mini-val mono">73 us</div>
+          <div class="mini-sub mono">p95 185.7 us</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Node Read Router</div>
+          <div class="mini-val mono">52.7M op/s</div>
+          <div class="mini-sub mono">p50 0.017 us</div>
+        </div><div class="mini-card">
+          <div class="mini-label">ServiceRegistry</div>
+          <div class="mini-val mono">1070k op/s</div>
+          <div class="mini-sub mono">p50 0.3636 us</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Code-Mode MCP</div>
+          <div class="mini-val mono">6.0693 ms</div>
+          <div class="mini-sub mono">p95 9.5661 ms</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Host Bundle (gz)</div>
+          <div class="mini-val mono">114.91 KiB</div>
+          <div class="mini-sub mono">budget &lt;= 150 KiB</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Actionable Opportunities (4)</h2>
+          <p class="sub">Audits below target sorted by Lighthouse score gain</p>
+        </div>
+      </div>
+      <ul class="opp-list">
+        <li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/mcp): 1902 -&gt; 700 (packages/mcp/src/server.ts (1902 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/services): 1249 -&gt; 700 (packages/services/src/sqlite-sync.ts (1249 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (apps/host): 979 -&gt; 700 (apps/host/src/model.ts (979 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+56 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/integrity): 734 -&gt; 700 (packages/integrity/src/vite-plugin.ts (734 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+7 pts)</span></li>
+      </ul>
+    </section>
+
+    
+    <section class="panel" id="cat-verification">
+      <div class="panel-head">
+        <div>
+          <h2>Formal Verification</h2>
+          <p class="sub">Keep all Lean 4 proof modules verified with 0 sorrys, native differential oracle compiled when configured, and Foundry fuzz/invariant suites green.</p>
+        </div>
+        <span class="pill pill-pass mono">100/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>lean-zero-sorrys</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">6 modules verified with 0 sorrys</td>
+            </tr><tr>
+              <td><code>lean-proof-modules</code></td>
+              <td><code>repo</code></td>
+              <td><code>6</code></td>
+              <td><code>3</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">BillingVault, Capabilities, Integrity, McpAuth, NodeRouter, SyncJournal</td>
+            </tr><tr>
+              <td><code>lean-theorem-count</code></td>
+              <td><code>repo</code></td>
+              <td><code>107</code></td>
+              <td><code>15</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">107 named theorems/lemmas across 6 modules</td>
+            </tr><tr>
+              <td><code>lean-oracle-binary</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">native stax-oracle compiled and executable</td>
+            </tr><tr>
+              <td><code>foundry-fuzz-invariants</code></td>
+              <td><code>repo</code></td>
+              <td><code>9</code></td>
+              <td><code>3</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">3 fuzz + 6 invariant functions across 4 Foundry suites</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" id="cat-correctness">
+      <div class="panel-head">
+        <div>
+          <h2>Build &amp; Correctness</h2>
+          <p class="sub">Keep stock VibeLang typechecking, Smithers workspace graph parity, PACKAGE.ts ownership, and per-package test presence green.</p>
+        </div>
+        <span class="pill pill-pass mono">100/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>vibelang-typecheck</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">vibelang -p tsconfig.json --noEmit passed</td>
+            </tr><tr>
+              <td><code>graph-parity</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">factory/smithers.ts matches workspace package.json &amp; PACKAGE.ts</td>
+            </tr><tr>
+              <td><code>package-test-ratio</code></td>
+              <td><code>repo</code></td>
+              <td><code>100</code></td>
+              <td><code>100</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">8/8 workspace packages have test suites</td>
+            </tr><tr>
+              <td><code>package-ts-completeness</code></td>
+              <td><code>repo</code></td>
+              <td><code>100</code></td>
+              <td><code>100</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">10/10 packages &amp; roots declare PACKAGE.ts</td>
+            </tr><tr>
+              <td><code>no-todo-markers</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">0 unresolved TODO/FIXME markers</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" id="cat-testing">
+      <div class="panel-head">
+        <div>
+          <h2>Testing &amp; Fuzz Depth</h2>
+          <p class="sub">Maintain deep Bun unit/property/fuzz suites, Foundry contract and invariant suites, and Playwright browser E2E coverage.</p>
+        </div>
+        <span class="pill pill-pass mono">100/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>unit-test-files</code></td>
+              <td><code>repo</code></td>
+              <td><code>11</code></td>
+              <td><code>8</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">11 Bun test suites across 8 packages</td>
+            </tr><tr>
+              <td><code>property-fuzz-suites</code></td>
+              <td><code>repo</code></td>
+              <td><code>4</code></td>
+              <td><code>4</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">4 suites with property/fuzz or 1-bit tamper verification</td>
+            </tr><tr>
+              <td><code>foundry-contract-tests</code></td>
+              <td><code>repo</code></td>
+              <td><code>30</code></td>
+              <td><code>15</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">24 unit/fuzz + 6 invariant tests across 5 files</td>
+            </tr><tr>
+              <td><code>e2e-spec-files</code></td>
+              <td><code>repo</code></td>
+              <td><code>1</code></td>
+              <td><code>1</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">1 Playwright browser E2E spec(s)</td>
+            </tr><tr>
+              <td><code>bun-test-pass</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">53 passed, 0 failed across 11 files</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" id="cat-security">
+      <div class="panel-head">
+        <div>
+          <h2>Security &amp; Trust Boundaries</h2>
+          <p class="sub">Enforce secret hygiene, zero host paths, strict typing, hard-fail SRI, personOnly refusal, and universal package purity.</p>
+        </div>
+        <span class="pill pill-pass mono">100/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>secret-scan</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">108 files scanned, 0 credential patterns</td>
+            </tr><tr>
+              <td><code>no-host-paths</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">0 hardcoded local home paths</td>
+            </tr><tr>
+              <td><code>no-ts-ignore</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">0 TypeScript suppression directives</td>
+            </tr><tr>
+              <td><code>hard-fail-integrity</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">hard-fail SRI invariants enforced without bypass flags</td>
+            </tr><tr>
+              <td><code>person-only-enforcement</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">personOnly enforced across @stax/mcp, WalletService, @stax/host, and Capabilities.lean</td>
+            </tr><tr>
+              <td><code>universal-no-node-imports</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">17 universal runtime files checked, 0 node:/bun: imports</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" id="cat-footprint">
+      <div class="panel-head">
+        <div>
+          <h2>Footprint &amp; Performance</h2>
+          <p class="sub">Keep built host bundle gzip size under 150 KB, benchmark latency budgets green, and source files compact and modular.</p>
+        </div>
+        <span class="pill pill-pass mono">95/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>packages/core</code></td>
+              <td><code>9.34kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>packages/integrity</code></td>
+              <td><code>35.32kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>packages/mcp</code></td>
+              <td><code>92.22kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>packages/node</code></td>
+              <td><code>18.77kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>packages/services</code></td>
+              <td><code>154.20kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>apps/desktop</code></td>
+              <td><code>10.96kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>apps/host</code></td>
+              <td><code>87.78kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>pkg-source-bytes</code></td>
+              <td><code>infra</code></td>
+              <td><code>5.46kB</code></td>
+              <td><code>180kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>packages/core</code></td>
+              <td><code>216</code></td>
+              <td><code>700</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep individual production source files modular and below 700 lines.</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>packages/integrity</code></td>
+              <td><code>734</code></td>
+              <td><code>700</code></td>
+              <td class="status-pass mono">93</td>
+              <td style="color:var(--ink-muted)">packages/integrity/src/vite-plugin.ts (734 lines)</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>packages/mcp</code></td>
+              <td><code>1902</code></td>
+              <td><code>700</code></td>
+              <td class="status-fail mono">0</td>
+              <td style="color:var(--ink-muted)">packages/mcp/src/server.ts (1902 lines)</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>packages/node</code></td>
+              <td><code>414</code></td>
+              <td><code>700</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep individual production source files modular and below 700 lines.</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>packages/services</code></td>
+              <td><code>1249</code></td>
+              <td><code>700</code></td>
+              <td class="status-fail mono">0</td>
+              <td style="color:var(--ink-muted)">packages/services/src/sqlite-sync.ts (1249 lines)</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>apps/desktop</code></td>
+              <td><code>328</code></td>
+              <td><code>700</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep individual production source files modular and below 700 lines.</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>apps/host</code></td>
+              <td><code>979</code></td>
+              <td><code>700</code></td>
+              <td class="status-fail mono">44</td>
+              <td style="color:var(--ink-muted)">apps/host/src/model.ts (979 lines)</td>
+            </tr><tr>
+              <td><code>max-source-file-lines</code></td>
+              <td><code>infra</code></td>
+              <td><code>102</code></td>
+              <td><code>700</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Keep individual production source files modular and below 700 lines.</td>
+            </tr><tr>
+              <td><code>host-dist-gzip-bytes</code></td>
+              <td><code>repo</code></td>
+              <td><code>117.39kB</code></td>
+              <td><code>150kB</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">2 built asset(s), 378.12kB raw -&gt; 117.39kB gz</td>
+            </tr><tr>
+              <td><code>bench-regression-gate</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">all budgets passed (52663628 routeNodeRead op/s, verify p95=185.7us)</td>
+            </tr><tr>
+              <td><code>bench-verify-sri-p95-us</code></td>
+              <td><code>repo</code></td>
+              <td><code>186</code></td>
+              <td><code>3000</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">16 KiB SHA-384 verifyResourceBytes p50=73us p95=185.7us</td>
+            </tr><tr>
+              <td><code>bench-mcp-run-p95-ms</code></td>
+              <td><code>repo</code></td>
+              <td><code>9.57</code></td>
+              <td><code>10</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">Code-Mode MCP run cell p50=6.0693ms p95=9.5661ms</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="panel" id="cat-documentation">
+      <div class="panel-head">
+        <div>
+          <h2>Docs, Wiki &amp; Diagrams</h2>
+          <p class="sub">Validate wiki and developer guide links, llms.txt bundles, Mermaid-first guides, prose hygiene, and Mythical History freshness.</p>
+        </div>
+        <span class="pill pill-pass mono">100/100</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Audit</th>
+              <th>Scope</th>
+              <th>Measured</th>
+              <th>Target</th>
+              <th>Score</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>wiki-pages</code></td>
+              <td><code>repo</code></td>
+              <td><code>9</code></td>
+              <td><code>7</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">9 Obsidian wiki pages + 6 developer guides</td>
+            </tr><tr>
+              <td><code>wiki-links-valid</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">17 markdown doc(s) checked (9 wiki, 6 guides), 0 broken links</td>
+            </tr><tr>
+              <td><code>llms-txt-present</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">docs/llms.txt (1505B &lt;= 1.5KiB) + docs/llms-full.txt (48.52kB)</td>
+            </tr><tr>
+              <td><code>docs-diagram-first</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">6/6 docs/*.md open with Mermaid diagrams</td>
+            </tr><tr>
+              <td><code>docs-prose-hygiene</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">7 public doc(s) checked: 0 em-dashes, 0 prose semicolons</td>
+            </tr><tr>
+              <td><code>mythical-history-fresh</code></td>
+              <td><code>repo</code></td>
+              <td><code>pass</code></td>
+              <td><code>pass</code></td>
+              <td class="status-pass mono">100</td>
+              <td style="color:var(--ink-muted)">5 epics tracked via jj</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span>Powered by Uphill &amp; Smithers · <a href="https://smithers.sh/evmts/stax">Smithers Factory</a> · <a href="./report.json">Raw JSON</a></span>
+      <span>Paper Theme · dark-first <code>#0d1514</code> / light <code>#f7f4ee</code> · zero external assets</span>
+    </footer>
+  </div>
+<script>
+(function () {
+  var root = document.documentElement;
+  var btn = document.getElementById("theme-toggle");
+  var key = "stax-audit-theme";
+  function apply(theme) {
+    root.setAttribute("data-theme", theme);
+    if (btn) btn.textContent = theme === "paper-dark" ? "Paper Light" : "Paper Dark";
+  }
+  try {
+    var saved = localStorage.getItem(key);
+    if (saved === "paper-light" || saved === "paper-dark") apply(saved);
+  } catch (_) {}
+  if (btn) {
+    btn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "paper-dark" ? "paper-light" : "paper-dark";
+      apply(next);
+      try { localStorage.setItem(key, next); } catch (_) {}
+    });
+  }
+})();
+</script>
+</body>
+</html>

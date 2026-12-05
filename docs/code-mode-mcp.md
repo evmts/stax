@@ -1,0 +1,133 @@
+# Code-Mode MCP Protocol
+
+`@stax/mcp` exposes a single bounded Code-Mode `run` tool over JSON-RPC 2.0 (stdio and Streamable HTTP) with single-use `smotc_` to `sme_` Bearer authentication, strict primitive-JSON boundary checks, and mathematically proved `personOnly` refusal for agents.
+
+```mermaid
+sequenceDiagram
+  actor Human as Human Operator
+  participant Auth as McpAuthService (packages/mcp/src/auth.ts)
+  actor Agent as BYOA Coding Agent
+  participant MCP as Code-Mode MCP Server (single run tool)
+  participant Box as Bounded Sandbox (QuickJS / Isolated Realm)
+  participant Host as Effect Host Flows
+
+  Human->>Auth: mintOtc(issuer, tenant, tier, scopes)
+  Auth-->>Human: Single-use smotc_ code (5m default TTL)
+  Human->>Agent: Paste smotc_ code once
+  Agent->>Auth: redeemOtc(smotc_)
+  Auth-->>Agent: Scoped 8h sme_ Bearer token (replay -> 409 OtcReplayError)
+  Agent->>MCP: POST /mcp tools/call { name: "run", code }
+  MCP->>Auth: verifyBearer(sme_, requiredScope)
+  MCP->>Box: Execute bounded script (<= 32 KB, <= 32 calls, 2s timeout)
+  Box->>Host: await ctx.call(flowName, primitiveJson)
+  alt flowName is personOnly
+    Host-->>Box: PersonOnlyViolationError (hard refused)
+  else allowed flow
+    Host-->>Box: Primitive JSON result (assertSafeJsonValue)
+  end
+  Box-->>MCP: return done(result)
+  MCP-->>Agent: JSON-RPC 2.0 text response
+```
+
+## 1. Single-Tool Code-Mode Architecture (`run`)
+
+Traditional MCP servers dump dozens of schemas into an agent's context window on every turn. Stax exposes **one `run` tool** whose input schema accepts a single `code` string (`MAX_SCRIPT_BYTES = 32_768`).
+
+Inside the cell, the agent chains multiple host flows using `await ctx.call(flowName, input)` and finishes with `return done(value)`:
+
+```js
+const wiki = await ctx.call("wiki/index", {})
+const read = await ctx.call("node/read", {
+  kind: "mutable_account",
+  address: "0x1111111111111111111111111111111111111111"
+})
+const plan = await ctx.call("greenfield/plan", {
+  appName: "base-escrow",
+  appVersion: "0.1.0",
+  creatorAddress: "0x1111111111111111111111111111111111111111",
+  targetChainId: 8453
+})
+return done({ wikiCount: wiki.pages.length, target: read.target, appId: plan.appId })
+```
+
+### Bounded Execution Limits
+
+| Limit | Constant (`@stax/mcp`) | Value |
+| --- | --- | --- |
+| Maximum script size | `MAX_SCRIPT_BYTES` | `32_768` bytes |
+| Maximum host calls per cell | `MAX_CALLS_PER_RUN` | `32` calls |
+| Execution timeout | `DEFAULT_RUN_TIMEOUT_MS` | `2_000` ms |
+| Maximum JSON nesting depth | `MAX_JSON_DEPTH` | `16` levels |
+| Maximum JSON payload bytes | `MAX_JSON_BYTES` | `262_144` bytes |
+
+## 2. Primitive-JSON-Only Boundary
+
+Every payload entering `ctx.call` and every value returned from `done(value)` passes through `assertSafeJsonValue(value)` in `packages/mcp/src/server.ts`.
+
+Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the QuickJS / sandbox boundary.
+
+The sandbox realm strips host globals (`fetch`, filesystem, `process`, module loaders, dynamic codegen strings and WASM compilation) so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
+
+## 3. Single-Use `smotc_` Auth, `sme_` Bearer Tokens and Attenuation
+
+`packages/mcp/src/auth.ts` implements `McpAuthService` (proved in `formal/StaxFormal/McpAuth.lean`):
+
+1. **Mint single-use OTC (`mintOtc`):** Generates a high-entropy `smotc_` one-time code stored strictly as a SHA-256 digest (`sha256Hex`). Default TTL is 5 minutes (`DEFAULT_OTC_TTL_MS`), capped at 24 hours (`MAX_OTC_TTL_MS`).
+2. **Redeem once (`redeemOtc`):** Exchanges `smotc_` for a scoped `sme_` Bearer token (`DEFAULT_BEARER_TTL_MS = 8 hours`). A second redemption of the same code unconditionally fails with HTTP 409 `OtcReplayError`. Expired codes fail with HTTP 401 `OtcExpiredError`.
+3. **Scope attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes and a TTL no longer than the parent's remaining lifetime. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
+4. **Trust tier sanitization (`sanitizeMcpScopes`):**
+   - `PERSON_ONLY_SCOPE` (`"person:only"`) is stripped from agent-redeemable tokens.
+   - `untrusted:contributor` tokens unconditionally strip `CONTRIBUTOR_FORBIDDEN_SCOPES` (`"person:only"`, `"cache:write"`, `"artifact:write"`).
+5. **Instant revocation (`revokeToken`):** Invalidates a token ID immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
+
+```ts
+import { Effect } from "effect"
+import { McpAuthService, McpAuthServiceMemory } from "@stax/mcp"
+
+const authFlow = Effect.gen(function* () {
+  const auth = yield* McpAuthService
+  const otc = yield* auth.mintOtc({
+    issuer: "operator",
+    tenant: "evmts/stax",
+    tier: "trusted:agent",
+    scopes: ["wiki:read", "node:read", "greenfield:plan"]
+  })
+
+  const bearer = yield* auth.redeemOtc(otc.code)
+  const narrow = yield* auth.delegateToken(bearer.token, ["wiki:read"], 60 * 60_000)
+  const session = yield* auth.verifyBearer(narrow.token, "wiki:read")
+  return { tokenId: session.tokenId, scopes: session.scopes }
+}).pipe(Effect.provide(McpAuthServiceMemory))
+```
+
+## 4. Built-In Flow Catalog and `personOnly` Hard Refusal
+
+`BUILTIN_FLOWS` in `packages/mcp/src/server.ts` enforces a strict trigger axis (`"user"` vs `"agent"`):
+
+| Flow | `personOnly` | Agent Result | Purpose |
+| --- | --- | --- | --- |
+| `wiki/index` | `false` | Allowed | List Markdown basenames in `wiki/` (read-only) |
+| `wiki/read` | `false` | Allowed | Read a single `.md` page from `wiki/` (path traversal blocked) |
+| `history/log` | `false` | Allowed | Read `.smithers/mythical/history.json` epics |
+| `greenfield/plan` | `false` | Allowed | Compute a typed Stax greenfield app plan and `appId` |
+| `integrity/verify` | `false` | Allowed | Hard-fail verify `stax.json` and optional resource bytes |
+| `node/read` | `false` | Allowed | Route and read against local-first `StaxNode` |
+| `app/inspect` | `false` | Allowed | Parse a `stax://` URI and inspect declared capabilities |
+| `wallet/approve` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only signing confirmation on host strip |
+| `app/publish` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only Base `AppEntrypoint` registration |
+| `view/maximize` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only focus expansion (zero remount) |
+| `view/minimize` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only return to chat timeline |
+
+When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow` throws `PersonOnlyViolationError` unconditionally. The exact same law is enforced in `WalletService` (`packages/services/src/wallet.ts`), `@stax/host` (`apps/host/src/model.ts`), and proved with zero `sorry`s in `formal/StaxFormal/Capabilities.lean`.
+
+## 5. Running Locally vs Hosted
+
+- **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` handles JSON-RPC 2.0 `POST` requests (`initialize`, `ping`, `tools/list`, `tools/call`) and returns HTTP 202 for notifications.
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Formal Verification & Uphill Quality](./formal-verification.md)
+- [Base Prepaid Billing Vault](./billing-vault.md)
+- [Code-Mode MCP Specification Wiki](../wiki/Code-Mode-MCP.md)

@@ -1,23 +1,25 @@
-# Stax — Agent Doors Index (`llms.txt`)
+# Stax: Agent Doors Index (llms.txt)
 
-Stax is a local-first, agentic full-stack Ethereum framework and trustless wallet browser (spiritual successor to Mist) built with Effect 4, stock VibeLang, @effect/ui, Smithers, @tevm/effect, voltaire-effect, Electrobun, and Alchemy-Effect.
+Local-first Ethereum framework and trustless wallet browser (Effect 4, stock VibeLang, @effect/ui, Smithers, @tevm/effect, voltaire-effect, Electrobun, Foundry, Lean 4, Uphill).
 
-## Start Here (Progressive Disclosure)
-- wiki/Home.md — Code-synced Obsidian wiki index
-- wiki/PRD.md — Six-pillar MVP spec and explicit Cut List
-- wiki/Architecture.md — Pure-DI Web + Electrobun topology and recursive packages
-- wiki/Design-Language.md — Paper theme tokens, 1px gold proof line, @effect/ui contract
-- wiki/Effect-Services.md — Generalized EIP-6963 Effect services, Wallet isolation, v1.1 channel seams
-- wiki/Integrity-and-Security.md — Base AppEntrypoint + Vite SRI hard-fail verifier + Runtime Dynamic Data Broker
-- wiki/Code-Mode-MCP.md — Single `run` tool QuickJS sandbox (`ctx.call`) and `personOnly` hard refusal
-- wiki/Local-First-Sync-and-Indexer.md — OPFS SQLite Storage Worker, Session DO journal, 4-tier Explorer
-- wiki/Mythical-History.md — Linear `jj` stacked-diff history
-- docs/stax-ui-prototype.html — Self-contained 69 KB clickable Paper-theme UI prototype
+## Developer Guides
+- docs/quickstart.md: 60s MCP setup, Effect 4 + VibeLang scaffold, tests, SRI seal, Desktop
+- docs/trustless-apps.md: Base AppEntrypoint, Vite SRI, stax.json, hard-fail UX, Data Broker
+- docs/effect-services.md: EIP-6963 ServiceRegistry, Wallet isolation, Explorer, Sync, v1.1 Channels
+- docs/code-mode-mcp.md: Single run tool, JSON boundary, smotc_/sme_ auth, personOnly refusal
+- docs/formal-verification.md: Lean 4 proofs (0 sorry), stax-oracle, Foundry invariants, Uphill
+- docs/billing-vault.md: Base StaxBillingVault 3-bucket USDC+ETH escrow & permissionless reclaim
+- docs/llms-full.txt: Full concatenated reference bundle
 
-## Key Source Entrypoints
-- WORKSPACE.ts & PACKAGE.ts — Smithers Bazel-like target graph
-- contracts/src/AppEntrypoint.sol & StaxBillingVault.sol — Base registry & prepaid usage vault
-- packages/{core,services,integrity,node,mcp}/src/index.ts — Universal Effect 4 packages
-- apps/{host,desktop}/src/ — Pure-DI @effect/ui shell & Electrobun native host
-- infra/alchemy.run.ts — Alchemy-Effect Cloudflare IaC
-- formal/StaxFormal/{Integrity,Capabilities,BillingVault}.lean — Lean 4 proofs (0 sorry)
+## Wiki & Quality Reports
+- wiki/Home.md: Code-synced Obsidian wiki index
+- apps/host/public/audit/report.json: 6-category Uphill Lighthouse audit
+- benchmarks/latest.json: Throughput, latency, and gzip footprint benchmarks
+
+## Source Entrypoints
+- WORKSPACE.ts, PACKAGE.ts: Smithers target graph
+- contracts/src/{AppEntrypoint,StaxBillingVault}.sol: Base registry & vault
+- packages/{core,services,integrity,node,mcp}/src/index.ts: Universal packages
+- apps/{host,desktop}/src/: Pure-DI host shell & Electrobun native host
+- infra/alchemy.run.ts: Alchemy-Effect Cloudflare IaC
+- formal/StaxFormal/*.lean: Lean 4 formal proofs (0 sorry)

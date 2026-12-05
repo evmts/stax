@@ -1,0 +1,951 @@
+# Stax Full Documentation Bundle (llms-full.txt)
+
+Generated from docs/*.md and wiki/Home.md for evmts/stax (stack.tevm.sh).
+
+## Table of Contents
+1. docs/quickstart.md: 60s MCP setup, Effect 4 + VibeLang scaffold, tests, SRI seal, Desktop
+2. docs/trustless-apps.md: Base AppEntrypoint, Vite SRI, stax.json, hard-fail UX, Data Broker
+3. docs/effect-services.md: EIP-6963 ServiceRegistry, Wallet isolation, Explorer, Sync, v1.1 Channels
+4. docs/code-mode-mcp.md: Single run tool, JSON boundary, smotc_/sme_ auth, personOnly refusal
+5. docs/formal-verification.md: Lean 4 proofs (0 sorry), stax-oracle, Foundry invariants, Uphill
+6. docs/billing-vault.md: Base StaxBillingVault 3-bucket USDC+ETH escrow & permissionless reclaim
+7. wiki/Home.md: Code-synced Obsidian wiki index
+
+---
+
+<!-- source: docs/quickstart.md -->
+
+# Stax Quickstart
+
+Connect any coding agent to Stax in 60 seconds, scaffold a stock VibeLang and Effect 4 app, run the full verification pyramid, seal Vite SRI integrity digests, and open the verified bundle in Stax Desktop.
+
+```mermaid
+sequenceDiagram
+  actor Dev as Developer / BYOA Agent
+  participant MCP as Code-Mode MCP (stack.tevm.sh/mcp or bunx stax mcp)
+  participant Repo as Local Workspace (VibeLang + Effect 4)
+  participant Verify as Verification Pyramid (Bun, Foundry, Lean 4)
+  participant Vite as @stax/integrity Vite Plugin
+  participant Desk as Stax Desktop (stax://)
+
+  Dev->>MCP: Connect via HTTP or stdio JSON-RPC 2.0
+  Dev->>MCP: run("ctx.call('greenfield/plan', ...)")
+  MCP-->>Dev: Typed appId, manifestPath, and verification steps
+  Dev->>Repo: Scaffold stock VibeLang + Effect 4 app
+  Dev->>Verify: Run typecheck, Bun tests/fuzz, Foundry, Lean 4
+  Verify-->>Dev: All gates green (0 sorrys)
+  Dev->>Vite: bun run build:host (seals index.html + stax.json)
+  Dev->>Desk: Open stax://<creator>/<app>@<version>
+  Desk-->>Dev: Hard-fail SHA-384 verified view
+```
+
+## 1. Connect Your Coding Agent
+
+Stax is Bring Your Own Agent (BYOA). Connect Claude Code, Codex, Antigravity, or any MCP client to either the hosted endpoint or the local stdio server.
+
+### Hosted Endpoint (Streamable HTTP)
+
+Point your MCP client at `https://stack.tevm.sh/mcp` and authenticate by exchanging a single-use `smotc_` code for an 8-hour scoped `sme_` Bearer token. See [Code-Mode MCP](./code-mode-mcp.md) for the full auth lifecycle.
+
+```json
+{
+  "mcpServers": {
+    "stax": {
+      "url": "https://stack.tevm.sh/mcp",
+      "headers": {
+        "Authorization": "Bearer sme_<your-scoped-token>"
+      }
+    }
+  }
+}
+```
+
+### Local Stdio Server (Free Forever)
+
+Run the local MCP server directly against your checkout with `bunx stax mcp` or directly inside this monorepo:
+
+```bash
+bunx stax mcp
+```
+
+Inside a local checkout of `evmts/stax`, you can invoke the workspace stdio entrypoint directly:
+
+```bash
+bun packages/mcp/src/stdio.ts
+```
+
+Once connected, your agent sees a single Code-Mode `run` tool. Ask it to discover the repo and plan a new app in one cell:
+
+```js
+const index = await ctx.call("wiki/index", {})
+const plan = await ctx.call("greenfield/plan", {
+  appName: "base-swap",
+  appVersion: "0.1.0",
+  creatorAddress: "0x1111111111111111111111111111111111111111",
+  targetChainId: 8453
+})
+return done({ pages: index.pages.length, plan })
+```
+
+## 2. Install and Scaffold a Stock VibeLang + Effect 4 App
+
+Clone the workspace and install dependencies with `pnpm`:
+
+```bash
+pnpm install
+```
+
+Stax uses stock VibeLang (`0.0.15`) and Effect 4 (`4.1.6`) with zero custom compiler syntax. Wire your app against universal Effect service ports from `@stax/services` and `@stax/node` so Web (`apps/host`) and Desktop (`apps/desktop`) share 100% of frontend code through pure dependency injection:
+
+```ts
+import { Effect } from "effect"
+import { WalletService, ExplorerService } from "@stax/services"
+import { StaxNode } from "@stax/node"
+import { makeWebHostLayers } from "@stax/host"
+
+const program = Effect.gen(function* () {
+  const wallet = yield* WalletService
+  const node = yield* StaxNode
+  const explorer = yield* ExplorerService
+
+  const account = yield* wallet.getAccount()
+  const snapshot = yield* node.getAccount(account)
+  const activity = yield* explorer.getAddressActivity(account)
+
+  return { account, balanceWei: snapshot.balanceWei, txCount: activity.txHashes.length }
+})
+
+const result = await Effect.runPromise(
+  program.pipe(
+    Effect.provide(
+      makeWebHostLayers("0x1111111111111111111111111111111111111111")
+    )
+  )
+)
+```
+
+Every package declares its build and test graph in `PACKAGE.ts` and registers ownership in `factory/smithers.ts`. Verify graph parity at any time:
+
+```bash
+bun run check:graph
+```
+
+## 3. Run Tests, Fuzzers, Foundry, and Lean 4
+
+Run the full local verification pyramid before sealing a release:
+
+```bash
+bun run typecheck
+bun run test
+bun run test:contracts
+bun run test:formal
+bun benchmarks/bench.mjs
+node scripts/build-audit-report.mjs
+```
+
+| Command | What It Verifies |
+| --- | --- |
+| `bun run typecheck` | Stock VibeLang typechecking (`vibelang -p tsconfig.json --noEmit`) |
+| `bun run test` | Bun unit, property, and 256-run 1-bit SRI tamper fuzz suites across `packages`, `apps`, and `infra` |
+| `bun run test:contracts` | Foundry unit, fuzz, and stateful invariant suites for `AppEntrypoint` and `StaxBillingVault` |
+| `bun run test:formal` | Lean 4 compilation of `formal/StaxFormal/*.lean` with zero `sorry` placeholders |
+| `bun benchmarks/bench.mjs` | Performance and gzip footprint regression gates written to `benchmarks/latest.json` |
+| `node scripts/build-audit-report.mjs` | 6-category Uphill Lighthouse audit emitted to `apps/host/public/audit/report.{json,html}` |
+
+## 4. Seal Vite SRI and Open in Stax Desktop
+
+Build the host bundle with `staxIntegrityVitePlugin` from `@stax/integrity/vite`. On `closeBundle`, the plugin computes SHA-384 digests over every emitted asset, injects `integrity` and `crossorigin="anonymous"` into `dist/index.html`, rejects inline scripts, and emits canonical `dist/stax.json`:
+
+```bash
+bun run build:host
+cat apps/host/dist/stax.json
+```
+
+Stax Desktop (`apps/desktop`) loads the sealed bundle strictly over the `stax://` custom scheme on a loopback-only `127.0.0.1` server authenticated with a single-instance token (`x-stax-instance-token`):
+
+```text
+stax://0x1111111111111111111111111111111111111111/stax-host@0.1.0/index.html
+```
+
+Any single-bit tamper in HTML, JS, CSS, or WASM triggers an immediate HTTP 403 hard-fail screen with zero bypass controls.
+
+## Next Guides
+
+- [Trustless Apps & Hard-Fail SRI](./trustless-apps.md)
+- [Effect Services, EIP-6963 & v1.1 Channels](./effect-services.md)
+- [Code-Mode MCP Protocol](./code-mode-mcp.md)
+- [Formal Verification & Uphill Quality](./formal-verification.md)
+- [Base Prepaid Billing Vault](./billing-vault.md)
+- [Repository Overview](../README.md) and [Code-Synced Wiki Index](../wiki/Home.md)
+
+---
+
+<!-- source: docs/trustless-apps.md -->
+
+# Trustless Apps and Hard-Fail SRI
+
+Stax pins every application release to an immutable Base on-chain digest in `AppEntrypoint.sol`, seals Vite outputs with W3C Subresource Integrity via `@stax/integrity`, and enforces zero-bypass verification before a single byte executes.
+
+```mermaid
+flowchart TB
+  L1["Ethereum L1 Finality -> Base State Root"]
+  Entry["AppEntrypoint.sol on Base\n(creator, appName, appVersion) ->\nintegrity + manifestIntegrity + sources[]"]
+  Mirrors["Untrusted Mirrors\nHTTPS CDN, IPFS, Arweave, Local Cache"]
+  Verifier["@stax/integrity Hard-Fail Verifier\nverifyManifest() + verifyResourceBytes()\nSHA-384 / SHA-256 via Web Crypto"]
+  Block["Hard-Fail Block Screen\nRESOLUTION_FAILED\nMANIFEST_INVALID\nINTEGRITY_MISMATCH\n(Zero Proceed Button)"]
+  View["Isolated Per-Release Origin\nClosed Resource Map + Strict CSP\nNo Direct Renderer Fetch"]
+  Broker["Host Typed Data Broker\nBase Indexer · Scoped OPFS · Approved HTTPS"]
+
+  L1 --> Entry
+  Entry --> Verifier
+  Mirrors --> Verifier
+  Verifier -- "Any mismatch or unlisted path" --> Block
+  Verifier -- "Exact byte match" --> View
+  View <-- "Schema-validated inert JSON only" --> Broker
+```
+
+## 1. On-Chain Anchor: `AppEntrypoint.sol` on Base
+
+`contracts/src/AppEntrypoint.sol` maps each `(creator, appName, appVersion)` tuple to a deterministic key `keccak256(abi.encode(creator, appName, appVersion))`.
+
+Core contract guarantees:
+- **Permanent digest immutability:** Once `registerApp(...)` succeeds, `integrity` and `manifestIntegrity` can never be overwritten. Attempting to re-register the same version reverts with `AppAlreadyRegistered`.
+- **Append-only mirrors:** Only `record.creator` can call `appendSources(appKey, newSources)` up to `MAX_SOURCES` (64). Duplicate or empty URIs revert with `DuplicateSource` or `EmptySource`.
+- **Non-breaking advisories:** Only `record.creator` can call `updateMutableData(appKey, newMutableData)` to announce newer releases without altering existing pinned bytes.
+- **Strict SRI format validation:** Both `integrity` and `manifestIntegrity` must pass `_isValidSri` requiring a valid `sha384-` or `sha256-` base64 digest.
+
+```solidity
+bytes32 appKey = entrypoint.registerApp(
+  "base-swap",
+  "0.1.0",
+  "sha384-<entrypoint-digest>",
+  "sha384-<canonical-manifest-digest>",
+  sources,
+  immutableMetadata,
+  mutableAdvisory
+);
+```
+
+## 2. Sealing Builds with `@stax/integrity/vite`
+
+Attach `staxIntegrityVitePlugin` in `vite.config.ts` to seal every production build automatically on `closeBundle`:
+
+```ts
+import { defineConfig } from "vite"
+import { staxIntegrityVitePlugin } from "@stax/integrity/vite"
+
+export default defineConfig({
+  plugins: [
+    staxIntegrityVitePlugin({
+      appName: "base-swap",
+      appVersion: "0.1.0",
+      creator: "0x1111111111111111111111111111111111111111",
+      capabilities: ["wallet:read", "wallet:sign", "node:read", "explorer:read"],
+      sources: ["https://stack.tevm.sh/apps/base-swap/0.1.0/"]
+    })
+  ],
+  build: {
+    cssCodeSplit: false,
+    target: "es2022",
+    assetsInlineLimit: 0
+  }
+})
+```
+
+During `sealDistDirectory(outDir, options)`:
+1. Every emitted file in `dist/` is hashed with Web Crypto `computeSri(bytes, "sha384")`.
+2. `sealHtml` injects `integrity` and `crossorigin="anonymous"` on every `<script src>` and `<link rel="stylesheet|modulepreload|preload">`.
+3. Any inline `<script>`, external non-same-origin URL, or unlinked emitted stylesheet throws and aborts the build.
+4. A sealed `<script type="importmap" data-stax-sri>` pins every emitted JS module.
+5. `sealManifest` re-hashes the sealed `/index.html`, builds the canonical sorted `AppManifest`, computes `manifestIntegrity`, and writes deterministic `dist/stax.json`.
+
+### Sealed `stax.json` Schema
+
+```json
+{
+  "schemaVersion": 1,
+  "appName": "stax-host",
+  "appVersion": "0.1.0",
+  "entrypoint": "/index.html",
+  "resources": {
+    "/assets/index-BnAS_sP2.js": "sha384-...",
+    "/assets/style-CnHMzgMe.css": "sha384-...",
+    "/index.html": "sha384-..."
+  },
+  "capabilities": [
+    "explorer:read",
+    "mcp:invoke",
+    "node:fork",
+    "node:read",
+    "sync:room",
+    "vfs:read",
+    "vfs:write",
+    "wallet:read",
+    "wallet:sign"
+  ],
+  "sources": ["https://stack.tevm.sh/"]
+}
+```
+
+## 3. Hard-Fail Verification API and Block UX
+
+`@stax/integrity` exposes two Effect verification functions with zero soft-fail or bypass flags:
+
+```ts
+import { Effect } from "effect"
+import { verifyManifest, verifyResourceBytes } from "@stax/integrity"
+
+const loadVerifiedAsset = (
+  manifest: AppManifest,
+  expectedAppName: string,
+  expectedManifestDigest: string,
+  path: string,
+  bytes: Uint8Array
+) =>
+  Effect.gen(function* () {
+    const verifiedManifest = yield* verifyManifest(
+      manifest,
+      expectedAppName,
+      expectedManifestDigest
+    )
+    return yield* verifyResourceBytes(verifiedManifest, path, bytes)
+  })
+```
+
+The verifier fails with typed `Data.TaggedError` failures mapped directly to three distinct host block screens:
+
+| Error Condition | Tagged Error | Host Block Screen |
+| --- | --- | --- |
+| Cannot resolve Base `AppEntrypoint` or mirrors | `NodeReadError` / `BundleNotFound` | `RESOLUTION_FAILED` |
+| Self-claimed `appName` or canonical `manifestIntegrity` mismatch, or missing entrypoint | `SelfClaimMismatchError` / `UnlistedResourceError` | `MANIFEST_INVALID` |
+| Fetched or cached bytes differ by even 1 bit from `manifest.resources[path]` | `IntegrityMismatchError` | `INTEGRITY_MISMATCH` |
+
+None of these screens include a "Proceed anyway" button. In Electrobun Desktop (`apps/desktop/src/bun/main.ts`), `resolveStaxSchemeUri` returns HTTP 403 with `x-stax-verified: false` on any failure, and Service Workers are disabled in MVP so stale workers can never intercept `stax://` delivery.
+
+## 4. Explicit Version Pinning and Capability Scoping
+
+Every installed app stays pinned to its exact `stax://<creator>/<appName>@<version>` digest. Creators signal updates through `mutableData`, and users review publisher identity, old vs new manifest digests, and capability diffs before consenting to an upgrade.
+
+Capability grants bind to the release and strictly obey `manifest ∩ userGrant` via `intersectCapabilities` in `@stax/services`. Upgrading a release never carries over broader capabilities silently.
+
+## 5. Runtime Dynamic Data Broker
+
+Immutable app bytes do not force static user experiences. Stax separates **code that interprets data** (pinned in `stax.json`) from **inert runtime values** fetched through the Host Typed Data Broker.
+
+1. **No direct renderer networking:** Strict CSP (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`) prevents renderer code from calling external origins directly.
+2. **Named typed broker operations:** Apps request declared broker endpoints:
+   - **Base Indexer reads:** Return rows stamped with `{ source, blockHash, generation, finality, observedAt }`. Financial actions still require a verified local ZEVM read at the referenced block.
+   - **Scoped local storage:** Per-app OPFS/SQLite reads and writes isolated by host-authenticated `(user, appId)`.
+   - **Approved external HTTPS APIs:** Fixed URL template, HTTP method, response schema, byte cap, and timeout. The broker strips ambient cookies, refuses redirects and private/link-local IPs, and returns strictly validated inert JSON.
+3. **Zero executable sinks:** Returned values render strictly as text or route through closed enums inside pinned code. They are never injected as raw HTML, SVG, CSS, WASM, or dynamic module URLs.
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Effect Services, EIP-6963 & v1.1 Channels](./effect-services.md)
+- [Formal Verification & Uphill Quality](./formal-verification.md)
+- [Integrity & Security Architecture Wiki](../wiki/Integrity-and-Security.md)
+
+---
+
+<!-- source: docs/effect-services.md -->
+
+# Effect Services, EIP-6963 Discovery and v1.1 Channels
+
+Stax models every system primitive and third-party extension as a typed Effect 4 `Context.Service` discovered through a generalized EIP-6963 `ServiceRegistry`, keeping Web and Desktop frontend code 100% shared via pure dependency injection.
+
+```mermaid
+flowchart LR
+  Host["@stax/host Pure-DI UI\n(Zero node:* / bun:*)"]
+  Reg["ServiceRegistry\n(Generalized EIP-6963 RDNS)"]
+
+  subgraph CoreServices["Core System Services (@stax/services + @stax/node)"]
+    Wallet["WalletService\nsh.tevm.stax.wallet\nIsolated Keys + Sim Guard"]
+    WalletApp["WalletApp\nsh.tevm.stax.wallet-app\nSwappable UI Only"]
+    Node["StaxNode\nsh.tevm.stax.node\nFork-Isolated Router"]
+    Explorer["ExplorerService\nsh.tevm.stax.explorer\nL1-L4 Local-First"]
+    Vfs["VfsService\nsh.tevm.stax.vfs\nCoW Overlay + Snapshots"]
+    Sync["SyncService\nsh.tevm.stax.sync\n(cursor, generation) Fence"]
+  end
+
+  subgraph Channels["v1.1 State Channel Seams"]
+    Journal["JournalStore\nEIP-712 Hash-Chained Log"]
+    Settle["SettlementAdapter\nDirectTx | ChannelEscrow | ChannelZk"]
+  end
+
+  Host --> Reg
+  Reg --> Wallet
+  Reg --> WalletApp
+  Reg --> Node
+  Reg --> Explorer
+  Reg --> Vfs
+  Reg --> Sync
+  WalletApp -. "Approves via host strip" .-> Wallet
+  Node -- "SimulationReceipt" --> Wallet
+  Sync --> Journal
+  Journal --> Settle
+```
+
+## 1. Generalized EIP-6963 `ServiceRegistry`
+
+Ethereum's EIP-6963 established clean reverse-DNS announcement for wallets. `@stax/services` generalizes that pattern to every system and user service through `ServiceRegistry`:
+
+- Every provider registers an immutable `ServiceDescriptor` containing `{ info: { uuid, name, icon, rdns }, version, capabilities }` alongside its Effect service implementation.
+- `announce(descriptor, provider)` returns a deterministic `unsubscribe()` cleanup that emits a `Revoked` event.
+- `subscribe(listener)` immediately replays all active providers (`Announced`) and streams future lifecycle events.
+- `findByRdns(rdns)` resolves the active provider for any reverse-DNS identifier.
+
+```ts
+import { Effect } from "effect"
+import {
+  ServiceRegistry,
+  ServiceRegistryMemory,
+  intersectCapabilities,
+  requireCapability
+} from "@stax/services"
+
+const discoverWallet = Effect.gen(function* () {
+  const registry = yield* ServiceRegistry
+  const unsubscribe = yield* registry.announce(
+    {
+      info: {
+        uuid: "8a2f7e4b-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+        name: "Stax Keychain Wallet",
+        icon: "data:image/svg+xml,<svg/>",
+        rdns: "sh.tevm.stax.wallet"
+      },
+      version: "0.1.0",
+      capabilities: ["wallet:read", "wallet:sign"]
+    },
+    { kind: "wallet-provider" }
+  )
+
+  const wallet = yield* registry.findByRdns("sh.tevm.stax.wallet")
+  const granted = intersectCapabilities(["wallet:read", "wallet:sign"], ["wallet:read"])
+  yield* requireCapability(granted, "wallet:read")
+  unsubscribe()
+  return wallet?.descriptor.info.name
+}).pipe(Effect.provide(ServiceRegistryMemory))
+```
+
+## 2. `WalletService` vs `WalletApp` Key Isolation
+
+Stax draws a hard security boundary between signing keys and wallet UI:
+
+| Component | Default RDNS | Responsibility | Isolation Rule |
+| --- | --- | --- | --- |
+| `WalletService` | `sh.tevm.stax.wallet` | Holds encrypted keys inside OS Keychain or an isolated Bun signer closure | Raw key material never enters any WebView, renderer, or app sandbox |
+| `WalletApp` | `sh.tevm.stax.wallet-app` | Normal Stax UI app for inspecting balances, activity, and signing approvals | Swappable for any third-party wallet UI without migrating keys |
+
+### Canonical Tx Envelope Binding and Simulation-Before-Sign
+
+`WalletService.signTransaction` unconditionally refuses signing unless all five checks pass:
+1. `trigger` must be `"user"`. Any `"agent"` trigger fails with `PersonOnlyViolationError`.
+2. A `SimulationReceipt` from `StaxNode.simulateBeforeSign` must be attached (`verifierTag === "zevm-local-fork"`).
+3. `simulation.succeeded` must be `true`. Reverted simulations cannot be signed.
+4. `nowMs <= simulation.expiresAtMs` and `simulation.chainId === tx.chainId`.
+5. `simulation.txDigest` must equal `computeTxDigest(tx)` over the canonical JSON envelope (`chainId`, lowercased `from`/`to`/`data`, `valueWei`, `nonce`, `gasLimit`).
+
+```ts
+import { Effect } from "effect"
+import { StaxNode, StaxNodeLayer } from "@stax/node"
+import { WalletService, WalletServiceMemory } from "@stax/services"
+
+const signOnBase = Effect.gen(function* () {
+  const node = yield* StaxNode
+  const wallet = yield* WalletService
+  const from = yield* wallet.getAccount()
+
+  const tx = {
+    chainId: 8453,
+    from,
+    to: "0x2222222222222222222222222222222222222222",
+    data: "0x",
+    valueWei: 1_000_000_000_000_000n,
+    nonce: 0,
+    gasLimit: 21_000n
+  }
+
+  const simulation = yield* node.simulateBeforeSign(tx)
+  return yield* wallet.signTransaction({ tx, simulation, trigger: "user" })
+})
+```
+
+## 3. Unified Node and Local-First Explorer
+
+`@stax/node` combines `@tevm/effect` (`BaseCommon`) and `voltaire-effect` (`Address`) behind `StaxNode` with three operating modes (`trusted_local`, `trusted_fork`, `light_client`).
+
+`routeNodeRead(request, state)` enforces fork isolation as a pure function (proved in `formal/StaxFormal/NodeRouter.lean`):
+- `address_history` always routes to `minimal_indexer`, never raw block scans.
+- In `trusted_fork` mode, `mutable_account` reads and `block_by_number` above `forkBlockNumber` never leak to `upstream_rpc`.
+- `EpochStateCache` keeps finalized `immutable_bytecode` across `advanceEpoch()` calls while wiping mutable balances and nonces atomically.
+
+`ExplorerService` exposes a 4-tier local-first read cascade:
+- `l1_memory_lru`: In-memory hot cache for finalized blocks and headers.
+- `l2_local_fork`: Active local ZEVM fork state.
+- `l3_minimal_indexer`: Address transaction activity and rolling-window tip index.
+- `l4_upstream_rpc`: Final fallback hydrated back into `l1_memory_lru` on read.
+
+## 4. VFS and OPFS/SQLite Sync Fencing
+
+`VfsService` (`makeCowVfs`) provides Copy-on-Write filesystem overlays with `snapshot()`, `revert(snapshotId)`, and `forkOverlay()`, rejecting path traversal (`..` or null bytes) with `VfsError`.
+
+`SyncService` drives local-first projections through a single pure reducer `applyFencedEvent(state, event, projector)` guarded by `(cursor, generation)` fencing tokens:
+- Any event with `event.generation < state.generation` fails with `SyncFencingError`.
+- Within the current generation, `event.cursor` must equal `state.cursor + 1`.
+- Advancing `generation` requires strictly monotonic cursor progress so chain reorgs or journal rewinds trigger explicit reconciliation instead of silent drift.
+
+On `stack.tevm.sh`, the `SyncRoom` Durable Object (`infra/src/worker.ts`) runs this exact `SyncService` and returns HTTP 409 on stale or out-of-order frames.
+
+## 5. v1.1 State Channel Seams (`JournalStore` and `SettlementAdapter`)
+
+Multi-party state channels launch in v1.1 using clean-room Voltaire cryptography (never `go-nitro`). To guarantee zero rewrite between v1 and v1.1, `@stax/services` ships two ready seams today:
+
+1. **`JournalStore` (`packages/services/src/channel.ts`):** Appends signed `JournalEntry` records (`{ openingHash, seq, prevHead, actor, payload, stateHash, signature }`), chaining each `headHash` via `hashJournalEntry` into the next entry's `prevHead`. `verifyChain()` replays the full hash chain offline and fails with `JournalIntegrityError` on any gap, mismatch, or tampered record.
+2. **`SettlementAdapter`:** Accepts a discriminated `SettlementPlan` union:
+   - `DirectTx` (**active in v1**): Submits transactions directly on Base via `WalletService` and `StaxNode`.
+   - `ChannelEscrow` (**v1.1 slot**): Closes a co-signed hash-chained `JournalStore` against an on-chain escrow contract.
+   - `ChannelZk` (**v1.1 slot**): Settles a channel head with ZK proof bytes and public input hash.
+
+```ts
+import { Effect } from "effect"
+import {
+  JournalStore,
+  JournalStoreMemory,
+  SettlementAdapter,
+  SettlementAdapterReference
+} from "@stax/services"
+
+const openingHash = "0x" + "11".repeat(32)
+
+const settleJournal = Effect.gen(function* () {
+  const journal = yield* JournalStore
+  const settlement = yield* SettlementAdapter
+
+  const first = yield* journal.append({
+    openingHash,
+    seq: 0,
+    prevHead: openingHash,
+    actor: "0x1111111111111111111111111111111111111111",
+    payload: { move: "bid", amount: "100" },
+    stateHash: "0x" + "22".repeat(32),
+    signature: "0x" + "ab".repeat(65)
+  })
+
+  yield* journal.verifyChain()
+  return yield* settlement.settle({
+    _tag: "DirectTx",
+    chainId: 8453,
+    to: "0x3333333333333333333333333333333333333333",
+    calldata: "0x",
+    valueWei: 0n
+  })
+}).pipe(
+  Effect.provide(JournalStoreMemory(openingHash)),
+  Effect.provide(SettlementAdapterReference)
+)
+```
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Trustless Apps & Hard-Fail SRI](./trustless-apps.md)
+- [Code-Mode MCP Protocol](./code-mode-mcp.md)
+- [Effect Services Architecture Wiki](../wiki/Effect-Services.md)
+
+---
+
+<!-- source: docs/code-mode-mcp.md -->
+
+# Code-Mode MCP Protocol
+
+`@stax/mcp` exposes a single bounded Code-Mode `run` tool over JSON-RPC 2.0 (stdio and Streamable HTTP) with single-use `smotc_` to `sme_` Bearer authentication, strict primitive-JSON boundary checks, and mathematically proved `personOnly` refusal for agents.
+
+```mermaid
+sequenceDiagram
+  actor Human as Human Operator
+  participant Auth as McpAuthService (packages/mcp/src/auth.ts)
+  actor Agent as BYOA Coding Agent
+  participant MCP as Code-Mode MCP Server (single run tool)
+  participant Box as Bounded Sandbox (QuickJS / Isolated Realm)
+  participant Host as Effect Host Flows
+
+  Human->>Auth: mintOtc(issuer, tenant, tier, scopes)
+  Auth-->>Human: Single-use smotc_ code (5m default TTL)
+  Human->>Agent: Paste smotc_ code once
+  Agent->>Auth: redeemOtc(smotc_)
+  Auth-->>Agent: Scoped 8h sme_ Bearer token (replay -> 409 OtcReplayError)
+  Agent->>MCP: POST /mcp tools/call { name: "run", code }
+  MCP->>Auth: verifyBearer(sme_, requiredScope)
+  MCP->>Box: Execute bounded script (<= 32 KB, <= 32 calls, 2s timeout)
+  Box->>Host: await ctx.call(flowName, primitiveJson)
+  alt flowName is personOnly
+    Host-->>Box: PersonOnlyViolationError (hard refused)
+  else allowed flow
+    Host-->>Box: Primitive JSON result (assertSafeJsonValue)
+  end
+  Box-->>MCP: return done(result)
+  MCP-->>Agent: JSON-RPC 2.0 text response
+```
+
+## 1. Single-Tool Code-Mode Architecture (`run`)
+
+Traditional MCP servers dump dozens of schemas into an agent's context window on every turn. Stax exposes **one `run` tool** whose input schema accepts a single `code` string (`MAX_SCRIPT_BYTES = 32_768`).
+
+Inside the cell, the agent chains multiple host flows using `await ctx.call(flowName, input)` and finishes with `return done(value)`:
+
+```js
+const wiki = await ctx.call("wiki/index", {})
+const read = await ctx.call("node/read", {
+  kind: "mutable_account",
+  address: "0x1111111111111111111111111111111111111111"
+})
+const plan = await ctx.call("greenfield/plan", {
+  appName: "base-escrow",
+  appVersion: "0.1.0",
+  creatorAddress: "0x1111111111111111111111111111111111111111",
+  targetChainId: 8453
+})
+return done({ wikiCount: wiki.pages.length, target: read.target, appId: plan.appId })
+```
+
+### Bounded Execution Limits
+
+| Limit | Constant (`@stax/mcp`) | Value |
+| --- | --- | --- |
+| Maximum script size | `MAX_SCRIPT_BYTES` | `32_768` bytes |
+| Maximum host calls per cell | `MAX_CALLS_PER_RUN` | `32` calls |
+| Execution timeout | `DEFAULT_RUN_TIMEOUT_MS` | `2_000` ms |
+| Maximum JSON nesting depth | `MAX_JSON_DEPTH` | `16` levels |
+| Maximum JSON payload bytes | `MAX_JSON_BYTES` | `262_144` bytes |
+
+## 2. Primitive-JSON-Only Boundary
+
+Every payload entering `ctx.call` and every value returned from `done(value)` passes through `assertSafeJsonValue(value)` in `packages/mcp/src/server.ts`.
+
+Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the QuickJS / sandbox boundary.
+
+The sandbox realm strips host globals (`fetch`, filesystem, `process`, module loaders, dynamic codegen strings and WASM compilation) so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
+
+## 3. Single-Use `smotc_` Auth, `sme_` Bearer Tokens and Attenuation
+
+`packages/mcp/src/auth.ts` implements `McpAuthService` (proved in `formal/StaxFormal/McpAuth.lean`):
+
+1. **Mint single-use OTC (`mintOtc`):** Generates a high-entropy `smotc_` one-time code stored strictly as a SHA-256 digest (`sha256Hex`). Default TTL is 5 minutes (`DEFAULT_OTC_TTL_MS`), capped at 24 hours (`MAX_OTC_TTL_MS`).
+2. **Redeem once (`redeemOtc`):** Exchanges `smotc_` for a scoped `sme_` Bearer token (`DEFAULT_BEARER_TTL_MS = 8 hours`). A second redemption of the same code unconditionally fails with HTTP 409 `OtcReplayError`. Expired codes fail with HTTP 401 `OtcExpiredError`.
+3. **Scope attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes and a TTL no longer than the parent's remaining lifetime. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
+4. **Trust tier sanitization (`sanitizeMcpScopes`):**
+   - `PERSON_ONLY_SCOPE` (`"person:only"`) is stripped from agent-redeemable tokens.
+   - `untrusted:contributor` tokens unconditionally strip `CONTRIBUTOR_FORBIDDEN_SCOPES` (`"person:only"`, `"cache:write"`, `"artifact:write"`).
+5. **Instant revocation (`revokeToken`):** Invalidates a token ID immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
+
+```ts
+import { Effect } from "effect"
+import { McpAuthService, McpAuthServiceMemory } from "@stax/mcp"
+
+const authFlow = Effect.gen(function* () {
+  const auth = yield* McpAuthService
+  const otc = yield* auth.mintOtc({
+    issuer: "operator",
+    tenant: "evmts/stax",
+    tier: "trusted:agent",
+    scopes: ["wiki:read", "node:read", "greenfield:plan"]
+  })
+
+  const bearer = yield* auth.redeemOtc(otc.code)
+  const narrow = yield* auth.delegateToken(bearer.token, ["wiki:read"], 60 * 60_000)
+  const session = yield* auth.verifyBearer(narrow.token, "wiki:read")
+  return { tokenId: session.tokenId, scopes: session.scopes }
+}).pipe(Effect.provide(McpAuthServiceMemory))
+```
+
+## 4. Built-In Flow Catalog and `personOnly` Hard Refusal
+
+`BUILTIN_FLOWS` in `packages/mcp/src/server.ts` enforces a strict trigger axis (`"user"` vs `"agent"`):
+
+| Flow | `personOnly` | Agent Result | Purpose |
+| --- | --- | --- | --- |
+| `wiki/index` | `false` | Allowed | List Markdown basenames in `wiki/` (read-only) |
+| `wiki/read` | `false` | Allowed | Read a single `.md` page from `wiki/` (path traversal blocked) |
+| `history/log` | `false` | Allowed | Read `.smithers/mythical/history.json` epics |
+| `greenfield/plan` | `false` | Allowed | Compute a typed Stax greenfield app plan and `appId` |
+| `integrity/verify` | `false` | Allowed | Hard-fail verify `stax.json` and optional resource bytes |
+| `node/read` | `false` | Allowed | Route and read against local-first `StaxNode` |
+| `app/inspect` | `false` | Allowed | Parse a `stax://` URI and inspect declared capabilities |
+| `wallet/approve` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only signing confirmation on host strip |
+| `app/publish` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only Base `AppEntrypoint` registration |
+| `view/maximize` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only focus expansion (zero remount) |
+| `view/minimize` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only return to chat timeline |
+
+When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow` throws `PersonOnlyViolationError` unconditionally. The exact same law is enforced in `WalletService` (`packages/services/src/wallet.ts`), `@stax/host` (`apps/host/src/model.ts`), and proved with zero `sorry`s in `formal/StaxFormal/Capabilities.lean`.
+
+## 5. Running Locally vs Hosted
+
+- **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` handles JSON-RPC 2.0 `POST` requests (`initialize`, `ping`, `tools/list`, `tools/call`) and returns HTTP 202 for notifications.
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Formal Verification & Uphill Quality](./formal-verification.md)
+- [Base Prepaid Billing Vault](./billing-vault.md)
+- [Code-Mode MCP Specification Wiki](../wiki/Code-Mode-MCP.md)
+
+---
+
+<!-- source: docs/formal-verification.md -->
+
+# Formal Verification, Fuzzing and Uphill Quality
+
+Stax treats formal verification, stateful fuzzing, differential oracles, and continuous Lighthouse backpressure as table stakes. Every core state machine has a machine-checked Lean 4 specification alongside Foundry invariants, property tests, and Uphill quality gates.
+
+```mermaid
+flowchart TB
+  subgraph Pyramid["Stax Verification Pyramid"]
+    Lean["Layer 1: Lean 4 Proofs (formal/StaxFormal/*.lean)\nIntegrity · Capabilities · BillingVault\nNodeRouter · SyncJournal · McpAuth\n0 sorrys verified by lake build"]
+    Oracle["Layer 2: Native Differential Oracle (stax-oracle)\nCompares TS/Solidity implementations\nagainst executable Lean 4 state machines"]
+    Foundry["Layer 3: Foundry Unit, Fuzz & Stateful Invariants\nAppEntrypoint + StaxBillingVault\n256+ fuzz runs + handler invariants"]
+    Fuzz["Layer 4: Effect & Property Fuzz (@smthrs/fuzz + Bun)\n1-bit SRI tamper fuzz (256 iterations)\nAppId, fork isolation, capability subset properties"]
+    Bench["Layer 5: Real Performance & Gzip Benchmarks\nbenchmarks/bench.mjs -> benchmarks/latest.json\nNon-zero exit on budget regression"]
+    Uphill["Layer 6: 6-Category Uphill Lighthouse Suite\nscripts/build-audit-report.mjs\napps/host/public/audit/report.{json,html}"]
+  end
+
+  Lean --> Oracle
+  Oracle --> Foundry
+  Foundry --> Fuzz
+  Fuzz --> Bench
+  Bench --> Uphill
+```
+
+## 1. Lean 4 Formal Proof Architecture (`formal/StaxFormal/`)
+
+All formal proofs compile under Lean 4.32 (`formal/lean-toolchain`) with **zero `sorry` placeholders**. Run the full formal check with:
+
+```bash
+bun run test:formal
+```
+
+| Lean Module | Production Target | Key Machine-Checked Invariants |
+| --- | --- | --- |
+| `StaxFormal.Integrity` | `@stax/integrity` | `unlisted_path_rejected`, `digest_mismatch_rejected`, `selfClaim_mismatch_rejected`, `insert_verified_preserves_cache_sound`, `cached_bytes_satisfy_verifyResource` |
+| `StaxFormal.Capabilities` | `@stax/services`, `@stax/mcp` | `personOnly_rejects_agent`, `user_always_authorized`, `intersect_mem_iff` (`manifest ∩ userApproved`), `revoke_removes_capability` |
+| `StaxFormal.BillingVault` | `StaxBillingVault.sol` | `deposit_conserves_three_buckets`, `withdraw_never_touches_reserved_or_claimable`, `openReservation_conserves_three_buckets`, `settleCumulative_succeeds_then_replay_noop`, `closeReservation_permissionless_reclaim_after_window` |
+| `StaxFormal.NodeRouter` | `@stax/node` | Fork reads never leak mutable accounts or post-fork blocks to `upstream_rpc`, immutable bytecode survives epoch advances |
+| `StaxFormal.SyncJournal` | `@stax/services` (`SyncService`, `JournalStore`) | Monotonic `(cursor, generation)` fencing rejects stale generations and hash-chain tampering |
+| `StaxFormal.McpAuth` | `@stax/mcp` (`McpAuthService`) | Single-use `smotc_` replay rejection, strict scope attenuation on `delegateToken`, `person:only` exclusion |
+
+## 2. Native `stax-oracle` Differential Fuzzing
+
+Lean 4 functions in `formal/StaxFormal/` are pure executable definitions (`verifyManifest`, `verifyResource`, `authorize`, `settleCumulative`, `closeReservation`, `routeNodeRead`). Compiling an executable Lean differential oracle (`formal/.lake/build/bin/stax-oracle`) lets property fuzzers generate random transition sequences, feed identical JSON inputs to both the TypeScript/Solidity runtime and the Lean oracle, and assert exact result parity across every step.
+
+`.agents/uphill/metrics/verification.mjs` checks `formal/.lake/build/bin/stax-oracle` whenever an oracle target is declared in `formal/lakefile.toml` and verifies zero `sorry`s across every `.lean` module.
+
+## 3. Foundry Unit, Fuzz and Stateful Handler Invariants
+
+Contract suites live under `contracts/test/` and compile with `solc 0.8.28`, `via_ir = true`, and `fuzz.runs = 256` (`contracts/foundry.toml`):
+
+```bash
+bun run test:contracts
+```
+
+Stateful handler invariant suites verify properties across arbitrary randomized multi-actor call sequences:
+
+| Suite | Invariant Functions |
+| --- | --- |
+| `contracts/test/AppEntrypointInvariant.t.sol` | `invariant_immutabilityAndMonotonicSources`, `invariant_enumerableReleaseHistoryMonotonic`, `invariant_nonCreatorNeverModifiesApp` |
+| `contracts/test/StaxBillingVaultInvariant.t.sol` | `invariant_ethThreeBucketConservation`, `invariant_usdcThreeBucketConservation`, `invariant_noReservationSettledAboveMax` |
+
+Stateless fuzz suites (`AppEntrypoint.t.sol` and `StaxBillingVault.t.sol`) additionally verify fee-on-transfer ERC-20 rejection, ETH and ERC-20 reentrancy protection, withdrawal bounds, and permissionless post-expiry reclaim.
+
+## 4. Effect, Property and 1-Bit SRI Tamper Fuzzing
+
+Run all workspace Bun unit, property, and fuzz suites with:
+
+```bash
+bun run test
+```
+
+Highlights across workspace packages:
+- **`@stax/integrity`:** Flips single bits across HTML, JS, CSS, and WASM buffers over 256 iterations and asserts `verifyResourceBytes` fails with `IntegrityMismatchError` on every single mutation.
+- **`@stax/core`:** Round-trips 100 generated valid `AppId` and `stax://` URIs through `parseAppId`, `formatAppId`, and `parseStaxUri`.
+- **`@stax/node`:** Property-tests `routeNodeRead` across modes and block ranges to prove zero upstream leaks from active forks.
+- **`@stax/services`:** Property-tests `intersectCapabilities` to verify granted capabilities remain strictly inside `manifest ∩ userGrant`.
+- **Effect concurrency fuzzing (`@smthrs/fuzz`):** Stax apps test concurrent Effect fibers, sync fencing, and OPFS replay races deterministically under controlled schedules.
+
+## 5. Benchmarks and 6-Category Uphill Lighthouse Backpressure
+
+Stax runs a real performance benchmark suite (`benchmarks/bench.mjs`) against workspace packages and writes `benchmarks/latest.json`, exiting non-zero if any latency, throughput, or gzip footprint budget regresses:
+
+```bash
+bun benchmarks/bench.mjs
+```
+
+All 6 Lighthouse categories are declared in `.agents/uphill/uphill.yaml` and scored 0 to 100 by `scripts/build-audit-report.mjs`:
+
+```bash
+node scripts/build-audit-report.mjs
+```
+
+| Category | Metric Script | Core Checks |
+| --- | --- | --- |
+| Formal Verification | `.agents/uphill/metrics/verification.mjs` | Lean module count, theorem count, `0 sorry`, native `stax-oracle` (when declared), Foundry fuzz and invariant count |
+| Build & Correctness | `.agents/uphill/metrics/correctness.mjs` | `vibelang -p tsconfig.json --noEmit`, `check-graph.mjs`, package test ratio, `PACKAGE.ts` completeness, zero TODO markers |
+| Testing & Fuzz Depth | `.agents/uphill/metrics/testing.mjs` | Bun unit suites, property/fuzz suites, Foundry contract and invariant tests, Playwright E2E specs, live `bun test` pass |
+| Security & Trust | `.agents/uphill/metrics/security.mjs` | Zero secrets, zero hardcoded host paths, zero `@ts-ignore`, hard-fail SRI, `personOnly` enforcement, universal zero `node:*` imports |
+| Footprint & Performance | `.agents/uphill/metrics/footprint.mjs` | `apps/host/dist/assets` gzipped size `<= 150 KB`, benchmark latency gates from `benchmarks/latest.json`, source file size hygiene |
+| Docs, Wiki & Diagrams | `.agents/uphill/metrics/documentation.mjs` | Zero broken relative links or Obsidian wikilinks, `docs/llms.txt` (`<= 1.5 KiB`) + `docs/llms-full.txt`, Mermaid diagram in every `docs/*.md`, prose hygiene, Mythical History freshness |
+
+The generator emits both `apps/host/public/audit/report.json` (with SHA-256 digest and trust provenance) and a self-contained dark-first Paper-themed `apps/host/public/audit/report.html` with a light theme toggle and zero external dependencies.
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Trustless Apps & Hard-Fail SRI](./trustless-apps.md)
+- [Code-Mode MCP Protocol](./code-mode-mcp.md)
+- [Base Prepaid Billing Vault](./billing-vault.md)
+
+---
+
+<!-- source: docs/billing-vault.md -->
+
+# Base Prepaid Billing Vault (`StaxBillingVault.sol`)
+
+Hosted compute on `stack.tevm.sh` uses pure prepaid on-chain metering on Base via `contracts/src/StaxBillingVault.sol`. Local Stax Desktop and local CLI execution are free forever, while hosted sandboxes and edge compute settle deterministically from an audited 3-bucket Base USDC and ETH escrow with permissionless customer reclaim.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Free : depositEth() / depositToken(USDC)\n(exact-transfer delta check)
+  Free --> [*] : withdraw(asset, amount)\n(bounded strictly to Free)
+  Free --> Reserved : openReservation(id, asset, maxAmount, expiry, claimWindow)\n(moves maxAmount Free -> Reserved)
+  Reserved --> Claimable : settleCumulative(id, newCumulative)\n(meterOperator only, monotonic, <= maxAmount,\nequal replay = 0 delta no-op)
+  Reserved --> Free : closeReservation(id) by operator\nOR reclaimExpired(id) permissionlessly\nstrictly after claimWindowEnd
+  Claimable --> Treasury : claimFees(asset, to) by owner\n(never touches Free or Reserved)
+```
+
+## 1. Three-Bucket Solvency Model
+
+For every allowlisted asset (`NATIVE_ETH = address(0)` or an owner-allowlisted exact-transfer ERC-20 such as Base USDC), `StaxBillingVault` partitions funds into three disjoint accounting buckets:
+
+| Bucket | State Mapping | Who Can Move It | Protection Guarantee |
+| --- | --- | --- | --- |
+| **Free** | `freeBalance[account][asset]` | Customer (`withdraw`, `openReservation`) | Pull-safe immediate withdrawal by the customer at any time |
+| **Reserved** | `reservedBalance[account][asset]` | `meterOperator` (`settleCumulative`, early `closeReservation`) or **anyone** (`reclaimExpired` after `claimWindowEnd`) | Bounded per-job cap (`maxAmount`), never withdrawable early during an active job, never trappable after expiry |
+| **Claimable** | `claimableFees[asset]` | Vault `owner` (`claimFees`, `claimFeesAmount`) | Strictly earned operator settlement fees, isolated from all customer Free and Reserved funds |
+
+Global solvency invariant verified by both `StaxFormal.BillingVault` (Lean 4) and `StaxBillingVaultInvariant.t.sol` (Foundry):
+
+```text
+totalAccountedBalance(asset) == totalFreeBalance[asset] + totalReservedBalance[asset] + claimableFees[asset]
+```
+
+Every deposit adds `amount` to `totalFreeBalance`. Every withdrawal subtracts `amount` from `totalFreeBalance`. Opening a reservation, settling cumulative usage, and closing or reclaiming a reservation strictly conserve `totalAccountedBalance(asset)`.
+
+## 2. Exact-Transfer Multi-Asset Deposits (Base USDC + ETH)
+
+`StaxBillingVault` supports native ETH (`depositEth()`, `depositEthFor(account)`, `receive()`) and allowlisted non-rebasing ERC-20 tokens (`depositToken(token, amount)`, `depositTokenFor(account, token, amount)`).
+
+To defend against fee-on-transfer or balance-mutating tokens, `_depositToken` measures `balanceOf(address(this))` immediately before and after `_safeTransferFrom`:
+
+```solidity
+uint256 balBefore = IERC20(token).balanceOf(address(this));
+_safeTransferFrom(token, payer, address(this), amount);
+uint256 balAfter = IERC20(token).balanceOf(address(this));
+uint256 received = balAfter - balBefore;
+if (received != amount) revert FeeOnTransferUnsupported(token, amount, received);
+```
+
+Delisting an asset via `setSupportedAsset(asset, false)` blocks new deposits and new reservations while preserving `withdraw`, `closeReservation`, `reclaimExpired`, and `claimFees` so no funds can ever be stranded.
+
+## 3. Bounded Reservations and Monotonic Cumulative Settlement
+
+Before spinning up a hosted sandbox or metered edge job, the customer opens a bounded reservation:
+
+```solidity
+vault.openReservation(
+  reservationId,
+  usdcAddress,
+  maxAmount,
+  expiry,
+  claimWindowSeconds
+);
+```
+
+This locks `maxAmount` from `freeBalance` into `reservedBalance` and sets `claimWindowEnd = expiry + claimWindowSeconds`.
+
+As compute runs, `meterOperator` submits cumulative usage totals through `settleCumulative(reservationId, newCumulativeAmount)`:
+- **Cap enforced:** `newCumulativeAmount > r.maxAmount` reverts with `ExceedsReservationMax`.
+- **Monotonicity enforced:** `newCumulativeAmount < r.settledAmount` reverts with `NonMonotonicSettlement`.
+- **Idempotent equal replay:** `newCumulativeAmount == r.settledAmount` returns `delta = 0` without mutating balances or emitting duplicate charges (proved in `settleCumulative_succeeds_then_replay_noop`).
+- **Window enforced:** `block.timestamp > r.claimWindowEnd` reverts with `ClaimWindowClosed`.
+- **Exact delta transfer:** `delta = newCumulativeAmount - r.settledAmount` moves strictly from `reservedBalance` to `claimableFees`.
+
+## 4. Permissionless Post-Expiry Customer Reclaim
+
+If the `meterOperator` goes offline or fails to close a finished job, customer reserves cannot be trapped. Strictly after `block.timestamp > r.claimWindowEnd`, **any caller** (including the customer or a keeper) can invoke `reclaimExpired(reservationId)` or `closeReservation(reservationId)`:
+
+- Marks `r.closed = true`.
+- Refunds `refunded = r.maxAmount - r.settledAmount` from `reservedBalance` back to `freeBalance`.
+- The customer immediately calls `withdraw(asset, refunded)` to pull funds back to their wallet.
+
+Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves this succeeds unconditionally after `claimWindowEnd`, preserves 3-bucket conservation, and leaves every other account's balances unchanged.
+
+## 5. Account Standings (`0 = New`, `1 = Paid`, `2 = Enterprise`)
+
+`standingOf(address account)` maps on-chain payment history to typed `BillingStanding` codes shared with `@stax/core` (`billingStandingFromCode` and `billingStandingToCode`):
+
+| Code | Constant | `@stax/core` Value | Condition |
+| --- | --- | --- | --- |
+| `0` | `STANDING_NEW` | `"new"` | Default account with no deposit or reservation history |
+| `1` | `STANDING_PAID` | `"paid"` | Any account with `hasPaidHistory[account] == true` (set on first deposit or reservation) |
+| `2` | `STANDING_ENTERPRISE` | `"enterprise"` | Explicit `isEnterprise[account] == true` set by `owner` via `setEnterprise` |
+
+## 6. Reentrancy and Access Control Guards
+
+- Every value-moving entrypoint (`receive`, `depositEth`, `depositEthFor`, `depositToken`, `depositTokenFor`, `withdraw`, `openReservation`, `settleCumulative`, `closeReservation`, `reclaimExpired`, `claimFees`, `claimFeesAmount`) is guarded by `nonReentrant` and follows checks-effects-interactions before external calls.
+- `claimFees` and `claimFeesAmount` reject `address(0)` (`ZeroAddress`) and `address(this)` (`InvalidRecipient`).
+- All invariants are continuously verified by `contracts/test/StaxBillingVault.t.sol`, `contracts/test/StaxBillingVaultInvariant.t.sol`, and `formal/StaxFormal/BillingVault.lean`.
+
+## Related Guides
+
+- [Quickstart](./quickstart.md)
+- [Code-Mode MCP Protocol](./code-mode-mcp.md)
+- [Formal Verification & Uphill Quality](./formal-verification.md)
+- [Integrity & Security Architecture Wiki](../wiki/Integrity-and-Security.md)
+
+---
+
+<!-- source: wiki/Home.md -->
+
+---
+lifecycle: evergreen
+owner: CEO Assistant
+depends_on:
+  - wiki/PRD.md
+  - wiki/Architecture.md
+  - wiki/Design-Language.md
+  - wiki/Effect-Services.md
+  - wiki/Integrity-and-Security.md
+  - wiki/Code-Mode-MCP.md
+  - wiki/Local-First-Sync-and-Indexer.md
+  - wiki/Mythical-History.md
+verified: 2026-12-05
+---
+
+# Stax Code-Synced Wiki
+
+This Obsidian-compatible wiki lives inside the [`evmts/stax`](https://github.com/evmts/stax) `jj` repository (`stack.tevm.sh`) so every product, architecture, design, and security specification stays cryptographically synchronized with the exact code revision.
+
+> **Dual-Wiki Boundary:** Private company strategy, org charts, HR quotas, unapproved marketing drafts, and financial plans live in a separate private operations vault (`Stax-Ops`) and are never ingested here.
+
+## Index (Doors, Not Pages)
+
+- [[PRD]]: Ambitious six-pillar MVP specification and explicit Cut List
+- [[Architecture]]: Pure-DI Effect 4 + stock VibeLang topology across Web (`stack.tevm.sh`) and Electrobun Desktop
+- [[Design-Language]]: Paper theme tokens, 1px gold proof line, mono rule, morphed signing sheet, `@effect/ui` contract, and visual cut list
+- [[Effect-Services]]: Generalized EIP-6963 Effect services, Wallet Service vs Wallet App isolation, and v1.1 State Channel seams
+- [[Integrity-and-Security]]: Base `AppEntrypoint.sol` + Vite SRI hard-fail verification, Runtime Dynamic Data Broker, Astra root-input mitigations, and Lean 4 / Foundry / fuzz matrix
+- [[Code-Mode-MCP]]: Single `run` tool QuickJS sandbox (`ctx.call`) and `personOnly` hard enforcement
+- [[Local-First-Sync-and-Indexer]]: Dedicated OPFS SQLite Storage Worker, 1-DO-per-session MVP journal, ElectricSQL adapter seam, and 4-tier Explorer/Indexer
+- [[Mythical-History]]: Linear `jj` stacked-diff narrative of this codebase from genesis
+- Interactive UI Prototype: `docs/stax-ui-prototype.html`
+- Agent Index: `docs/llms.txt`

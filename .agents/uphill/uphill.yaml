@@ -1,43 +1,129 @@
-# .agents/uphill/uphill.yaml — Continuous backpressure metrics for Stax.
-# Run `bun run check:uphill` (or `bunx uphill`) to evaluate Verification, Security, and Documentation.
+# .agents/uphill/uphill.yaml - 6-category Lighthouse backpressure suite for Stax.
+# Run `node scripts/build-audit-report.mjs` to evaluate all 6 categories and emit
+# apps/host/public/audit/report.{json,html}.
 
 verification:
   title: Formal Verification
-  description: Keep all Lean 4 proof modules in formal/StaxFormal/ verified with 0 sorry placeholders.
+  description: Keep all Lean 4 proof modules verified with 0 sorrys, native differential oracle compiled when configured, and Foundry fuzz/invariant suites green.
   run: node .agents/uphill/metrics/verification.mjs
   lean-zero-sorrys:
     description: Zero `sorry` placeholders across formal/StaxFormal.lean and formal/StaxFormal/*.lean.
   lean-proof-modules:
     better: higher
     poor: 1
-    description: Formal Lean 4 proof modules covering Integrity, Capabilities, and BillingVault (target >= 3).
+    description: Formal Lean 4 proof modules covering Integrity, Capabilities, BillingVault, and NodeRouter (target >= 3).
   lean-theorem-count:
     better: higher
     poor: 6
     description: Named Lean 4 theorems proving core Stax safety invariants (target >= 15).
+  lean-oracle-binary:
+    description: Native Lean 4 differential oracle (`formal/.lake/build/bin/stax-oracle`) compiled and executable when declared.
+  foundry-fuzz-invariants:
+    better: higher
+    poor: 0
+    description: Foundry fuzz (`testFuzz_*`) and stateful invariant (`invariant_*`) test functions in contracts/test/*.sol (target >= 3).
+
+correctness:
+  title: Build & Correctness
+  description: Keep stock VibeLang typechecking, Smithers workspace graph parity, PACKAGE.ts ownership, and per-package test presence green.
+  run: node .agents/uphill/metrics/correctness.mjs
+  vibelang-typecheck:
+    description: Zero type errors from `vibelang -p tsconfig.json --noEmit`.
+  graph-parity:
+    description: Keep factory/smithers.ts aligned with every workspace package.json and PACKAGE.ts (`node .smithers/check-graph.mjs`).
+  package-test-ratio:
+    better: higher
+    poor: 40
+    description: Percentage of workspace packages and apps with test suites (target = 100%).
+  package-ts-completeness:
+    better: higher
+    poor: 50
+    description: Percentage of workspace packages, apps, infra, contracts, and formal roots declaring PACKAGE.ts (target = 100%).
+  no-todo-markers:
+    description: Zero unresolved TODO, FIXME, XXX, or HACK markers in production source.
+
+testing:
+  title: Testing & Fuzz Depth
+  description: Maintain deep Bun unit/property/fuzz suites, Foundry contract and invariant suites, and Playwright browser E2E coverage.
+  run: node .agents/uphill/metrics/testing.mjs
+  unit-test-files:
+    better: higher
+    poor: 2
+    description: Workspace Bun unit and integration test suites across packages, apps, and infra (target >= 8).
+  property-fuzz-suites:
+    better: higher
+    poor: 1
+    description: Property-based, stateful fuzz, and 1-bit SRI tamper test suites (target >= 4).
+  foundry-contract-tests:
+    better: higher
+    poor: 4
+    description: Foundry unit, fuzz, and stateful invariant contract tests in contracts/test/*.sol (target >= 15).
+  e2e-spec-files:
+    better: higher
+    poor: 0
+    description: Playwright browser E2E specs verifying the Paper-theme host shell and flows (target >= 1).
+  bun-test-pass:
+    description: All Bun test suites across packages, apps, and infra pass with zero failures.
 
 security:
   title: Security & Trust Boundaries
-  description: Enforce zero leaked secrets, zero hardcoded local home paths, personOnly guards, and strict typing.
+  description: Enforce secret hygiene, zero host paths, strict typing, hard-fail SRI, personOnly refusal, and universal package purity.
   run: node .agents/uphill/metrics/security.mjs
   secret-scan:
-    description: Zero secret tokens, API keys, or private keys in tracked source and config files.
+    description: Zero secret tokens, API keys, or private keys in tracked source, config, and docs.
   no-host-paths:
     description: Zero hardcoded local host home directories in tracked files.
   no-ts-ignore:
     description: Zero @ts-ignore, @ts-expect-error, or @ts-nocheck directives in production source.
   hard-fail-integrity:
     description: Integrity verifier exposes no soft-fail or bypass flags.
+  person-only-enforcement:
+    description: personOnly guards enforced across @stax/mcp, WalletService, @stax/host, and Capabilities.lean.
+  universal-no-node-imports:
+    description: Universal runtime packages (@stax/core, @stax/services, @stax/node, @stax/integrity verifier) import zero node:* or bun:* modules.
+
+footprint:
+  title: Footprint & Performance
+  description: Keep built host bundle gzip size under 150 KB, benchmark latency budgets green, and source files compact and modular.
+  run: node .agents/uphill/metrics/footprint.mjs
+  pkg-source-bytes:
+    better: lower
+    poor: 300kB
+    description: Keep each package's non-test production source cohesive and bounded (target <= 180kB).
+  max-source-file-lines:
+    better: lower
+    poor: 1200
+    description: Keep individual production source files modular and below 700 lines.
+  host-dist-gzip-bytes:
+    better: lower
+    poor: 300kB
+    description: Keep compiled apps/host/dist/assets gzipped footprint <= 150kB.
+  bench-regression-gate:
+    description: All performance and footprint budgets in benchmarks/latest.json pass with zero regressions.
+  bench-verify-sri-p95-us:
+    better: lower
+    poor: 9000
+    description: Keep 16 KiB SHA-384 verifyResourceBytes p95 latency <= 3000 us.
+  bench-mcp-run-p95-ms:
+    better: lower
+    poor: 50
+    description: Keep Code-Mode MCP run cell p95 latency <= 10 ms.
 
 documentation:
-  title: Wiki & Mythical History Hygiene
-  description: Validate wiki/*.md link integrity (read-only) and Mythical History JSON freshness.
+  title: Docs, Wiki & Diagrams
+  description: Validate wiki and developer guide links, llms.txt bundles, Mermaid-first guides, prose hygiene, and Mythical History freshness.
   run: node .agents/uphill/metrics/documentation.mjs
   wiki-pages:
     better: higher
-    poor: 0
-    description: Obsidian-compatible wiki pages discovered in wiki/ (owned by product knowledge vault).
+    poor: 1
+    description: Obsidian-compatible wiki pages discovered in wiki/ (target >= 7).
   wiki-links-valid:
-    description: Zero broken relative Markdown links or [[wikilinks]] across README.md, AGENTS.md, and wiki/*.md.
+    description: Zero broken relative Markdown links or [[wikilinks]] across README.md, AGENTS.md, wiki/*.md, and docs/*.md.
+  llms-txt-present:
+    description: Compact docs/llms.txt (<= 1.5 KiB) and concatenated docs/llms-full.txt generated and present.
+  docs-diagram-first:
+    description: Every developer guide in docs/*.md opens with a Mermaid architecture or sequence diagram.
+  docs-prose-hygiene:
+    description: Zero em-dashes and zero semicolons in public developer docs prose.
   mythical-history-fresh:
-    description: Valid .smithers/mythical/history.json populated with epic milestones.
+    description: Valid .smithers/mythical/history.json populated with jj epic milestones alongside wiki/Mythical-History.md.

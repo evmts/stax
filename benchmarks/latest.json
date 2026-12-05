@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-05T19:22:33.501Z",
+  "runtime": "bun 1.4.1",
+  "platform": "darwin-arm64",
+  "budgets": {
+    "computeSri64kbMaxP95Ms": 8,
+    "computeSri64kbMinMbPerSec": 25,
+    "computeSri1mibMaxP95Ms": 30,
+    "computeSri1mibMinMbPerSec": 50,
+    "verifyResourceBytesMaxP95Us": 3000,
+    "routeNodeReadMinOpsPerSec": 1000000,
+    "serviceRegistryFindMinOpsPerSec": 50000,
+    "mcpRunMaxP95Ms": 25,
+    "hostBundleMaxGzipBytes": 153600
+  },
+  "passed": true,
+  "regressions": [],
+  "benchmarks": {
+    "integrity/computeSri-64kb": {
+      "payloadBytes": 65536,
+      "algorithm": "sha384",
+      "p50Ms": 0.1424,
+      "p95Ms": 0.277,
+      "opsPerSec": 6222,
+      "mbPerSec": 388.9,
+      "budgetMaxP95Ms": 8,
+      "budgetMinMbPerSec": 25,
+      "passed": true
+    },
+    "integrity/computeSri-1mib": {
+      "payloadBytes": 1048576,
+      "algorithm": "sha384",
+      "p50Ms": 1.5881,
+      "p95Ms": 2.7923,
+      "opsPerSec": 557,
+      "mbPerSec": 557.4,
+      "budgetMaxP95Ms": 30,
+      "budgetMinMbPerSec": 50,
+      "passed": true
+    },
+    "integrity/verifyResourceBytes": {
+      "payloadBytes": 16384,
+      "p50Us": 73,
+      "p95Us": 185.7,
+      "opsPerSec": 9520,
+      "budgetMaxP95Us": 3000,
+      "passed": true
+    },
+    "node/routeNodeRead": {
+      "samples": 400000,
+      "p50Us": 0.017,
+      "p95Us": 0.0321,
+      "opsPerSec": 52663628,
+      "budgetMinOpsPerSec": 1000000,
+      "passed": true
+    },
+    "services/ServiceRegistry.findByRdns": {
+      "samples": 80000,
+      "p50Us": 0.3636,
+      "p95Us": 4.9002,
+      "opsPerSec": 1070498,
+      "budgetMinOpsPerSec": 50000,
+      "passed": true
+    },
+    "mcp/run": {
+      "samples": 80,
+      "p50Ms": 6.0693,
+      "p95Ms": 9.5661,
+      "opsPerSec": 149,
+      "budgetMaxP95Ms": 25,
+      "passed": true
+    },
+    "host/bundleSize": {
+      "built": true,
+      "rawBytes": 378122,
+      "gzipBytes": 117665,
+      "gzipKb": 114.91,
+      "budgetGzipBytes": 153600,
+      "files": [
+        {
+          "path": "apps/host/dist/assets/index-UQ-iJz2r.js",
+          "rawBytes": 368181,
+          "gzipBytes": 115177
+        },
+        {
+          "path": "apps/host/dist/assets/style-DyTGIUd4.css",
+          "rawBytes": 9941,
+          "gzipBytes": 2488
+        }
+      ],
+      "passed": true,
+      "note": "114.91 KiB gz <= 150 KiB budget"
+    }
+  }
+}
