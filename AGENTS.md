@@ -1,4 +1,4 @@
-# Agent Operating Guide (`roninjin10/stax`)
+# Agent Operating Guide (`evmts/stax`)
 
 Every coding agent and contributor working in `stax` must follow these rules without exception.
 

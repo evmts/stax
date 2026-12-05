@@ -4,6 +4,14 @@
   "type": "module",
   "packageManager": "pnpm@11.25.0",
   "description": "Opinionated full-stack local-first Ethereum framework built with Smithers, stock VibeLang, Effect 4, @effect/ui, @tevm/effect, voltaire-effect, alchemy-effect, Electrobun, Foundry, Lean 4, and Uphill.",
+  "homepage": "https://stack.tevm.sh",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/evmts/stax.git"
+  },
+  "bugs": {
+    "url": "https://github.com/evmts/stax/issues"
+  },
   "scripts": {
     "test": "bun test packages apps infra",
     "test:contracts": "forge test --root contracts",

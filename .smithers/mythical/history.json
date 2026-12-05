@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "repo": "roninjin10/stax",
+  "repo": "evmts/stax",
   "branch": "main",
   "vcs": "jj",
   "generatedAt": "2026-12-05T15:50:00.000Z",
@@ -22,10 +22,10 @@
       "order": 2,
       "title": "Epic 2: Base On-Chain App Registry & Prepaid Billing Vault",
       "date": "2026-12-05",
-      "summary": "Ship immutable AppEntrypoint.sol and prepaid StaxBillingVault.sol on Base with Foundry unit and fuzz suites.",
+      "summary": "Ship immutable AppEntrypoint.sol and 3-bucket multi-asset (Base USDC + ETH) prepaid StaxBillingVault.sol on Base with Foundry unit and fuzz suites.",
       "invariants": [
         "Registered (creator, appName, appVersion) integrity digests are immutable forever",
-        "StaxBillingVault enforces zero overdrafts, idempotent receipt settlement, and strict user-deposit vs fee separation"
+        "StaxBillingVault enforces exact-transfer ERC-20/ETH deposits, 3-bucket free/reserved/claimable conservation, monotonic cumulative settlement, and permissionless post-expiry reclaim"
       ]
     },
     {
@@ -61,7 +61,7 @@
       "invariants": [
         "StaxFormal.Integrity proves digest mismatch and unlisted path rejection plus cache preservation",
         "StaxFormal.Capabilities proves personOnly agent refusal and capability subset monotonicity",
-        "StaxFormal.BillingVault proves zero overdrafts, idempotent settlement, and balance conservation"
+        "StaxFormal.BillingVault proves 3-bucket conservation, withdrawal isolation, monotonic cap-bounded settlement with zero-delta equal replay, and permissionless post-expiry reclaim"
       ]
     }
   ]

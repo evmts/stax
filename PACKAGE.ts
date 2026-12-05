@@ -142,7 +142,7 @@ const ciWorkflow = S.GithubCiGen({
   cacheTokenSecret: cacheRead,
   cacheWriteTokenSecret: cacheWrite,
   cacheWriteEnvironment: "cache-publish",
-  cacheWriteRepository: "roninjin10/stax",
+  cacheWriteRepository: "evmts/stax",
   jobs: [
     {
       id: "ci",

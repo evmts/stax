@@ -2,9 +2,13 @@
 
 Opinionated full-stack local-first Ethereum framework built with Smithers, stock VibeLang, Effect 4, `@effect/ui`, `@tevm/effect`, `voltaire-effect`, `alchemy-effect`, Electrobun, Foundry, Lean 4, and Uphill.
 
+- **Repository:** [evmts/stax](https://github.com/evmts/stax) (`git+https://github.com/evmts/stax.git`)
+- **Hosted Shell:** [stack.tevm.sh](https://stack.tevm.sh)
+- **Smithers Cloud Factory:** [smithers.sh/evmts/stax](https://smithers.sh/evmts/stax)
+
 ## Architecture
 
-- **`contracts/`** — Base on-chain immutable app registry (`AppEntrypoint.sol`) and prepaid usage billing escrow (`StaxBillingVault.sol`) with Foundry unit and fuzz suites.
+- **`contracts/`** — Base on-chain immutable app registry (`AppEntrypoint.sol`) and 3-bucket multi-asset (Base USDC + ETH) prepaid usage escrow (`StaxBillingVault.sol`) with bounded reservations, monotonic cumulative settlement, permissionless post-expiry reclaim, and Foundry unit + fuzz suites.
 - **`packages/core/`** (`@stax/core`) — Effect 4 domain ontologies, schemas (`stax.json` manifest, `AppId`, `IntegrityHash`, `Capability`, `ServiceDescriptor`, `FlowTrigger`, `NodeMode`, `BillingStanding`), and typed `StaxError` union.
 - **`packages/services/`** (`@stax/services`) — Generalized EIP-6963 `ServiceRegistry`, Effect service ports (`WalletService`, `ExplorerService`, `VfsService`, `SyncService`), and v1.1 state-channel seams (`JournalStore`, `SettlementAdapter`).
 - **`packages/integrity/`** (`@stax/integrity`) — Hard-fail SRI digest verifier (`sha384` / `sha256`), `stax.json` sealing, and Vite `closeBundle` integrity plugin (`staxIntegrityVitePlugin`).

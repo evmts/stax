@@ -15,7 +15,7 @@ verified: 2026-12-05
 
 # Stax Code-Synced Wiki
 
-This Obsidian-compatible wiki lives inside the `stax` `jj` repository so every product, architecture, design, and security specification stays cryptographically synchronized with the exact code revision.
+This Obsidian-compatible wiki lives inside the [`evmts/stax`](https://github.com/evmts/stax) `jj` repository (`stack.tevm.sh`) so every product, architecture, design, and security specification stays cryptographically synchronized with the exact code revision.
 
 > **Dual-Wiki Boundary:** Private company strategy, org charts, HR quotas, unapproved marketing drafts, and financial plans live in a separate private operations vault (`Stax-Ops`) and are never ingested here.
 

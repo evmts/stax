@@ -1,6 +1,6 @@
 import { Smithers as S } from "@smthrs/targets"
 
-// Stax monorepo build graph on Smithers Cloud (https://smithers.sh/roninjin10/stax).
+// Stax monorepo build graph on Smithers Cloud (https://smithers.sh/evmts/stax).
 // Every PACKAGE.ts declares explicit targets and owners; `smthrs ci //...` executes only
 // targets whose inputs changed and replays unchanged verdicts from `.flows` or Smithers Cloud.
 //
@@ -40,14 +40,14 @@ const remote = !hasCloudRead
       }
     : {
         remote: S.RemoteCache.smithersCloud({
-          repo: "roninjin10/stax",
+          repo: "evmts/stax",
           write: S.Secret("SMITHERS_CACHE_WRITE_TOKEN"),
           apiBase: process.env["SMITHERS_CLOUD_API_BASE"] ?? "https://smithers.sh",
         }),
       }
 
 export const Workspace = S.Workspace("stax", {
-  repository: "git+https://github.com/roninjin10/stax.git",
+  repository: "git+https://github.com/evmts/stax.git",
   cache: S.Cache({ directory: ".flows", ...remote }),
   runtime,
   packageManager,

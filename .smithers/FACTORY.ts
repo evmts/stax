@@ -1,5 +1,5 @@
 /**
- * Smithers Cloud coding factory definition for roninjin10/stax (https://smithers.sh/roninjin10/stax).
+ * Smithers Cloud coding factory definition for evmts/stax (https://github.com/evmts/stax · https://smithers.sh/evmts/stax · https://stack.tevm.sh).
  * Declares trusted CI, formal proof gate, greenfield app workflow, Uphill backpressure,
  * Mythical History / wiki verification, and protected paths.
  */

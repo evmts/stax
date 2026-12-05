@@ -34,8 +34,12 @@
               "url": "https://stack.tevm.sh"
             },
             {
+              "label": "GitHub Repository (evmts/stax)",
+              "url": "https://github.com/evmts/stax"
+            },
+            {
               "label": "Smithers Cloud Factory",
-              "url": "https://smithers.sh/roninjin10/stax"
+              "url": "https://smithers.sh/evmts/stax"
             }
           ]
         }
@@ -48,7 +52,7 @@
         {
           "type": "text",
           "title": "Local-first verification with jj stacked diffs",
-          "text": "Run the full verification pyramid locally before opening a Change. Every package declares explicit ownership in PACKAGE.ts, and every security boundary (SRI hard-fail, personOnly flows, BillingVault no-overdraft) is proved in Lean 4 with 0 sorrys."
+          "text": "Run the full verification pyramid locally before opening a Change. Every package declares explicit ownership in PACKAGE.ts, and every security boundary (SRI hard-fail, personOnly flows, 3-bucket BillingVault solvency & permissionless post-expiry reclaim) is proved in Lean 4 with 0 sorrys."
         },
         {
           "type": "code",
@@ -91,8 +95,12 @@
               "url": "https://stack.tevm.sh"
             },
             {
+              "label": "GitHub (evmts/stax)",
+              "url": "https://github.com/evmts/stax"
+            },
+            {
               "label": "Smithers Factory",
-              "url": "https://smithers.sh/roninjin10/stax"
+              "url": "https://smithers.sh/evmts/stax"
             }
           ]
         },

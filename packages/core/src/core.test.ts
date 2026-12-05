@@ -4,10 +4,13 @@ import {
   ALL_CAPABILITIES,
   AppId,
   AppManifest,
+  BillingBucketBalances,
+  BillingReservation,
   BillingStanding,
   FlowTrigger,
   IntegrityHash,
   IntegrityMismatchError,
+  NATIVE_ETH_ASSET,
   NodeMode,
   PersonOnlyViolationError,
   ServiceDescriptor,
@@ -43,6 +46,27 @@ describe("@stax/core schemas & ontologies", () => {
       expect(Schema.decodeUnknownSync(BillingStanding)(s)).toBe(s)
       expect(billingStandingFromCode(billingStandingToCode(s))).toBe(s)
     }
+
+    const bucket = Schema.decodeUnknownSync(BillingBucketBalances)({
+      account: VALID_CREATOR,
+      asset: NATIVE_ETH_ASSET,
+      free: 1_500_000n,
+      reserved: 500_000n,
+      claimableFees: 250_000n,
+    })
+    expect(bucket.free + bucket.reserved + bucket.claimableFees).toBe(2_250_000n)
+
+    const reservation = Schema.decodeUnknownSync(BillingReservation)({
+      reservationId: `0x${"ab".repeat(32)}`,
+      account: VALID_CREATOR,
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      maxAmount: 100_000_000n,
+      settledAmount: 40_000_000n,
+      expiry: 1_700_003_600,
+      claimWindowEnd: 1_700_004_500,
+      closed: false,
+    })
+    expect(reservation.maxAmount - reservation.settledAmount).toBe(60_000_000n)
   })
 
   it("parses and round-trips AppId and stax:// URIs", () => {

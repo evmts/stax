@@ -97,8 +97,31 @@ export type InvocationTrigger = typeof InvocationTrigger.Type
 export const NodeMode = Schema.Literals(["trusted_local", "trusted_fork", "light_client"])
 export type NodeMode = typeof NodeMode.Type
 
+export const NATIVE_ETH_ASSET: EthAddress = "0x0000000000000000000000000000000000000000"
+
 export const BillingStanding = Schema.Literals(["new", "paid", "enterprise"])
 export type BillingStanding = typeof BillingStanding.Type
+
+export const BillingBucketBalances = Schema.Struct({
+  account: EthAddress,
+  asset: EthAddress,
+  free: Schema.BigInt,
+  reserved: Schema.BigInt,
+  claimableFees: Schema.BigInt,
+})
+export type BillingBucketBalances = typeof BillingBucketBalances.Type
+
+export const BillingReservation = Schema.Struct({
+  reservationId: Bytes32,
+  account: EthAddress,
+  asset: EthAddress,
+  maxAmount: Schema.BigInt,
+  settledAmount: Schema.BigInt,
+  expiry: Schema.Number,
+  claimWindowEnd: Schema.Number,
+  closed: Schema.Boolean,
+})
+export type BillingReservation = typeof BillingReservation.Type
 
 export function billingStandingFromCode(code: number): BillingStanding {
   if (code === 2) return "enterprise"

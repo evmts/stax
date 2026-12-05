@@ -13,7 +13,7 @@ verified: 2026-12-05
 
 # Trustless Integrity, Runtime Dynamic Data & Security Architecture
 
-Synthesized from `roninjin10/stax` (`AppEntrypoint.sol`), `~/tevmapp/docs/INTEGRITY.md`, `~/tevm-games/docs/integrity.md`, `~/explorer/wiki/Coding-Factory-and-Trust-Model.md`, and the 2026-12-05 Codex Astra adversarial root-input-tracing review.
+Synthesized from `evmts/stax` (`AppEntrypoint.sol` & `StaxBillingVault.sol`), `~/tevmapp/docs/INTEGRITY.md`, `~/tevm-games/docs/integrity.md`, `~/explorer/wiki/Coding-Factory-and-Trust-Model.md`, and the 2026-12-05 Codex Astra adversarial root-input-tracing review.
 
 ## 1. Independent Security Gates (Never Conflated)
 
@@ -55,7 +55,7 @@ Exact stax.json Closed Resource Map + Strict CSP -> Isolated Per-Release View Or
 
 | Layer | Proof / Harness | Invariants Enforced |
 | --- | --- | --- |
-| **Lean 4 (`formal/`, 0 `sorry`)** | `Integrity.lean`, `Capabilities.lean`, `BillingVault.lean` | Any tampered byte or unlisted path hard-fails; `personOnly` flows are mathematically unreachable by `Trigger.agent`; granted capabilities stay within `manifest ∩ userApproved`; billing vault never underflows, rejects overdrafts, and is idempotent per receipt. |
-| **Foundry Fuzz (`contracts/`)** | `AppEntrypoint.t.sol`, `StaxBillingVault.t.sol` | Version immutability, creator-only mirror appends, operator-only idempotent settlement, zero overdraft, free/reserved/claimable conservation, withdrawal race safety. |
+| **Lean 4 (`formal/`, 0 `sorry`)** | `Integrity.lean`, `Capabilities.lean`, `BillingVault.lean` | Any tampered byte or unlisted path hard-fails; `personOnly` flows are mathematically unreachable by `Trigger.agent`; granted capabilities stay within `manifest ∩ userApproved`; 3-bucket `(free, reserved, claimable)` billing vault conserves total value across `deposit`/`withdraw`/`openReservation`/`settleCumulative`/`closeReservation`, bounds withdrawals strictly to `free`, enforces monotonic cap-bounded settlement with zero-delta equal replay, and guarantees permissionless post-expiry reclaim without interfering with other accounts. |
+| **Foundry Fuzz (`contracts/`)** | `AppEntrypoint.t.sol`, `StaxBillingVault.t.sol` | Version immutability, creator-only mirror appends, exact-transfer multi-asset Base USDC + ETH deposits (fee-on-transfer rejected), 3-bucket `free + reserved + claimableFees` solvency conservation, monotonic cumulative settlement with idempotent replay and cap enforcement, withdrawal race safety, permissionless post-expiry reclaim, and ETH + ERC-20 reentrancy protection. |
 | **Effect & Property Fuzz** | `@smthrs/fuzz` (`FuzzSimulation`) + `fast-check` + 1-bit SRI tamper fuzzer | Preemptive fiber concurrency races, 1-bit mutation across HTML/JS/CSS/WASM, stateful EVM fork isolation, QuickJS primitive-only boundary, OPFS crash/reorg replay equivalence. |
 | **Uphill Backpressure** | `.agents/uphill/uphill.yaml` | Continuous Lighthouse-style scoring across Verification, Security, Correctness, Footprint, Documentation, and Factory compliance. |
