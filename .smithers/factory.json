@@ -1,0 +1,63 @@
+{
+  "apiVersion": 1,
+  "id": "stax",
+  "summary": "Stax: opinionated full-stack local-first Ethereum framework with hard-fail SRI, Lean 4 proofs, Foundry Base contracts, and Code-Mode MCP.",
+  "contributes": {
+    "triggers": [
+      {
+        "id": "ci-push",
+        "on": "github.push",
+        "flow": "ci",
+        "branches": ["main"]
+      },
+      {
+        "id": "gate-pr",
+        "on": "github.pull_request",
+        "flow": "gate"
+      },
+      {
+        "id": "uphill-daily",
+        "on": "cron",
+        "schedule": "0 6 * * *",
+        "flow": "uphill"
+      },
+      {
+        "id": "greenfield-manual",
+        "on": "manual",
+        "flow": "greenfield-app"
+      }
+    ]
+  },
+  "flows": [
+    {
+      "id": "greenfield-app",
+      "description": "Plan, scaffold, seal with SRI stax.json, and verify a new local-first Ethereum application on Stax.",
+      "summary": "Scaffold and verify a greenfield Stax app with hard-fail SRI and Base entrypoint metadata.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/flows/greenfield-app/flow.ts",
+      "capabilities": ["fs:read:**", "proc:spawn:bun *", "proc:spawn:forge *"],
+      "model": "sol",
+      "modelInvocable": true,
+      "flows": []
+    }
+  ],
+  "github": {
+    "mirror": "pull",
+    "issues": "two-way",
+    "changes": "send-upstream",
+    "maintainers": ["roninjin10"],
+    "protectedPaths": [
+      "WORKSPACE.ts",
+      "PACKAGE.ts",
+      "pnpm-workspace.yaml",
+      "contracts/src",
+      "formal/StaxFormal",
+      "packages/integrity/src",
+      "packages/mcp/src",
+      "infra/alchemy.run.ts",
+      ".agents/uphill",
+      ".smithers"
+    ]
+  }
+}

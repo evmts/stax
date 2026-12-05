@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.vibe",
+    "apps/*/src/**/*.ts",
+    "apps/*/src/**/*.vibe",
+    "infra/src/**/*.ts",
+    "infra/alchemy.run.ts",
+    ".smithers/flows/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist/**",
+    "contracts/**",
+    "formal/**"
+  ]
+}

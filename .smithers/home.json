@@ -1,0 +1,111 @@
+{
+  "sections": [
+    {
+      "title": "Maintainer Command Deck",
+      "audience": "maintainer",
+      "blocks": [
+        {
+          "type": "action",
+          "flow": "greenfield-app",
+          "title": "Launch Greenfield Stax App",
+          "key": "g"
+        },
+        {
+          "type": "issues"
+        },
+        {
+          "type": "stack"
+        },
+        {
+          "type": "runs"
+        },
+        {
+          "type": "code",
+          "title": "Run full verification pyramid locally",
+          "language": "sh",
+          "code": "bun run typecheck && bun run test && bun run test:contracts && bun run test:formal && bun run check:graph && bun run check:uphill"
+        },
+        {
+          "type": "links",
+          "title": "Operations & Governance",
+          "links": [
+            {
+              "label": "Hosted Host Shell (stack.tevm.sh)",
+              "url": "https://stack.tevm.sh"
+            },
+            {
+              "label": "Smithers Cloud Factory",
+              "url": "https://smithers.sh/roninjin10/stax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Contributor Workspace",
+      "audience": "contributor",
+      "blocks": [
+        {
+          "type": "text",
+          "title": "Local-first verification with jj stacked diffs",
+          "text": "Run the full verification pyramid locally before opening a Change. Every package declares explicit ownership in PACKAGE.ts, and every security boundary (SRI hard-fail, personOnly flows, BillingVault no-overdraft) is proved in Lean 4 with 0 sorrys."
+        },
+        {
+          "type": "code",
+          "title": "Verify workspace graph, tests, contracts, and Lean proofs",
+          "language": "sh",
+          "code": "pnpm install\nbun run test\nbun run test:contracts\nbun run test:formal\nbun run check:graph\nbun run check:uphill"
+        },
+        {
+          "type": "cards",
+          "title": "Engineering Invariants",
+          "cards": [
+            {
+              "title": "Hard-Fail SRI Integrity",
+              "text": "Every resource in stax.json is pinned with sha384/sha256. Any bit flip or unlisted path halts loading immediately."
+            },
+            {
+              "title": "Simulation Before Sign",
+              "text": "WalletService refuses signing without a verified local ZEVM SimulationReceipt and never leaks key material."
+            },
+            {
+              "title": "Code-Mode MCP + personOnly",
+              "text": "Agents operate through one bounded run tool; personOnly flows unconditionally reject agent triggers."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Stax Framework Overview",
+      "audience": "everyone",
+      "blocks": [
+        {
+          "type": "hero",
+          "title": "Stax",
+          "tagline": "Opinionated full-stack local-first Ethereum framework for trustless verified web and desktop apps.",
+          "text": "Built with Smithers, stock VibeLang, Effect 4, @effect/ui, @tevm/effect, voltaire-effect, Electrobun, Foundry on Base, Alchemy-Effect, Lean 4 formal proofs, and Uphill backpressure.",
+          "actions": [
+            {
+              "label": "Open stack.tevm.sh",
+              "url": "https://stack.tevm.sh"
+            },
+            {
+              "label": "Smithers Factory",
+              "url": "https://smithers.sh/roninjin10/stax"
+            }
+          ]
+        },
+        {
+          "type": "stats",
+          "stats": [
+            { "value": "Base", "label": "AppEntrypoint + StaxBillingVault" },
+            { "value": "3 Lean 4 Modules", "label": "0 sorrys formal guarantees" },
+            { "value": "Pure DI", "label": "100% shared Web & Electrobun UI" },
+            { "value": "Hard-Fail SRI", "label": "Zero soft-fail integrity verifier" }
+          ]
+        }
+      ]
+    }
+  ]
+}

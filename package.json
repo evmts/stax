@@ -1,0 +1,40 @@
+{
+  "name": "stax",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "description": "Opinionated full-stack local-first Ethereum framework built with Smithers, stock VibeLang, Effect 4, @effect/ui, @tevm/effect, voltaire-effect, alchemy-effect, Electrobun, Foundry, Lean 4, and Uphill.",
+  "scripts": {
+    "test": "bun test packages apps infra",
+    "test:contracts": "forge test --root contracts",
+    "test:formal": "sh -c 'PATH=\"$HOME/.elan/bin:$PATH\" lake --dir formal build && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean'",
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "check:graph": "node .smithers/check-graph.mjs",
+    "check:uphill": "node .agents/uphill/metrics/verification.mjs && node .agents/uphill/metrics/security.mjs && node .agents/uphill/metrics/documentation.mjs",
+    "build:host": "pnpm --filter @stax/host build"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "4.1.6",
+    "@effect/platform-node": "4.1.6",
+    "@effect/platform-node-shared": "4.1.6",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
+    "@smthrs/flow": "1.0.0-rc.18",
+    "@smthrs/plan": "1.0.0-rc.18",
+    "@smthrs/targets": "1.0.0-rc.18",
+    "@tevm/effect": "file:./.packages/tevm-effect-0.1.0.tgz",
+    "@tevm/voltaire": "0.6.1",
+    "effect": "4.1.6",
+    "vibelang-runtime": "0.0.15",
+    "voltaire-effect": "file:./.packages/voltaire-effect-2.0.0.tgz"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.85",
+    "@types/bun": "^1.3.5",
+    "@types/node": "^22.15.0",
+    "alchemy": "2.0.0-beta.85",
+    "typescript": "^5.9.3",
+    "vibelang": "0.0.15",
+    "vibelang-vite": "0.0.15",
+    "vite": "8.3.5"
+  }
+}

@@ -1,0 +1,21 @@
+packages:
+  - packages/*
+  - apps/*
+  - infra
+verifyDepsBeforeRun: false
+allowBuilds:
+  esbuild: true
+  workerd: true
+overrides:
+  effect: 4.1.6
+  "@effect/ui": https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6
+  "@effect/platform-node": 4.1.6
+  "@effect/platform-node-shared": 4.1.6
+  vibelang-runtime: 0.0.15
+  "@tevm/effect": file:./.packages/tevm-effect-0.1.0.tgz
+  voltaire-effect: file:./.packages/voltaire-effect-2.0.0.tgz
+  "@smthrs/core": 1.0.0-rc.18
+  "@smthrs/model": 1.0.0-rc.18
+  "@smthrs/memory": 1.0.0-rc.18
+  "@smthrs/registry": 1.0.0-rc.18
+  "@smthrs/capability": 1.0.0-rc.18

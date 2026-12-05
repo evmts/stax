@@ -1,0 +1,43 @@
+# .agents/uphill/uphill.yaml — Continuous backpressure metrics for Stax.
+# Run `bun run check:uphill` (or `bunx uphill`) to evaluate Verification, Security, and Documentation.
+
+verification:
+  title: Formal Verification
+  description: Keep all Lean 4 proof modules in formal/StaxFormal/ verified with 0 sorry placeholders.
+  run: node .agents/uphill/metrics/verification.mjs
+  lean-zero-sorrys:
+    description: Zero `sorry` placeholders across formal/StaxFormal.lean and formal/StaxFormal/*.lean.
+  lean-proof-modules:
+    better: higher
+    poor: 1
+    description: Formal Lean 4 proof modules covering Integrity, Capabilities, and BillingVault (target >= 3).
+  lean-theorem-count:
+    better: higher
+    poor: 6
+    description: Named Lean 4 theorems proving core Stax safety invariants (target >= 15).
+
+security:
+  title: Security & Trust Boundaries
+  description: Enforce zero leaked secrets, zero hardcoded local home paths, personOnly guards, and strict typing.
+  run: node .agents/uphill/metrics/security.mjs
+  secret-scan:
+    description: Zero secret tokens, API keys, or private keys in tracked source and config files.
+  no-host-paths:
+    description: Zero hardcoded local host home directories in tracked files.
+  no-ts-ignore:
+    description: Zero @ts-ignore, @ts-expect-error, or @ts-nocheck directives in production source.
+  hard-fail-integrity:
+    description: Integrity verifier exposes no soft-fail or bypass flags.
+
+documentation:
+  title: Wiki & Mythical History Hygiene
+  description: Validate wiki/*.md link integrity (read-only) and Mythical History JSON freshness.
+  run: node .agents/uphill/metrics/documentation.mjs
+  wiki-pages:
+    better: higher
+    poor: 0
+    description: Obsidian-compatible wiki pages discovered in wiki/ (owned by product knowledge vault).
+  wiki-links-valid:
+    description: Zero broken relative Markdown links or [[wikilinks]] across README.md, AGENTS.md, and wiki/*.md.
+  mythical-history-fresh:
+    description: Valid .smithers/mythical/history.json populated with epic milestones.

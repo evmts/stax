@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "repo": "roninjin10/stax",
+  "branch": "main",
+  "vcs": "jj",
+  "generatedAt": "2026-12-05T15:50:00.000Z",
+  "epics": [
+    {
+      "id": "epic-01-scaffold",
+      "order": 1,
+      "title": "Epic 1: Recursive Monorepo Scaffold, Smithers Build Graph & Uphill Backpressure",
+      "date": "2026-12-05",
+      "summary": "Bootstrap the colocated jj monorepo with WORKSPACE.ts, recursive PACKAGE.ts ownership, Smithers factory & greenfield workflow, and Uphill verification/security/docs metrics.",
+      "invariants": [
+        "Every package and app declares explicit ownership in PACKAGE.ts verified by .smithers/check-graph.mjs",
+        "All VCS operations use jj --no-pager exclusively; zero hardcoded host paths or secrets",
+        "Dual-vault boundary protects wiki/ from engineering mutations while checking link hygiene"
+      ]
+    },
+    {
+      "id": "epic-02-contracts",
+      "order": 2,
+      "title": "Epic 2: Base On-Chain App Registry & Prepaid Billing Vault",
+      "date": "2026-12-05",
+      "summary": "Ship immutable AppEntrypoint.sol and prepaid StaxBillingVault.sol on Base with Foundry unit and fuzz suites.",
+      "invariants": [
+        "Registered (creator, appName, appVersion) integrity digests are immutable forever",
+        "StaxBillingVault enforces zero overdrafts, idempotent receipt settlement, and strict user-deposit vs fee separation"
+      ]
+    },
+    {
+      "id": "epic-03-core-services-integrity",
+      "order": 3,
+      "title": "Epic 3: Core Ontologies, Generalized EIP-6963 Services & Hard-Fail SRI",
+      "date": "2026-12-05",
+      "summary": "Implement @stax/core schemas, @stax/services Effect ports (Wallet, Explorer, VFS, Sync, v1.1 Channel seams), and @stax/integrity Vite SRI plugin and hard-fail verifier.",
+      "invariants": [
+        "Capability intersection enforces granted subset of manifest intersect userGrant",
+        "WalletService requires a verified ZEVM SimulationReceipt before signing",
+        "Any single-bit mutation or unlisted resource deterministically hard-fails SRI verification"
+      ]
+    },
+    {
+      "id": "epic-04-runtime-host-infra",
+      "order": 4,
+      "title": "Epic 4: Unified Node, Code-Mode MCP, Pure-DI Host Shell, Electrobun & Alchemy IaC",
+      "date": "2026-12-05",
+      "summary": "Deliver @stax/node, @stax/mcp with personOnly guards, @stax/host Paper-themed @effect/ui shell, @stax/desktop Electrobun wrapper, and @stax/infra Alchemy-Effect IaC.",
+      "invariants": [
+        "Forked node reads never leak live upstream RPC state",
+        "Code-Mode MCP exposes one bounded run tool and unconditionally refuses personOnly flows for agent triggers",
+        "Web and Electrobun share 100% of host UI via pure HostLayers DI"
+      ]
+    },
+    {
+      "id": "epic-05-formal-proofs",
+      "order": 5,
+      "title": "Epic 5: Lean 4 Formal Verification (0 sorrys)",
+      "date": "2026-12-05",
+      "summary": "Formally prove Integrity, Capabilities, and BillingVault invariants in Lean 4.32 with zero sorry placeholders.",
+      "invariants": [
+        "StaxFormal.Integrity proves digest mismatch and unlisted path rejection plus cache preservation",
+        "StaxFormal.Capabilities proves personOnly agent refusal and capability subset monotonicity",
+        "StaxFormal.BillingVault proves zero overdrafts, idempotent settlement, and balance conservation"
+      ]
+    }
+  ]
+}

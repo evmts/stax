@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+.flows/
+.uphill/
+.alchemy/
+.turbo/
+*.tsbuildinfo
+contracts/out/
+contracts/artifacts/
+contracts/cache/
+formal/.lake/
+.DS_Store
+.env
+.env.local
+.env.*.local
+*.log
