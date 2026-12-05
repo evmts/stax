@@ -1,5 +1,7 @@
 # Stax
 
+[![CI](https://github.com/evmts/stax/actions/workflows/ci.yml/badge.svg)](https://github.com/evmts/stax/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 Opinionated full-stack local-first Ethereum framework built with Smithers, stock VibeLang, Effect 4, `@effect/ui`, `@tevm/effect`, `voltaire-effect`, `alchemy-effect`, Electrobun, Foundry, Lean 4, and Uphill.
 
 - **Repository:** [evmts/stax](https://github.com/evmts/stax) (`git+https://github.com/evmts/stax.git`)
