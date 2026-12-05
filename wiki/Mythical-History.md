@@ -19,7 +19,9 @@ Stax treats its entire history as one clean, linear `jj` stacked diff (`myth`), 
 | 3. Core, Services & Integrity | `szqoomqo` | `core: @stax/core, @stax/services & @stax/integrity with SRI verifier` | `bun test` (property + 256-run 1-bit SRI tamper fuzz) |
 | 4. Runtime, MCP, Host & Infra | `tyrkqnzl` | `runtime: @stax/node, @stax/mcp, @stax/host, @stax/desktop & alchemy infra` | `bun test` + `vite build` SRI seal + `vibelang --noEmit` |
 | 5. Formal Verification | `pqwoxxow` | `formal: Lean 4 proofs for integrity, capabilities & billing vault` | `lake --dir formal build` (3 modules, 25 theorems, 0 `sorry`) |
-| 6. Code-Synced Wiki & Prototype | tip | `wiki: code-synced PRD, architecture, Fable design language, security spec, and interactive UI mock` | `bun run check:uphill` (`wiki-links-valid`, `no-host-paths`, `secret-scan`) |
+| 6. Code-Synced Wiki | `qlouxoqx` | `wiki: code-synced PRD, architecture, Fable design language, security spec, and interactive UI mock` | `bun run check:uphill` (`wiki-links-valid`, `no-host-paths`, `secret-scan`) |
+| 7. 3-Bucket Billing Vault & `evmts/stax` | `pnrwkttl` | `protocol: evmts/stax metadata, 3-bucket USDC+ETH StaxBillingVault & Lean 4 proofs` | `forge test` (15 pass, 768 fuzz runs) + `lake build` (36 theorems, 0 `sorry`) |
+| 8. `smithers.sh`-Grade UI Prototype | tip | `ui: rebuild stax-ui-prototype.html to smithers.sh craft bar with 6-shot Chromium QA` | 6 Chromium visual + interactive QA checks (1280px & 390px, 0 errors) |
 
 ## Retained Lessons & Dead Ends Avoided
 

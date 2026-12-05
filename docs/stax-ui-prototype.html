@@ -1,1179 +1,2280 @@
-<!doctype html>
-<html lang="en" data-theme="light" data-mode="normal">
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stax UI prototype</title>
+<title>Stax — Local-First Ethereum Browser &amp; App Factory</title>
 <style>
-:root{
-  --bg:#f7f4ee;--text:#211d18;--muted:#665f54;--faint:#6c655a;
-  --surface:#fffefa;--surface2:#efeae0;--glass:rgba(255,254,250,.72);--glass-strong:rgba(255,254,250,.88);
-  --border:rgba(33,29,24,.08);--border-strong:rgba(33,29,24,.14);--border-solid:#e4ddcf;
-  --hover:rgba(33,29,24,.04);--code-bg:#efeae0;
-  --brand:#0f766e;--on-brand:#fffefa;--success:#0b5b57;--danger:#a4442a;--warning:#8c5a08;
-  --sh:33 29 24;
-  --shadow1:0 1px 2px rgb(var(--sh)/.04),0 1px 3px rgb(var(--sh)/.06);
-  --shadow2:0 1px 2px rgb(var(--sh)/.04),0 12px 32px rgb(var(--sh)/.1);
-  --shadow3:0 4px 12px rgb(var(--sh)/.1),0 16px 48px rgb(var(--sh)/.14);
-  --tint:color-mix(in srgb,var(--brand) 10%,transparent);
-  --tint-danger:color-mix(in srgb,var(--danger) 8%,transparent);
-  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
-  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
-  --top:52px;--rail:24rem;--ease:cubic-bezier(.2,.8,.2,1);
-  color-scheme:light;
-}
-[data-theme="dark"]{
-  --bg:#0d1514;--text:#ece7db;--muted:#a8a193;--faint:#969083;
-  --surface:#131b1a;--surface2:#1a2422;--glass:rgba(19,27,26,.72);--glass-strong:rgba(19,27,26,.9);
-  --border:rgba(236,231,219,.1);--border-strong:rgba(236,231,219,.18);--border-solid:#293532;
-  --hover:rgba(236,231,219,.05);--code-bg:#101917;
-  --brand:#45c4b2;--on-brand:#0d1514;--success:#7fbfb3;--danger:#d97757;--warning:#f0c169;
-  --sh:0 0 0;
-  --shadow1:0 1px 2px rgb(var(--sh)/.24),0 1px 3px rgb(var(--sh)/.32);
-  --shadow2:0 1px 2px rgb(var(--sh)/.24),0 12px 32px rgb(var(--sh)/.4);
-  --shadow3:0 4px 12px rgb(var(--sh)/.45),0 16px 48px rgb(var(--sh)/.5);
-  color-scheme:dark;
-}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-body.lock{overflow:hidden}
-button,input,textarea{font:inherit;color:inherit}
-button{cursor:pointer;background:none;border:0;padding:0}
-:focus{outline:none}
-:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:6px}
-h2,h3,p,dl,dd,ul,pre{margin:0}
-ul{padding:0;list-style:none}
-.mono{font-family:var(--mono);font-size:.86em;letter-spacing:-.01em}
-.dim{color:var(--muted)}
-.sprite{position:absolute;width:0;height:0}
-.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-
-/* header */
-.top{position:sticky;top:0;z-index:50;height:var(--top);display:flex;align-items:center;gap:.5rem;padding:0 .75rem;background:var(--glass-strong);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--border)}
-.brand{font:600 1.25rem/1 var(--serif);letter-spacing:-.01em;margin-right:.25rem}
-.grow{flex:1}
-.seg{display:inline-flex;padding:2px;border:1px solid var(--border-strong);border-radius:9px;background:var(--surface2)}
-.seg button{padding:.3rem .7rem;border-radius:7px;font-size:.82rem;color:var(--muted);white-space:nowrap}
-.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow1)}
-.seg.sm button{padding:.2rem .55rem;font-size:.78rem}
-.ib{display:inline-flex;align-items:center;gap:.4rem;height:32px;min-width:32px;justify-content:center;padding:0 .5rem;border-radius:8px;color:var(--muted);font-size:.82rem}
-.ib:hover,.ib[aria-pressed="true"],.ib[aria-expanded="true"]{background:var(--hover);color:var(--text)}
-[data-theme="light"] .i-sun,[data-theme="dark"] .i-moon{display:none}
-html[data-mode="creator"] #btn-services{display:none}
-
-/* conversation */
-.col{max-width:48rem;margin:0 auto;padding:0 1rem 12rem}
-.tl{display:flex;flex-direction:column;gap:1rem;padding-top:1rem}
-.msg{max-width:85%}
-.msg.user{align-self:flex-end;background:var(--surface2);padding:.55rem .85rem;border-radius:14px 14px 4px 14px}
-.act{display:flex;gap:.5rem;align-items:baseline;color:var(--muted);font-size:.9rem}
-.act .i{align-self:center;color:var(--brand)}
-#log-normal,#log-creator{display:flex;flex-direction:column;gap:.75rem}
-.link{color:var(--brand);text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--brand) 40%,transparent);font-size:.86rem}
-.link:hover{text-decoration-color:currentColor}
-
-/* address bar */
-.addr-wrap{position:sticky;top:calc(var(--top) + .5rem);z-index:20;border:1px solid var(--border-strong);border-radius:12px;background:var(--glass-strong);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--shadow1)}
-.addr{display:flex;align-items:center;gap:.4rem;padding:.3rem .35rem .3rem .7rem}
-.addr input{flex:1;min-width:0;border:0;background:none;padding:.35rem 0;font-family:var(--mono);font-size:.84rem}
-.addr-mark{display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;white-space:nowrap;color:var(--success)}
-.addr-mark.bad{color:var(--danger)}
-.addr-mark.wait{color:var(--muted)}
-.tb{height:28px;padding:0 .6rem;border-radius:7px;font-size:.8rem;color:var(--muted);border:1px solid transparent}
-.tb:hover,.tb[aria-expanded="true"]{background:var(--hover);color:var(--text)}
-.proof{border-top:1px solid var(--border);padding:.6rem .8rem .7rem}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:.3rem 1rem;font-size:.84rem;align-items:baseline}
-.kv dt{color:var(--muted)}
-.kv dd{min-width:0;overflow-wrap:anywhere}
-.kv .bad{color:var(--danger)}
-.ok{color:var(--success)}
-
-/* cards */
-.card{background:var(--surface);border:1px solid var(--border-strong);border-radius:14px;box-shadow:var(--shadow1);min-width:0}
-.card-h{display:flex;align-items:flex-start;gap:.5rem;padding:.85rem .6rem .7rem 1rem;border-bottom:1px solid var(--border)}
-.card-h>div:first-child{flex:1;min-width:0}
-.kick{font:500 .7rem/1.4 var(--mono);color:var(--faint);letter-spacing:.02em;overflow-wrap:anywhere}
-.card-h h2{font:600 1.3rem/1.2 var(--serif);letter-spacing:-.01em;margin-top:.1rem}
-.card-tools{display:flex;gap:.15rem}
-.card-b{padding:1rem;container-type:inline-size}
-.rail-btn{display:none}
-.ph{border:1px dashed var(--border-strong);border-radius:14px;color:var(--faint);font-size:.82rem;display:flex;align-items:center;padding:0 1rem;overflow:hidden}
-.card.is-max{position:fixed;z-index:40;margin:0;border-radius:0;border-width:0 0 0 1px;overflow:auto;box-shadow:none}
-.card.is-max.moving{transition:top .32s var(--ease),left .32s var(--ease),width .32s var(--ease),height .32s var(--ease);box-shadow:var(--shadow3);overflow:hidden}
-.card.is-max>*{max-width:72rem;margin-inline:auto}
-.card.is-max .card-b{padding:1.5rem 1.25rem 3rem}
-body.has-max:not(.two-pane) .composer-wrap{visibility:hidden}
-@media (min-width:900px){
-  .card.is-max .rail-btn{display:inline-flex}
-  body.two-pane .col{max-width:none;width:var(--rail);margin:0}
-  body.two-pane .composer-wrap{right:auto;width:var(--rail)}
-  body.two-pane .ph{height:2.75rem!important}
+/* ==========================================================================
+   Stax Design System — Direct descendant of Smithers Paper (paper.ts)
+   Dark-first slate-ink cockpit + Warm archival Paper light counterpart
+   Zero external fonts/CDNs required, zero gradients, zero spinners under 300ms
+   ========================================================================== */
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d1514;
+  --surface: #111a19;
+  --surface-2: #162220;
+  --surface-3: #1c2a27;
+  --glass: rgba(17, 26, 25, 0.86);
+  --code-bg: #0a1110;
+  --text: #ece7db;
+  --text-muted: #9a9487;
+  --text-faint: #6c685e;
+  --border: rgba(236, 231, 219, 0.09);
+  --border-strong: rgba(236, 231, 219, 0.17);
+  --hover: rgba(236, 231, 219, 0.045);
+  --brand: #45c4b2;
+  --brand-ink: #0a1413;
+  --brand-fill: rgba(69, 196, 178, 0.10);
+  --brand-border: rgba(69, 196, 178, 0.34);
+  --verified: #e3b95a;
+  --verified-fill: rgba(227, 185, 90, 0.08);
+  --verified-border: rgba(227, 185, 90, 0.45);
+  --fork: #82a8b8;
+  --fork-fill: rgba(130, 168, 184, 0.09);
+  --fork-border: rgba(130, 168, 184, 0.48);
+  --danger: #df7b5c;
+  --danger-fill: rgba(223, 123, 92, 0.10);
+  --danger-border: rgba(223, 123, 92, 0.42);
+  --warn: #e9bc65;
+  --warn-fill: rgba(233, 188, 101, 0.10);
+  --syn-kw: #c792ea;
+  --syn-fn: #82aaff;
+  --syn-str: #addb67;
+  --syn-num: #f78c6c;
+  --syn-ty: #ffcb8b;
+  --syn-cm: #637777;
+  --shadow-float: 0 8px 30px rgba(0, 0, 0, 0.46), 0 1px 2px rgba(0, 0, 0, 0.36);
 }
 
-/* buttons, fields */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;height:36px;padding:0 .9rem;border-radius:9px;border:1px solid var(--border-strong);background:var(--surface);font-size:.88rem;font-weight:500;white-space:nowrap}
-.btn:hover{background:var(--hover)}
-.btn.primary{background:var(--brand);border-color:transparent;color:var(--on-brand)}
-.btn.primary:hover{filter:brightness(1.07)}
-.btn.sm{height:30px;padding:0 .7rem;font-size:.82rem}
-.btn.wide{width:100%;height:44px;font-size:.95rem}
-.btn:disabled,.btn[aria-disabled="true"]{opacity:.55;cursor:default;filter:none}
-.row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
-.row.end{justify-content:flex-end}
-.row.between{justify-content:space-between}
-
-/* swap */
-.field,.swap,.split,.mcp,.build,.pub,.stack,.detail,.cell{grid-template-columns:minmax(0,1fr)}
-.swap{display:grid;gap:.6rem;max-width:26rem;margin:0 auto}
-.field{display:grid;gap:.15rem;padding:.7rem .85rem;border:1px solid var(--border);border-radius:11px;background:var(--bg)}
-.field:focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--tint)}
-.fl,.fs{font-size:.76rem;color:var(--muted)}
-.fr{display:flex;align-items:baseline;gap:.5rem}
-.fr input,.fr output{flex:1;min-width:0;border:0;background:none;font:500 1.6rem/1.3 var(--mono);letter-spacing:-.03em;padding:0}
-.fr input:focus-visible{outline:none}
-.fr b{font-weight:600;font-size:.9rem}
-.block{border:1px solid color-mix(in srgb,var(--danger) 45%,transparent);background:var(--tint-danger);border-radius:11px;padding:1.1rem;display:grid;gap:.7rem}
-.block .code{color:var(--danger);font-weight:600;font-size:.8rem;letter-spacing:.04em}
-.block h3,.sheet h2,.drawer h2{font:600 1.35rem/1.2 var(--serif)}
-.empty{display:grid;gap:.75rem;justify-items:start;color:var(--muted)}
-
-/* explorer, history: list plus detail */
-.split{display:grid;gap:1rem}
-@container (min-width:700px){.split{grid-template-columns:minmax(15rem,21rem) 1fr;align-items:start}}
-.list{display:grid;gap:2px}
-.li{display:grid;grid-template-columns:auto 1fr auto;gap:.6rem;align-items:baseline;width:100%;text-align:left;padding:.5rem .6rem;border-radius:8px;font-size:.86rem}
-.li:hover{background:var(--hover)}
-.li[aria-pressed="true"]{background:var(--tint);box-shadow:inset 2px 0 0 var(--brand)}
-.li .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.detail{display:grid;gap:.8rem;min-width:0}
-.out{background:var(--code-bg);border:1px solid var(--border);border-radius:9px;padding:.7rem .8rem;font-size:.76rem;line-height:1.6;overflow-x:auto;white-space:pre}
-.out.err{border-color:color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger)}
-.out .add{color:var(--success)}
-.out .del{color:var(--danger)}
-
-/* mcp */
-.mcp{display:grid;gap:1rem}
-@container (min-width:700px){.mcp{grid-template-columns:1fr 1.3fr;align-items:start}}
-.ep{display:grid;gap:.6rem;justify-items:start}
-.copyrow{display:flex;gap:.5rem;align-items:center;width:100%;border:1px solid var(--border);border-radius:10px;background:var(--bg);padding:.3rem .3rem .3rem .75rem}
-.copyrow code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tools{width:100%;display:grid;gap:2px;margin-top:.2rem}
-.tools .li{grid-template-columns:1fr auto}
-.gate{font:500 .7rem var(--mono);padding:.1rem .4rem;border-radius:5px;border:1px solid var(--border-strong);color:var(--muted)}
-.gate.person{border-color:color-mix(in srgb,var(--warning) 50%,transparent);color:var(--warning)}
-.cell{display:grid;gap:.5rem;min-width:0}
-.cell textarea{width:100%;resize:vertical;min-height:4.2rem;background:var(--code-bg);border:1px solid var(--border);border-radius:9px;padding:.65rem .8rem;font-family:var(--mono);font-size:.8rem;line-height:1.55}
-.cell textarea:focus-visible{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--tint)}
-
-/* build dag */
-.build{display:grid;gap:1rem}
-@container (min-width:760px){.build{grid-template-columns:1.5fr 1fr;align-items:start}}
-.dag{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:auto auto;column-gap:clamp(.9rem,5cqw,2.5rem);row-gap:.8rem;align-items:center}
-.dag svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
-.dag path{fill:none;stroke:var(--border-strong);stroke-width:1.25}
-.dag path.stale{stroke-dasharray:3 4}
-.dag path.live{stroke:var(--brand)}
-.node{position:relative;z-index:1;display:grid;gap:.1rem;text-align:left;padding:.5rem .6rem;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);min-width:0}
-.node:hover{background:var(--hover)}
-.node[aria-pressed="true"]{border-color:var(--brand);box-shadow:0 0 0 3px var(--tint)}
-.node b{font:600 .78rem var(--mono);overflow-wrap:anywhere}
-.node span{font-size:.72rem;color:var(--muted)}
-.node[data-s="rebuilt"] .st{color:var(--brand)}
-.node[data-s="stale"]{border-style:dashed}
-.node[data-s="stale"] .st{color:var(--warning)}
-.node[data-s="building"]{border-color:var(--brand);background:var(--tint)}
-.n0{grid-column:1;grid-row:1/3}.n1{grid-column:2;grid-row:1}.n2{grid-column:2;grid-row:2}.n3{grid-column:3;grid-row:1}.n4{grid-column:3;grid-row:2}
-
-/* publish */
-.pub{display:grid;gap:1rem}
-@container (min-width:700px){.pub{grid-template-columns:1fr 1fr;align-items:start}}
-.stack{display:grid;gap:.7rem;min-width:0}
-.meter{height:8px;border-radius:4px;background:var(--surface2);overflow:hidden}
-.meter i{display:block;height:100%;background:var(--brand);border-radius:4px;transition:width .4s var(--ease)}
-.big{font:500 1.5rem/1.2 var(--mono);letter-spacing:-.03em}
-.sealed{display:flex;gap:.5rem;align-items:center;padding:.6rem .75rem;border-radius:9px;background:var(--tint);font-size:.86rem;overflow-wrap:anywhere}
-.sealed .i{color:var(--brand)}
-
-/* composer */
-.composer-wrap{position:fixed;left:0;right:0;bottom:0;z-index:30;pointer-events:none;padding:0 1rem max(1rem,env(safe-area-inset-bottom))}
-.composer-in{max-width:46rem;margin:0 auto;display:grid;gap:.5rem;pointer-events:none}
-.composer-in>*{pointer-events:auto}
-.rec{justify-self:start;display:inline-flex;align-items:center;gap:.6rem;height:32px;padding:0 .5rem 0 .8rem;border-radius:16px;background:var(--glass-strong);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid color-mix(in srgb,var(--brand) 35%,transparent);color:var(--brand);font-size:.84rem;font-weight:500;box-shadow:var(--shadow1);max-width:100%}
-.rec span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-kbd{font:500 .7rem var(--mono);padding:.1rem .35rem;border-radius:5px;border:1px solid var(--border-strong);color:var(--muted);background:var(--surface)}
-.composer{display:flex;align-items:flex-end;gap:.35rem;padding:.4rem;border-radius:16px;background:var(--glass);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);border:1px solid var(--border-strong);box-shadow:var(--shadow2)}
-.composer:focus-within{border-color:color-mix(in srgb,var(--brand) 50%,transparent)}
-.composer textarea{flex:1;min-width:0;border:0;background:none;resize:none;padding:.45rem .5rem;max-height:8rem;line-height:1.45}
-.composer textarea:focus-visible{outline:none}
-.composer textarea::placeholder,.addr input::placeholder{color:var(--faint)}
-
-/* drawer */
-.drawer{position:fixed;top:var(--top);right:0;bottom:0;z-index:60;width:min(23rem,100vw);background:var(--surface);border-left:1px solid var(--border-strong);box-shadow:var(--shadow3);transform:translateX(102%);visibility:hidden;transition:transform .26s var(--ease),visibility 0s .26s;overflow:auto;padding:1rem}
-.drawer.open{transform:none;visibility:visible;transition:transform .26s var(--ease)}
-.drawer header{display:flex;align-items:center;justify-content:space-between;margin-bottom:.5rem}
-.svc{padding:.9rem 0;border-top:1px solid var(--border);display:grid;gap:.5rem}
-.svc h3{font:600 .95rem var(--sans)}
-.opt{display:grid;grid-template-columns:1fr auto;gap:.1rem .6rem;width:100%;text-align:left;padding:.5rem .65rem;border:1px solid var(--border);border-radius:9px;font-size:.86rem}
-.opt:hover{background:var(--hover)}
-.opt[aria-pressed="true"]{border-color:var(--brand);background:var(--tint)}
-.opt small{grid-column:1/-1;color:var(--muted);font-size:.74rem}
-.opt em{font-style:normal;font-size:.74rem;color:var(--brand)}
-
-/* sheet */
-.scrim{position:fixed;inset:0;z-index:100;background:rgb(var(--sh)/.32);display:flex;align-items:center;justify-content:center;padding:1rem;animation:fade .16s ease}
-.sheet{width:min(27rem,100%);max-height:100%;overflow:auto;background:var(--surface);border:1px solid var(--border-strong);border-radius:16px;box-shadow:var(--shadow3);animation:rise .24s var(--ease)}
-.sheet-b{padding:1.1rem 1.1rem .9rem;display:grid;gap:.9rem}
-.deltas{display:grid;gap:.15rem;padding:.8rem .9rem;border-radius:11px;background:var(--bg);border:1px solid var(--border)}
-.delta{display:flex;justify-content:space-between;gap:1rem;font:500 1.25rem/1.4 var(--mono);letter-spacing:-.02em}
-.delta.neg{color:var(--danger)}
-.delta.pos{color:var(--success)}
-.steps{display:grid;gap:.25rem;font-size:.86rem;color:var(--muted)}
-.steps li{display:flex;gap:.5rem;align-items:center}
-.steps li.done{color:var(--text)}
-.steps .dot{width:16px;height:16px;display:grid;place-items:center}
-.steps .dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--border-strong)}
-.steps li.now .dot::before{background:var(--brand);animation:pulse 1s ease-in-out infinite}
-.strip{position:sticky;bottom:0;display:grid;gap:.5rem;padding:.8rem 1.1rem 1rem;border-top:1px solid var(--border);background:var(--surface2);border-radius:0 0 16px 16px}
-.strip .row>*{flex:1}
-
-/* palette */
-.pal-scrim{position:fixed;inset:0;z-index:110;display:flex;align-items:flex-end;justify-content:center;padding:1rem 1rem max(1rem,env(safe-area-inset-bottom));background:rgb(var(--sh)/.18);animation:fade .12s ease}
-.pal{width:min(46rem,100%);max-height:min(28rem,80vh);display:flex;flex-direction:column;background:var(--glass-strong);backdrop-filter:blur(24px) saturate(1.4);-webkit-backdrop-filter:blur(24px) saturate(1.4);border:1px solid var(--border-strong);border-radius:16px;box-shadow:var(--shadow3);overflow:hidden;animation:rise .18s var(--ease)}
-.pal ul{overflow:auto;padding:.35rem;order:1}
-.pal li{display:flex;align-items:center;gap:.6rem;padding:.5rem .65rem;border-radius:9px;font-size:.9rem;cursor:pointer}
-.pal li[aria-selected="true"]{background:var(--tint)}
-.pal li .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pal li .tag{font-size:.72rem;color:var(--brand);font-weight:500}
-.pal li .slug{color:var(--faint)}
-.pal .none{color:var(--muted);cursor:default}
-.pal-in{order:2;display:flex;align-items:center;gap:.5rem;padding:.6rem .8rem;border-top:1px solid var(--border)}
-.pal-in input{flex:1;min-width:0;border:0;background:none;padding:.3rem 0}
-.pal-in input:focus-visible{outline:none}
-
-/* toasts */
-.toasts{position:fixed;top:calc(var(--top) + .6rem);right:.75rem;z-index:120;display:grid;gap:.5rem;width:min(20rem,calc(100vw - 1.5rem));pointer-events:none}
-.toast{pointer-events:auto;display:grid;grid-template-columns:auto 1fr auto;gap:.55rem;align-items:center;padding:.6rem .5rem .6rem .75rem;background:var(--surface);border:1px solid var(--border-strong);border-radius:11px;box-shadow:var(--shadow2);font-size:.86rem;animation:rise .2s var(--ease);position:relative;overflow:hidden}
-.toast .dot{width:8px;height:8px;border-radius:50%;background:var(--brand);animation:pulse 1s ease-in-out infinite}
-.toast.done .dot{animation:none;background:var(--success)}
-.toast.fail .dot{animation:none;background:var(--danger)}
-.toast.run::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:40%;background:var(--brand);animation:slide 1.1s linear infinite}
-
-@keyframes fade{from{opacity:0}}
-@keyframes rise{from{opacity:0;transform:translateY(8px)}}
-@keyframes pulse{50%{opacity:.35}}
-@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-
-@media (max-width:520px){
-  .lg{display:none}
-  .col{padding-inline:.75rem}
-  .composer-wrap{padding-inline:.75rem}
-  .card-b{padding:.85rem}
-  .addr-mark span{display:none}
-  .scrim{align-items:flex-end;padding:0}
-  .sheet{border-radius:16px 16px 0 0;width:100%}
-  .strip{border-radius:0}
-  .node{padding:.4rem .45rem}
-  .node b{font-size:.7rem}
-  .node span{font-size:.66rem}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f4ee;
+  --surface: #fffefa;
+  --surface-2: #efeae0;
+  --surface-3: #e7e1d4;
+  --glass: rgba(255, 254, 250, 0.88);
+  --code-bg: #f1ece2;
+  --text: #211d18;
+  --text-muted: #665f54;
+  --text-faint: #847d70;
+  --border: rgba(33, 29, 24, 0.09);
+  --border-strong: rgba(33, 29, 24, 0.17);
+  --hover: rgba(33, 29, 24, 0.035);
+  --brand: #0f766e;
+  --brand-ink: #fffefa;
+  --brand-fill: rgba(15, 118, 110, 0.09);
+  --brand-border: rgba(15, 118, 110, 0.34);
+  --verified: #a67c1a;
+  --verified-fill: rgba(166, 124, 26, 0.07);
+  --verified-border: rgba(166, 124, 26, 0.48);
+  --fork: #3c6879;
+  --fork-fill: rgba(60, 104, 121, 0.08);
+  --fork-border: rgba(60, 104, 121, 0.45);
+  --danger: #a4442a;
+  --danger-fill: rgba(164, 68, 42, 0.08);
+  --danger-border: rgba(164, 68, 42, 0.40);
+  --warn: #8c5a08;
+  --warn-fill: rgba(140, 90, 8, 0.09);
+  --syn-kw: #7c3aed;
+  --syn-fn: #2563eb;
+  --syn-str: #15803d;
+  --syn-num: #c2410c;
+  --syn-ty: #9a3412;
+  --syn-cm: #7c7569;
+  --shadow-float: 0 10px 30px rgba(33, 29, 24, 0.10), 0 1px 3px rgba(33, 29, 24, 0.06);
 }
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation:none!important;transition:none!important}
+
+:root {
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-full: 999px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, textarea, select {
+  font: inherit;
+  color: inherit;
+}
+button { cursor: pointer; }
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.muted { color: var(--text-muted); }
+.faint { color: var(--text-faint); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ==========================================================================
+   Top Header Bar (46px exact Smithers instrument proportions)
+   ========================================================================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.topbar-row {
+  height: 46px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: var(--brand);
+  flex: none;
+}
+.crumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 120ms var(--ease), border-color 120ms var(--ease);
+}
+.crumb-btn:hover { background: var(--hover); border-color: var(--border); }
+.crumb-sep { color: var(--text-faint); user-select: none; }
+.crumb-ver { color: var(--text-muted); }
+
+.top-spacer { flex: 1; }
+
+.mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+}
+.mode-tab {
+  position: relative;
+  height: 46px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: color 120ms var(--ease);
+}
+.mode-tab:hover { color: var(--text); }
+.mode-tab[aria-selected="true"] { color: var(--text); font-weight: 600; }
+.mode-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 10px; right: 10px; bottom: 0;
+  height: 2px;
+  background: var(--brand);
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ctl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 120ms var(--ease), border-color 120ms var(--ease);
+}
+.ctl-btn:hover { background: var(--hover); }
+.ctl-btn.ghost { border-color: transparent; color: var(--text-muted); }
+.ctl-btn.ghost:hover { color: var(--text); background: var(--hover); }
+.ctl-btn.primary {
+  background: var(--brand-fill);
+  border-color: var(--brand-border);
+  color: var(--brand);
+  font-weight: 600;
+}
+.ctl-btn.primary:hover { background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.ctl-btn.danger {
+  background: var(--danger-fill);
+  border-color: var(--danger-border);
+  color: var(--danger);
+  font-weight: 600;
+}
+.ctl-btn.fork-mode {
+  background: var(--fork-fill);
+  border: 1px dashed var(--fork-border);
+  color: var(--fork);
+  font-family: var(--font-mono);
+}
+.ctl-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.icon-btn {
+  width: 28px; height: 28px; padding: 0; justify-content: center;
+}
+.avatar-circle {
+  width: 24px; height: 24px;
+  border-radius: var(--r-full);
+  background: var(--verified);
+  color: #17130d;
+  font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+}
+.avatar-agent {
+  width: 22px; height: 22px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  color: var(--brand);
+  font-family: var(--font-mono);
+  font-size: 11px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+}
+
+/* ==========================================================================
+   1px Gold Proof Line (Stax Signature — Never disappears, even maximized)
+   ========================================================================== */
+.proof-strip {
+  min-height: 30px;
+  padding: 4px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: var(--verified-fill);
+  border-bottom: 1px solid var(--verified-border);
+  color: var(--text);
+}
+.proof-strip.fork {
+  background: var(--fork-fill);
+  border-bottom: 1px dashed var(--fork-border);
+}
+.proof-strip.blocked {
+  background: var(--danger-fill);
+  border-bottom: 1px solid var(--danger-border);
+}
+.proof-strip.hidden { display: none; }
+.proof-seg { display: inline-flex; align-items: center; gap: 6px; }
+.proof-dot {
+  width: 6px; height: 6px; border-radius: var(--r-full);
+  background: var(--verified); flex: none;
+}
+.proof-strip.fork .proof-dot { background: var(--fork); }
+.proof-strip.blocked .proof-dot { background: var(--danger); }
+.proof-link {
+  border: 0; background: transparent; padding: 1px 4px;
+  font-family: var(--font-mono); font-size: 11.5px;
+  color: var(--text-muted); border-radius: 4px;
+}
+.proof-link:hover { color: var(--text); background: var(--hover); }
+.proof-link.alert { color: var(--danger); }
+
+/* ==========================================================================
+   Workspace Shell: Quiet Left Rail + Main Stream + Optional Pinned Chat Rail
+   ========================================================================== */
+.workspace {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  min-height: calc(100dvh - 76px);
+}
+.workspace.chat-pinned {
+  grid-template-columns: 196px minmax(0, 1fr) 360px;
+}
+.workspace.maximized {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workspace.maximized.chat-pinned {
+  grid-template-columns: minmax(0, 1fr) 360px;
+}
+.workspace.maximized .left-rail { display: none; }
+
+.left-rail {
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  padding: 20px 10px 24px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 450;
+  transition: color 120ms var(--ease), background 120ms var(--ease);
+}
+.rail-item:hover { color: var(--text); background: var(--hover); }
+.rail-item[aria-current="true"] {
+  color: var(--text);
+  font-weight: 550;
+}
+.rail-item[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 5px; bottom: 5px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.rail-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.rail-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 10px 10px 10px 12px;
+}
+.rail-label {
+  padding: 4px 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.stream {
+  min-width: 0;
+  padding: 20px 28px 96px;
+}
+.stream-inner {
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.workspace.maximized .stream-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* ==========================================================================
+   Smithers Card Anatomy (Exact 1px hairline, subtle surface, tight hierarchy)
+   ========================================================================== */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card.hidden-by-max { display: none; }
+.card.is-maximized {
+  min-height: calc(100dvh - 130px);
+}
+.card.fork-tint {
+  border: 1px dashed var(--fork-border);
+}
+.card.blocked-tint {
+  border: 1px solid var(--danger-border);
+  background: color-mix(in srgb, var(--danger-fill) 70%, var(--surface));
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+.card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.card-sub {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.card-head-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: var(--r-full);
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.pill::before {
+  content: "";
+  width: 5px; height: 5px;
+  border-radius: var(--r-full);
+  background: currentColor;
+}
+.pill.brand {
+  background: var(--brand-fill);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+.pill.verified {
+  background: var(--verified-fill);
+  border-color: var(--verified-border);
+  color: var(--text);
+}
+.pill.verified::before { background: var(--verified); }
+.pill.fork {
+  background: var(--fork-fill);
+  border: 1px dashed var(--fork-border);
+  color: var(--fork);
+}
+.pill.danger {
+  background: var(--danger-fill);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.pill.warn {
+  background: var(--warn-fill);
+  border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+  color: var(--warn);
+}
+
+/* Inset Split Layout (Exact twin of Issue #4232 status sidebar) */
+.card-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 216px;
+  gap: 16px;
+  align-items: start;
+}
+.inset-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.step-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.step-dot {
+  width: 6px; height: 6px; border-radius: var(--r-full);
+  background: var(--text-faint);
+}
+.step-dot.ok { background: var(--brand); }
+.step-dot.gold { background: var(--verified); }
+.step-dot.warn { background: var(--warn); }
+.step-dot.err { background: var(--danger); }
+.step-name { font-weight: 500; color: var(--text); }
+.step-row.pending .step-name { color: var(--text-faint); font-weight: 400; }
+.step-val { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+
+/* ==========================================================================
+   Order Ticket (Tight Pro Instrument — ZERO clunky swap bubbles)
+   ========================================================================== */
+.ticket {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.ticket-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.ticket-row + .ticket-row {
+  border-top: 1px solid var(--border);
+}
+.ticket-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ticket-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  padding: 0;
+  min-width: 0;
+}
+.ticket-input:focus { outline: none; }
+.ticket-asset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.ticket-sym {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ticket-bal {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.ticket-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.action-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.inline-error {
+  font-size: 12px;
+  color: var(--danger);
+  font-family: var(--font-mono);
+}
+
+/* ==========================================================================
+   Hard-Fail Integrity Block Screen (Zero Click-Through Bypass)
+   ========================================================================== */
+.block-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.block-heading {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.hash-diff-box {
+  border: 1px solid var(--danger-border);
+  border-radius: 7px;
+  background: var(--code-bg);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+.hash-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 8px;
+}
+.hash-bad {
+  background: var(--danger-fill);
+  color: var(--danger);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+/* ==========================================================================
+   List Rows (Changes Stack, Explorer Tx Table, Build Targets, Services)
+   ========================================================================== */
+.row-list {
+  display: flex;
+  flex-direction: column;
+}
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  text-align: left;
+  border-radius: 0;
+  transition: background 100ms var(--ease);
+}
+.list-row:first-child { border-top: 0; }
+.list-row:hover { background: var(--hover); }
+.list-row[aria-selected="true"] {
+  background: var(--brand-fill);
+  border-radius: var(--r-sm);
+}
+.row-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-meta {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.row-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.detail-pane {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px 14px;
+}
+.kv-item { display: flex; flex-direction: column; gap: 1px; }
+.kv-k { font-size: 11px; color: var(--text-faint); }
+.kv-v { font-family: var(--font-mono); font-size: 12px; color: var(--text); word-break: break-all; }
+
+.trace-box {
+  border: 1px dashed var(--fork-border);
+  background: var(--fork-fill);
+  border-radius: 7px;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ==========================================================================
+   Code & Diff Viewer (Direct match to blob-ts-range-desk-dark.png)
+   ========================================================================== */
+.code-box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 10px 0;
+}
+.code-line {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  padding: 0 12px 0 4px;
+  white-space: pre;
+}
+.code-line.hl { background: var(--brand-fill); }
+.code-line.add { background: rgba(69, 196, 178, 0.10); }
+.code-line.del { background: rgba(223, 123, 92, 0.10); }
+.ln {
+  color: var(--text-faint);
+  text-align: right;
+  padding-right: 12px;
+  user-select: none;
+}
+.kw { color: var(--syn-kw); }
+.fn { color: var(--syn-fn); }
+.str { color: var(--syn-str); }
+.num { color: var(--syn-num); }
+.ty { color: var(--syn-ty); }
+.cm { color: var(--syn-cm); }
+
+/* Code-Mode MCP Editor */
+.mcp-editor {
+  width: 100%;
+  min-height: 82px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.mcp-output {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+.mcp-output.refused {
+  border-color: var(--danger-border);
+  background: var(--danger-fill);
+  color: var(--danger);
+}
+
+/* Vault 3-Bucket Strip */
+.vault-buckets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.bucket {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  padding: 9px 11px;
+}
+.bucket-k { font-size: 11px; color: var(--text-muted); }
+.bucket-v { font-family: var(--font-mono); font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+/* ==========================================================================
+   Floating Chat ⌘K Trigger (Exact twin of smithers.sh bottom-right pill)
+   ========================================================================== */
+.chat-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-full);
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-float);
+  transition: border-color 120ms var(--ease), transform 120ms var(--ease);
+}
+.chat-fab:hover { border-color: var(--brand-border); }
+.chat-fab.hidden { display: none; }
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* Pinned / Floating Chat & Command Rail */
+.chat-rail {
+  display: none;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  height: calc(100dvh - 76px);
+  position: sticky;
+  top: 76px;
+}
+.workspace.chat-pinned .chat-rail { display: flex; }
+
+.chat-drawer {
+  position: fixed;
+  right: 20px;
+  bottom: 18px;
+  z-index: 50;
+  width: min(440px, calc(100vw - 24px));
+  max-height: min(560px, calc(100dvh - 96px));
+  display: none;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+}
+.chat-drawer.open { display: flex; }
+.chat-head {
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12.5px;
+}
+.msg-body { min-width: 0; flex: 1; }
+.msg-who { font-weight: 600; font-size: 12px; margin-bottom: 2px; }
+.msg-text { color: var(--text); }
+.cmd-list {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+}
+.cmd-item:hover, .cmd-item.active {
+  background: var(--brand-fill);
+  border-color: var(--brand-border);
+  color: var(--brand);
+}
+.cmd-slug { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+.chat-input-wrap {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg);
+  padding: 0 9px;
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Host-Owned Wallet Signing Sheet (Bottom-anchored outside app bounds)
+   ========================================================================== */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(5, 10, 9, 0.56);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 18px;
+}
+.sheet-backdrop.open { display: flex; }
+.sheet {
+  width: min(560px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-float);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sim-box {
+  border: 1px dashed var(--fork-border);
+  background: var(--fork-fill);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.delta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.delta-amt {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   300ms Toast Stack (Top-right under header — zero flash under 300ms)
+   ========================================================================== */
+.toast-stack {
+  position: fixed;
+  top: 86px;
+  right: 18px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  min-width: 240px;
+  max-width: 340px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Address Switcher Popover */
+.addr-pop {
+  position: fixed;
+  top: 48px;
+  left: 96px;
+  z-index: 55;
+  width: min(410px, calc(100vw - 24px));
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  padding: 8px;
+  display: none;
+  flex-direction: column;
+  gap: 6px;
+}
+.addr-pop.open { display: flex; }
+
+/* Responsive (390px phone clean collapse) */
+@media (max-width: 880px) {
+  .workspace, .workspace.chat-pinned { grid-template-columns: minmax(0, 1fr); }
+  .left-rail { display: none; }
+  .workspace.chat-pinned .chat-rail { display: none; }
+  #btnPinChat { display: none; }
+  .stream { padding: 14px 14px 86px; }
+  .card-split { grid-template-columns: minmax(0, 1fr); }
+  .vault-buckets { grid-template-columns: minmax(0, 1fr); }
+  .topbar-row { padding: 0 12px; gap: 6px; }
+  .proof-strip { padding: 5px 12px; gap: 8px; }
+}
+@media (max-width: 640px) {
+  .crumb-bar { display: none; }
+  .kv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 </style>
 </head>
 <body>
-<svg class="sprite" aria-hidden="true">
-  <symbol id="i-expand" viewBox="0 0 16 16"><path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></symbol>
-  <symbol id="i-collapse" viewBox="0 0 16 16"><path d="M13 7H9V3M3 9h4v4M9 7l4.5-4.5M7 9l-4.5 4.5"/></symbol>
-  <symbol id="i-rail" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6.5 3v10"/></symbol>
-  <symbol id="i-layers" viewBox="0 0 16 16"><path d="m8 2 6 3-6 3-6-3 6-3ZM2 8l6 3 6-3M2 11l6 3 6-3"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 16 16"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"/></symbol>
-  <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.5 3.2 3L13 4.5"/></symbol>
-  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
-  <symbol id="i-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></symbol>
-  <symbol id="i-send" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></symbol>
-</svg>
 
-<header class="top">
-  <span class="brand">Stax</span>
-  <div class="seg" role="group" aria-label="Mode">
-    <button data-act="mode" data-arg="normal" aria-pressed="true">Normal<span class="lg"> Mode</span></button>
-    <button data-act="mode" data-arg="creator" aria-pressed="false">Creator<span class="lg"> Mode</span></button>
+<header class="topbar">
+  <div class="topbar-row">
+    <a class="brand-mark" href="#normal" id="brandLink" aria-label="Stax home">
+      <svg width="58" height="16" viewBox="0 0 58 16" fill="none" aria-hidden="true">
+        <rect x="0" y="2" width="10" height="3" fill="currentColor"/>
+        <rect x="0" y="5" width="3" height="3" fill="currentColor"/>
+        <rect x="0" y="7" width="10" height="2.5" fill="currentColor"/>
+        <rect x="7" y="9.5" width="3" height="2.5" fill="currentColor"/>
+        <rect x="0" y="11.5" width="10" height="2.5" fill="currentColor"/>
+        <rect x="14" y="2" width="11" height="3" fill="currentColor"/>
+        <rect x="18" y="5" width="3" height="9" fill="currentColor"/>
+        <rect x="29" y="2" width="10" height="3" fill="currentColor"/>
+        <rect x="29" y="5" width="3" height="9" fill="currentColor"/>
+        <rect x="36" y="5" width="3" height="9" fill="currentColor"/>
+        <rect x="29" y="8" width="10" height="2.5" fill="currentColor"/>
+        <rect x="43" y="2" width="3" height="4" fill="currentColor"/>
+        <rect x="52" y="2" width="3" height="4" fill="currentColor"/>
+        <rect x="46" y="6" width="6" height="4" fill="currentColor"/>
+        <rect x="43" y="10" width="3" height="4" fill="currentColor"/>
+        <rect x="52" y="10" width="3" height="4" fill="currentColor"/>
+      </svg>
+    </a>
+
+    <div class="crumb-bar">
+      <button type="button" class="crumb-btn" id="addrCrumb" aria-haspopup="dialog" aria-expanded="false">
+        <span id="crumbPrimary">stax://uniswap.base.eth</span>
+        <span class="faint">▾</span>
+      </button>
+      <span class="crumb-sep">/</span>
+      <span class="crumb-ver" id="crumbSecondary">v1.4.0</span>
+    </div>
+
+    <div class="top-spacer"></div>
+
+    <nav class="mode-tabs" role="tablist" aria-label="Host mode">
+      <button type="button" class="mode-tab" role="tab" id="tabNormal" aria-selected="true">Browser</button>
+      <button type="button" class="mode-tab" role="tab" id="tabCreator" aria-selected="false">Creator</button>
+    </nav>
+
+    <div class="top-actions">
+      <button type="button" class="ctl-btn" id="nodeCycleBtn" title="Switch local Tevm node mode">
+        <span class="mono" id="nodeModeLabel">Light</span>
+      </button>
+      <button type="button" class="ctl-btn ghost icon-btn" id="themeBtn" aria-label="Toggle theme" title="Toggle light/dark theme">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+          <circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1"/>
+        </svg>
+      </button>
+      <span class="avatar-circle" id="acctAvatar" title="Wallet Service · 0x51d4…9b20">W</span>
+    </div>
   </div>
-  <span class="grow"></span>
-  <button class="ib" id="btn-services" data-act="services" aria-expanded="false" aria-controls="drawer"><svg class="i"><use href="#i-layers"/></svg><span class="lg">Services</span></button>
-  <button class="ib" data-act="theme" aria-label="Toggle light or dark theme"><svg class="i i-sun"><use href="#i-sun"/></svg><svg class="i i-moon"><use href="#i-moon"/></svg></button>
+
+  <!-- Signature 1px Gold Proof Strip (Normal Mode verified apps; never covered by maximized cards) -->
+  <div class="proof-strip" id="proofStrip" role="status">
+    <span class="proof-seg">
+      <span class="proof-dot"></span>
+      <span id="proofHash">sha384-9kQ2mN7x…v8xA</span>
+    </span>
+    <span class="faint">·</span>
+    <span id="proofBlock">Base #24,891,204</span>
+    <span class="faint">·</span>
+    <span class="muted" id="proofContract">AppEntrypoint 0x8a3e…4f91</span>
+    <span class="faint">·</span>
+    <span class="muted" id="proofMirror">ipfs://bafybeig7…k9q</span>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:6px">
+      <button type="button" class="proof-link" id="btnShowProof">Proof</button>
+      <button type="button" class="proof-link alert" id="btnToggleTamper">Simulate tamper</button>
+    </div>
+  </div>
 </header>
 
-<main class="col" id="main">
-  <section class="tl" id="tl-normal" aria-label="Conversation, Normal Mode">
-    <div class="addr-wrap" id="addr-wrap">
-      <form class="addr" id="addr">
-        <span class="addr-mark" id="addr-mark"></span>
-        <input id="addr-input" aria-label="App address" spellcheck="false" autocomplete="off" autocapitalize="off">
-        <button type="button" class="tb" id="proof-btn" data-act="proof" aria-expanded="false" aria-controls="proof">Proof</button>
-        <button type="submit" class="tb">Run</button>
-      </form>
-      <div class="proof" id="proof" hidden></div>
+<!-- Address Switcher Popover -->
+<div class="addr-pop" id="addrPop" role="dialog" aria-label="Open on-chain app or workspace">
+  <input type="text" class="chat-input mono" id="addrInput" value="stax://uniswap.base.eth@1.4.0" aria-label="App address">
+  <div class="row-list" id="addrPresets"></div>
+</div>
+
+<!-- Main Workspace -->
+<div class="workspace" id="workspace">
+  <!-- Quiet Left Navigation Rail (Exact Smithers 2px active bar pattern) -->
+  <aside class="left-rail" id="leftRail" aria-label="Sections"></aside>
+
+  <!-- Main Column -->
+  <main class="stream" id="mainStream">
+    <div class="stream-inner" id="streamInner"></div>
+  </main>
+
+  <!-- Optional Pinned Chat Rail (when user pins chat into split view) -->
+  <aside class="chat-rail" id="chatRail" aria-label="Stax conversation rail"></aside>
+</div>
+
+<!-- Floating Chat ⌘K Trigger (Smithers bottom-right capsule) -->
+<button type="button" class="chat-fab" id="chatFab" aria-label="Open Stax chat and command palette">
+  <span>Chat</span>
+  <span class="kbd">⌘K</span>
+</button>
+
+<!-- Floating Translucent Chat & Command Palette Drawer -->
+<section class="chat-drawer" id="chatDrawer" role="dialog" aria-label="Stax command and chat">
+  <div class="chat-head">
+    <span class="avatar-agent">S</span>
+    <strong style="font-size:12.5px">Stax</strong>
+    <span class="mono faint" style="font-size:11px" id="chatModeTag">Normal Mode</span>
+    <div style="margin-left:auto;display:flex;gap:4px">
+      <button type="button" class="ctl-btn ghost" id="btnPinChat" style="height:24px;padding:0 7px;font-size:11.5px">Pin rail</button>
+      <button type="button" class="ctl-btn ghost icon-btn" id="btnCloseChat" aria-label="Close chat" style="height:24px;width:24px">✕</button>
     </div>
-    <p class="msg user">Open uniswap.base.eth</p>
-    <article class="card" data-card="app" data-title="Base Token Swap" data-kick="uniswap.base.eth@1.4.0 · sandboxed surface"></article>
-    <article class="card" data-card="explorer" data-title="Local Explorer" data-kick="Explorer Service"></article>
-    <div id="log-normal" aria-live="polite"></div>
-  </section>
+  </div>
+  <div class="chat-log" id="chatLog"></div>
+  <div class="cmd-list" id="cmdList" role="listbox" aria-label="Commands"></div>
+  <div class="chat-input-wrap">
+    <input type="text" class="chat-input" id="chatInput" placeholder="Message Stax, or type / for commands" autocomplete="off">
+    <button type="button" class="ctl-btn primary" id="chatSendBtn" style="height:30px">Run</button>
+  </div>
+</section>
 
-  <section class="tl" id="tl-creator" aria-label="Conversation, Creator Mode" hidden>
-    <p class="msg user">Scaffold tipjar.base.eth and get it ready to publish.</p>
-    <p class="act"><svg class="i"><use href="#i-check"/></svg>Scaffolded tipjar.base.eth. 5 targets, 5 commits.</p>
-    <article class="card" data-card="mcp" data-title="Bring your own agent" data-kick="MCP · Code Mode"></article>
-    <article class="card" data-card="build" data-title="Build and verification" data-kick="tipjar.base.eth · //..."></article>
-    <article class="card" data-card="history" data-title="Mythical history" data-kick="jj stack · 5 commits · linear"></article>
-    <article class="card" data-card="publish" data-title="Publish to Base" data-kick="SRI seal · AppEntrypoint"></article>
-    <div id="log-creator" aria-live="polite"></div>
-  </section>
-</main>
-
-<div class="composer-wrap">
-  <div class="composer-in">
-    <button class="rec" id="rec" data-act="rec" hidden></button>
-    <form class="composer" id="composer">
-      <button type="button" class="ib" data-act="palette" aria-label="Commands" title="Commands"><kbd>/</kbd></button>
-      <textarea id="composer-input" rows="1" placeholder="Message Stax, or press /" aria-label="Message Stax"></textarea>
-      <button type="submit" class="ib" aria-label="Send"><svg class="i"><use href="#i-send"/></svg></button>
-    </form>
+<!-- Host-Owned Wallet Signing & ZEVM Simulation Sheet (Never app-rendered, focus on Reject) -->
+<div class="sheet-backdrop" id="sheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <div class="sheet" id="sheet">
+    <div class="card-head">
+      <h2 class="card-title" id="sheetTitle">Sign transaction</h2>
+      <span class="pill brand" id="sheetOrigin">Host confirmation</span>
+      <div class="card-head-right">
+        <span class="mono faint" style="font-size:11px" id="sheetSignerTag">sh.tevm.stax.wallet</span>
+      </div>
+    </div>
+    <div class="mono muted" style="font-size:11.5px" id="sheetAppLine"></div>
+    <div class="sim-box" id="sheetSimBox"></div>
+    <div class="kv-grid" id="sheetMeta"></div>
+    <details id="sheetDetails" style="font-size:12px">
+      <summary class="muted" style="cursor:pointer">Canonical envelope &amp; calldata</summary>
+      <div class="code-box" id="sheetEnvelope" style="margin-top:6px;padding:8px 10px;font-size:11px"></div>
+    </details>
+    <div class="action-bar" style="justify-content:flex-end;margin-top:2px">
+      <button type="button" class="ctl-btn" id="btnRejectTx">Reject <span class="kbd" style="margin-left:4px">Esc</span></button>
+      <button type="button" class="ctl-btn primary" id="btnSignTx" disabled>Simulating…</button>
+    </div>
   </div>
 </div>
 
-<aside class="drawer" id="drawer" aria-label="Effect Services" inert></aside>
-<div class="scrim" id="scrim" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"></div></div>
-<div class="pal-scrim" id="pal-scrim" hidden>
-  <div class="pal" role="dialog" aria-label="Commands">
-    <div class="pal-in"><kbd>/</kbd><input id="pal-input" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" placeholder="Type a command" spellcheck="false" autocomplete="off" autocapitalize="off"><kbd>esc</kbd></div>
-    <ul id="pal-list" role="listbox" aria-label="Commands"></ul>
-  </div>
-</div>
-<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<!-- 300ms Debounced Toast Stack -->
+<div class="toast-stack" id="toastStack" aria-live="polite"></div>
 
 <script>
-'use strict';
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const fmt = (n, d = 2) => Number(n).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
-const blk = n => '#' + n.toLocaleString('en-US');
-const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-const RM = matchMedia('(prefers-reduced-motion: reduce)');
-const RATE = 2849.6;
-const GAS = 0.000021;
-const PIN = 'stax://uniswap.base.eth@1.4.0';
-const store = {
-  get(k) { try { return localStorage.getItem('stax.' + k); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem('stax.' + k, v); } catch (e) {} },
-};
+(() => {
+  const MAX_ICON = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5L9.5 6.5M2.5 13.5l4-4"/></svg>`;
+  const MIN_ICON = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 2.5V6H2.5M10 13.5V10h3.5M6 6L2.5 2.5M10 10l3.5 3.5"/></svg>`;
+  const COMMIT_ICON = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.7"/><path d="M8 1.5v3.8M8 10.7v3.8"/></svg>`;
 
-/* ---------- state ---------- */
-const S = {
-  mode: 'normal',
-  node: 'light', wallet: 'keychain', drawer: false,
-  addr: {status: 'verified', proof: false, name: ''},
-  tampered: false,
-  amount: '0.25', eth: 1.842, usdc: 120, block: 24891204,
-  txs: [
-    {h: '0x7c3e...a41f', kind: 'Swap', block: 24891204, from: '0x51d4...9b20', to: 'UniversalRouter 0x3fC9...7FAD', value: '0.10 ETH', out: '284.96 USDC', gas: '152,340', root: '0x5be1...09aa', th: '0x91ae...c07f'},
-    {h: '0x19b2...0d7e', kind: 'Transfer', block: 24891203, from: '0xa07c...11e3', to: 'USDC 0x8335...2913', value: '50.00 USDC', gas: '45,120', root: '0x2c40...f1d8', th: '0x3d07...be52'},
-    {h: '0xe4a0...55c2', kind: 'Approve', block: 24891201, from: '0x51d4...9b20', to: 'USDC 0x8335...2913', value: '0 ETH', gas: '46,208', root: '0x77a9...4e06', th: '0xc2f8...6a19'},
-  ],
-  selTx: '0x7c3e...a41f', traces: {}, replaying: false, replayed: false, swapped: false,
-  sheet: null, max: null, ph: null, twoPane: false, maxTimer: 0, pending: null,
-  pal: {open: false, i: 0, items: [], from: null},
-  mcp: {ep: 'http', copied: false, ran: false, out: null, busy: false},
-  build: {sel: '//:core', running: false, summary: '2 cached, 3 rebuilt, 10.7s',
-    st: {'//:contracts': 'cached', '//:core': 'rebuilt', '//:formal': 'cached', '//:integrity': 'rebuilt', '//:uphill': 'rebuilt'}},
-  hist: 0,
-  pub: {unit: 'USDC', balance: 42, sealed: null},
-};
-const WALLETS = {
-  keychain: {name: 'Stax Keychain', rdns: 'sh.tevm.stax.wallet', note: 'OS Keychain, isolated'},
-  metamask: {name: 'MetaMask', rdns: 'io.metamask'},
-  rabby: {name: 'Rabby', rdns: 'io.rabby'},
-};
-const NODES = {light: 'Light', local: 'Local', fork: 'Fork'};
-const proofLine = () => ({light: 'Light client proof, block ', local: 'Local node, block ', fork: 'Fork of Base at block '}[S.node] + blk(S.block));
-const CARDS = {normal: ['app', 'explorer'], creator: ['mcp', 'build', 'history', 'publish']};
-const cardEl = id => $(`.card[data-card="${id}"]`);
-const amt = () => { const n = Number(S.amount); return S.amount.trim() !== '' && isFinite(n) ? n : NaN; };
-const trim = n => String(Number(Number(n).toFixed(6)));
-const amtState = () => { const a = amt(); return !(a > 0) ? 'Enter an amount' : a + GAS > S.eth ? 'Not enough ETH' : ''; };
-
-/* focus-preserving innerHTML */
-function setHTML(el, html) {
-  const a = document.activeElement;
-  const key = a && el.contains(a) && a.dataset.act ? a.dataset.act + '|' + (a.dataset.arg || '') : null;
-  el.innerHTML = html;
-  if (key) {
-    const n = $$('[data-act]', el).find(x => x.dataset.act + '|' + (x.dataset.arg || '') === key);
-    if (n) n.focus({preventScroll: true});
-  }
-}
-
-/* ---------- toasts: nothing shows before 300ms ---------- */
-function startWork(label) {
-  let el = null, settled = false, text = label;
-  const timer = setTimeout(() => {
-    if (settled) return;
-    el = document.createElement('div');
-    el.className = 'toast run';
-    el.innerHTML = `<i class="dot"></i><span></span><button class="ib" aria-label="Dismiss">${icon('x')}</button>`;
-    el.children[1].textContent = text;
-    el.lastChild.onclick = () => el.remove();
-    $('#toasts').append(el);
-  }, 300);
-  const settle = (cls, t) => {
-    settled = true; clearTimeout(timer);
-    if (!el) return;
-    el.className = 'toast ' + cls; el.children[1].textContent = t;
-    setTimeout(() => el.remove(), cls === 'fail' ? 6000 : 2800);
+  const state = {
+    theme: "dark",
+    mode: "normal", // "normal" | "creator"
+    nodeMode: "light", // "light" | "local" | "fork"
+    activeSection: "app",
+    maximizedId: null,
+    chatOpen: false,
+    chatPinned: false,
+    tampered: false,
+    showProofDetail: false,
+    appUri: "stax://uniswap.base.eth@1.4.0",
+    swapEth: "0.25",
+    ethBal: 1.8420,
+    usdcBal: 120.00,
+    rate: 2849.60,
+    selectedTx: 0,
+    replays: {},
+    services: {
+      wallet: "OS Keychain (Isolated)",
+      explorer: "Local 4-Tier ZEVM",
+      sync: "OPFS Worker + Session DO"
+    },
+    selectedChange: 0,
+    mcpMode: "http",
+    mcpCode: `const index = await ctx.call("wiki/index", {})\nconst plan = await ctx.call("greenfield/plan", { name: "base-swap", chain: "base" })\nreturn done({ index, plan })`,
+    mcpOut: null,
+    mcpRefused: false,
+    targets: [
+      { id: "//:contracts", status: "cached", ms: "4ms", deps: [], note: "AppEntrypoint + StaxBillingVault · 512 Foundry fuzz" },
+      { id: "//:core", status: "cached", ms: "2ms", deps: [], note: "Effect 4 schemas + ontologies · 100 prop cases" },
+      { id: "//:integrity", status: "cached", ms: "3ms", deps: ["//:core"], note: "Vite SRI plugin · 256 1-bit tamper fuzz" },
+      { id: "//:node", status: "cached", ms: "4ms", deps: ["//:core", "//:contracts"], note: "Unified @tevm/effect + voltaire-effect" },
+      { id: "//:host", status: "cached", ms: "215ms", deps: ["//:integrity", "//:node"], note: "@effect/ui Paper shell + stax.json sealed" },
+      { id: "//:formal", status: "cached", ms: "6ms", deps: ["//:contracts", "//:integrity"], note: "Lean 4.32 · 3 modules · 25 theorems · 0 sorry" }
+    ],
+    vault: { free: 42.50, reserved: 1.20, claimable: 0.00, standing: "Paid" },
+    published: false,
+    txs: [
+      { hash: "0x7c3e91a4…a41f", action: "Swap 0.10 ETH -> 284.96 USDC", block: "#24,891,204", from: "0x51d4…9b20", to: "UniversalRouter 0x3fC9…7FAD", value: "0.1000 ETH", gas: "152,340", status: "Confirmed" },
+      { hash: "0x19b204f1…0d7e", action: "AppEntrypoint.registerApp(v1.4.0)", block: "#24,891,203", from: "0x8a3e…4f91", to: "AppEntrypoint 0x8a3e…4f91", value: "0.0000 ETH", gas: "118,920", status: "Confirmed" },
+      { hash: "0xe4a0c812…55c2", action: "StaxBillingVault.openReservation", block: "#24,891,201", from: "0x51d4…9b20", to: "StaxBillingVault 0x42c0…81a0", value: "1.20 USDC", gas: "64,110", status: "Confirmed" }
+    ],
+    changes: [
+      { id: "qlouxoqx", title: "wiki: code-synced PRD, architecture, design language & prototype", pkg: "wiki/", pill: "Tip", files: ["wiki/PRD.md", "wiki/Design-Language.md", "docs/stax-ui-prototype.html"], code: [
+        [" ", "41", `<span class="cm">// Code-synced wiki checked by //:docs-check &amp; Uphill</span>`],
+        ["+", "42", `<span class="kw">export const</span> <span class="fn">verifyWikiLinks</span> = <span class="kw">effect function</span>(root: <span class="ty">string</span>) {`],
+        ["+", "43", `  <span class="kw">const</span> broken = <span class="kw">try</span> scanWikilinks(root)`],
+        ["+", "44", `  <span class="kw">if</span> (broken.length > <span class="num">0</span>) <span class="kw">return</span> fail(<span class="kw">new</span> <span class="ty">BrokenWikiLinkError</span>({ broken }))`],
+        ["+", "45", `  <span class="kw">return</span> { pages: <span class="num">9</span>, broken: <span class="num">0</span> }`],
+        [" ", "46", `}`]
+      ]},
+      { id: "pqwoxxow", title: "formal: Lean 4 proofs for integrity, capabilities & 3-bucket vault", pkg: "formal/", pill: "Proved", files: ["formal/StaxFormal/Integrity.lean", "formal/StaxFormal/Capabilities.lean", "formal/StaxFormal/BillingVault.lean"], code: [
+        [" ", "18", `<span class="cm">-- Zero-sorry theorem: agent trigger can never execute personOnly flows</span>`],
+        ["+", "19", `<span class="kw">theorem</span> <span class="fn">agent_cannot_execute_person_only</span>`],
+        ["+", "20", `    (f : <span class="ty">Flow</span>) (h : f.personOnly = <span class="kw">true</span>) :`],
+        ["+", "21", `    canExecute <span class="ty">Trigger.agent</span> f = <span class="kw">false</span> := <span class="kw">by</span>`],
+        ["+", "22", `  simp [canExecute, h]`]
+      ]},
+      { id: "tyrkqnzl", title: "runtime: @stax/node, @stax/mcp, @stax/host, @stax/desktop & alchemy", pkg: "apps/", pill: "Verified", files: ["packages/mcp/src/server.ts", "apps/host/src/view.ts", "infra/alchemy.run.ts"], code: [
+        [" ", "27", `<span class="cm">// Pure DI host boundary: zero window.__electrobun branching in UI</span>`],
+        ["+", "28", `<span class="kw">export const</span> <span class="fn">HostLayers</span> = {`],
+        ["+", "29", `  web: Layer.mergeAll(BrowserNodeLive, EdgeSyncLive, ExternalWalletLive),`],
+        ["+", "30", `  desktop: Layer.mergeAll(NativeZevmLive, LocalSqliteLive, KeychainWalletLive)`],
+        [" ", "31", `}`]
+      ]},
+      { id: "szqoomqo", title: "core: @stax/core, @stax/services & @stax/integrity SRI verifier", pkg: "packages/", pill: "Verified", files: ["packages/integrity/src/verifier.ts", "packages/services/src/registry.ts"], code: [
+        [" ", "54", `<span class="cm">// Hard-fail byte verification: no proceed-anyway flag exists</span>`],
+        ["+", "55", `<span class="kw">if</span> (actualDigest !== entry.integrity) {`],
+        ["+", "56", `  <span class="kw">return</span> Effect.fail(<span class="kw">new</span> <span class="ty">IntegrityMismatchError</span>({ path, expected: entry.integrity, received: actualDigest }))`],
+        [" ", "57", `}`]
+      ]},
+      { id: "sumrlnyz", title: "contracts: AppEntrypoint & 3-bucket StaxBillingVault (USDC + ETH)", pkg: "contracts/", pill: "512 fuzz", files: ["contracts/src/AppEntrypoint.sol", "contracts/src/StaxBillingVault.sol"], code: [
+        [" ", "88", `<span class="cm">// Permissionless customer reclaim after expiry + claimWindow</span>`],
+        ["+", "89", `<span class="kw">function</span> <span class="fn">closeReservation</span>(<span class="ty">bytes32</span> id) <span class="kw">external</span> nonReentrant {`],
+        ["+", "90", `  <span class="kw">if</span> (msg.sender != meterOperator &amp;&amp; block.timestamp <= r.claimWindowEnd) <span class="kw">revert</span> <span class="ty">ClaimWindowActive</span>();`],
+        ["+", "91", `  <span class="ty">uint256</span> refund = r.maxAmount - r.settledAmount;`],
+        ["+", "92", `  reservedBalance[r.account][r.asset] -= refund;`],
+        ["+", "93", `  freeBalance[r.account][r.asset] += refund;`],
+        [" ", "94", `}`]
+      ]}
+    ],
+    chatMessages: [
+      { who: "S", name: "Stax", agent: true, text: "Verified uniswap.base.eth@1.4.0 against Base AppEntrypoint #24,891,204. All 14 resources match SHA-384." },
+      { who: "W", name: "Will", agent: false, text: "Switch to Creator Mode when ready to inspect the jj stack, Bazel DAG, or Base release." }
+    ],
+    cmdFilter: "",
+    cmdIdx: 0,
+    sheet: { open: false, kind: null, status: "idle", payload: null, timer: null }
   };
-  return {
-    update(t) { text = t; if (el) el.children[1].textContent = t; },
-    done(t) { settle('done', t); },
-    fail(t) { settle('fail', t); },
-  };
-}
-function work(label, ms, fn) {
-  const w = startWork(label);
-  setTimeout(() => { const r = fn(); if (r && r.fail) w.fail(r.fail); else w.done(r); }, ms);
-}
 
-/* ---------- conversation log ---------- */
-function log(mode, html, user) {
-  const p = document.createElement('p');
-  p.className = user ? 'msg user' : 'act';
-  if (user) p.textContent = html; else p.innerHTML = icon('check') + '<span>' + html + '</span>';
-  const box = $('#log-' + mode);
-  box.append(p);
-  if (S.mode === mode && !S.max) p.scrollIntoView({block: 'center', behavior: RM.matches ? 'auto' : 'smooth'});
-}
+  const $ = (id) => document.getElementById(id);
 
-/* ---------- address bar ---------- */
-function renderAddr() {
-  const st = S.tampered ? 'blocked' : S.addr.status;
-  const m = {verified: ['check', 'Verified on Base', ''], verifying: ['wait', 'Verifying', 'wait'], blocked: ['x', 'Blocked', 'bad'], notfound: ['x', 'No record', 'bad']}[st];
-  const mark = $('#addr-mark');
-  mark.className = 'addr-mark ' + m[2];
-  mark.innerHTML = icon(m[0]) + `<span>${m[1]}</span>`;
-  mark.title = m[1];
-  const input = $('#addr-input');
-  if (document.activeElement !== input && st !== 'notfound' && st !== 'verifying') input.value = PIN;
-  $('#proof-btn').setAttribute('aria-expanded', S.addr.proof);
-  const p = $('#proof');
-  p.hidden = !S.addr.proof;
-  if (st === 'notfound') {
-    p.innerHTML = `<dl class="kv"><dt>Entrypoint</dt><dd class="bad">No AppEntrypoint record for <span class="mono">${esc(S.addr.name)}</span> on Base</dd></dl>`;
-  } else if (st === 'verifying') {
-    p.innerHTML = `<dl class="kv"><dt>Entrypoint</dt><dd class="dim">Reading AppEntrypoint on Base</dd></dl>`;
-  } else {
-    p.innerHTML = `<dl class="kv">
-      <dt>Entrypoint</dt><dd><span class="mono">AppEntrypoint</span> on Base, <span class="ok">verified</span></dd>
-      <dt>Expected</dt><dd class="mono">sha384-9kQ2...v8xA</dd>
-      <dt>Received</dt><dd class="mono ${S.tampered ? 'bad' : ''}">${S.tampered ? 'sha384-Xr7c...m2Pd, mismatch' : 'sha384-9kQ2...v8xA'}</dd>
-      <dt>Mirror</dt><dd class="mono">ipfs://bafy...</dd>
-      <dt>Proof</dt><dd>${proofLine()}</dd></dl>`;
+  // ========================================================================
+  // 300ms Toast Law — Never mounts for fast work (< 300ms)
+  // ========================================================================
+  let toastSeq = 0;
+  function runWithHonestToast(label, durationMs, onDone) {
+    const id = ++toastSeq;
+    let el = null;
+    const showTimer = setTimeout(() => {
+      el = document.createElement("div");
+      el.className = "toast";
+      el.innerHTML = `<span>${label}</span><span class="mono faint">running</span>`;
+      $("toastStack").appendChild(el);
+    }, 300);
+    setTimeout(() => {
+      clearTimeout(showTimer);
+      const res = onDone();
+      if (el) {
+        el.innerHTML = `<span>${res || label}</span><span class="mono" style="color:var(--brand)">done</span>`;
+        setTimeout(() => el.remove(), 1800);
+      }
+    }, durationMs);
   }
-}
-function runAddr() {
-  const raw = $('#addr-input').value.trim();
-  const name = raw.replace(/^stax:\/\//, '').replace(/@.*$/, '').toLowerCase();
-  if (!name) return;
-  const good = name === 'uniswap.base.eth';
-  S.addr.status = 'verifying'; S.addr.name = name; S.tampered = false;
-  $('#addr-input').blur();
-  renderAddr(); renderApp();
-  work('Verifying ' + name, 900, () => {
-    S.addr.status = good ? 'verified' : 'notfound';
-    if (!good) S.addr.proof = true;
-    renderAddr(); renderApp(); renderRec();
-    return good ? 'Verified on Base' : {fail: 'No AppEntrypoint record for ' + name};
-  });
-}
 
-/* ---------- app card ---------- */
-function renderApp() {
-  const el = $('#app-body');
-  if (S.tampered) return setHTML(el, `<div class="block" role="alert">
-    <p class="code mono">INTEGRITY_MISMATCH</p>
-    <h3>Bundle blocked</h3>
-    <dl class="kv">
-      <dt>Expected, Base AppEntrypoint</dt><dd class="mono">sha384-9kQ2...v8xA</dd>
-      <dt>Received, ipfs://bafy...</dt><dd class="mono bad">sha384-Xr7c...m2Pd</dd>
-    </dl>
-    <div class="row"><button class="btn primary" data-act="pin">Return to verified pin</button></div>
-  </div>`);
-  if (S.addr.status === 'notfound') return setHTML(el, `<div class="empty"><p>Nothing running.</p><button class="btn" data-act="pin">Return to verified pin</button></div>`);
-  if ($('#amt')) return updateSwap();
-  setHTML(el, `<div class="swap">
-    <label class="field"><span class="fl">You pay</span>
-      <span class="fr"><input id="amt" inputmode="decimal" autocomplete="off" value="${esc(S.amount)}"><b>ETH</b></span>
-      <span class="fs" id="bal-eth"></span></label>
-    <div class="field"><span class="fl">You receive</span>
-      <span class="fr"><output id="recv" for="amt"></output><b>USDC</b></span>
-      <span class="fs" id="bal-usdc"></span></div>
-    <button class="btn primary wide" id="swap-btn" data-act="swap"></button>
-    <div class="row end"><button class="link" data-act="tamper">Test tampered bundle</button></div>
-  </div>`);
-  updateSwap();
-}
-function updateSwap() {
-  if (!$('#amt')) return;
-  const a = amt(), bad = amtState();
-  $('#recv').textContent = a > 0 ? fmt(a * RATE) : '0.00';
-  $('#bal-eth').textContent = 'Balance ' + fmt(S.eth, 4) + ' ETH';
-  $('#bal-usdc').textContent = 'Balance ' + fmt(S.usdc) + ' USDC';
-  const b = $('#swap-btn');
-  b.textContent = bad || `Swap ${trim(a)} ETH`;
-  b.setAttribute('aria-disabled', bad ? 'true' : 'false');
-}
-
-/* ---------- explorer card ---------- */
-function traceFor(tx) {
-  const tail = [`status  success      gas used ${tx.gas}`, `state root ${tx.root} matches block ${blk(tx.block)}`, `trace hash ${tx.th}`];
-  const body = tx.kind === 'Swap' ? [
-    `CALL    UniversalRouter.execute      value ${tx.value}`,
-    `  CALL    WETH.deposit`,
-    `  CALL    Pool.swap  WETH to USDC`,
-    `    CALL    USDC.transfer            ${tx.out}`,
-    `    CALL    WETH.transferFrom`,
-    `  RETURN`]
-    : tx.kind === 'Transfer' ? [`CALL    USDC.transfer                ${tx.value}`, `  LOG     Transfer`, `RETURN  true`]
-    : [`CALL    USDC.approve                 spender UniversalRouter`, `  LOG     Approval`, `RETURN  true`];
-  return body.concat(tail).join('\n');
-}
-function renderExplorer() {
-  $('.kick', cardEl('explorer')).textContent = 'Explorer Service · block ' + blk(S.block);
-  const tx = S.txs.find(t => t.h === S.selTx);
-  const tr = tx && S.traces[tx.h];
-  setHTML($('#explorer-body'), `<div class="split">
-    <ul class="list">${S.txs.map(t => `<li><button class="li" data-act="tx" data-arg="${t.h}" aria-pressed="${t.h === S.selTx}">
-      <span class="mono">${t.h}</span><span class="t">${t.kind}</span><span class="mono dim">${blk(t.block)}</span></button></li>`).join('')}</ul>
-    <div class="detail">${tx ? `
-      <dl class="kv">
-        <dt>From</dt><dd class="mono">${tx.from}</dd>
-        <dt>To</dt><dd class="mono">${tx.to}</dd>
-        <dt>Value</dt><dd class="mono">${tx.value}</dd>
-        <dt>Gas used</dt><dd class="mono">${tx.gas}</dd>
-        <dt>Status</dt><dd class="ok">Success</dd>
-      </dl>
-      <div class="row between">
-        <button class="btn" data-act="replay" aria-disabled="${S.replaying}">${S.replaying ? 'Replaying in ZEVM' : 'Replay locally in ZEVM'}</button>
-        ${tr ? `<span class="dim" style="font-size:.8rem">${tr.runs === 1 ? '1 run' : tr.runs + ' runs, identical'}</span>` : ''}
-      </div>
-      ${tr ? `<pre class="out mono" tabindex="0" aria-label="ZEVM trace">${esc(tr.text)}</pre>` : ''}` : `<p class="dim">Select a transaction.</p>`}
-    </div></div>`);
-}
-function replay() {
-  const tx = S.txs.find(t => t.h === S.selTx);
-  if (!tx || S.replaying) return;
-  S.replaying = true; renderExplorer();
-  work('Replaying ' + tx.h + ' in ZEVM', 1100, () => {
-    S.replaying = false; S.replayed = true;
-    const prev = S.traces[tx.h];
-    S.traces[tx.h] = {text: traceFor(tx), runs: prev ? prev.runs + 1 : 1};
-    renderExplorer(); renderRec();
-    return 'Replayed. Trace hash ' + tx.th;
-  });
-}
-
-/* ---------- services drawer ---------- */
-function renderDrawer() {
-  const d = $('#drawer');
-  d.classList.toggle('open', S.drawer);
-  d.inert = !S.drawer;
-  $('#btn-services').setAttribute('aria-expanded', S.drawer);
-  setHTML(d, `<header><h2>Effect Services</h2><button class="ib" data-act="services" data-arg="close" aria-label="Close">${icon('x')}</button></header>
-    <section class="svc"><h3>Wallet Service</h3><p class="kick">EIP-6963 providers</p>
-      ${Object.entries(WALLETS).map(([k, w]) => `<button class="opt" data-act="wallet" data-arg="${k}" aria-pressed="${S.wallet === k}">
-        <span>${w.name}</span>${S.wallet === k ? '<em>In use</em>' : '<span></span>'}<small class="mono">${w.rdns}</small>${w.note ? `<small>${w.note}</small>` : ''}</button>`).join('')}
-    </section>
-    <section class="svc"><h3>Explorer Service</h3><p class="mono dim">sh.tevm.stax.explorer</p></section>
-    <section class="svc"><h3>Local Node</h3>
-      <div class="seg sm" role="group" aria-label="Node">${Object.entries(NODES).map(([k, n]) => `<button data-act="node" data-arg="${k}" aria-pressed="${S.node === k}">${n}</button>`).join('')}</div>
-      <p class="mono dim">sh.tevm.stax.node</p><p class="dim" style="font-size:.84rem">${proofLine()}</p></section>
-    <section class="svc"><h3>Storage Service</h3><p class="mono dim">sh.tevm.stax.storage</p></section>`);
-}
-function toggleDrawer(force) {
-  S.drawer = force === 'close' ? false : !S.drawer;
-  renderDrawer();
-  if (S.drawer) $('#drawer .ib').focus(); else $('#btn-services').focus();
-}
-function setNode(k) {
-  if (k === S.node) return;
-  work('Switching node to ' + NODES[k], 800, () => { S.node = k; renderDrawer(); renderAddr(); return 'Node is ' + NODES[k]; });
-}
-
-/* ---------- signing sheet (host-owned) ---------- */
-function sheetSpec(kind) {
-  if (kind === 'swap') {
-    const a = amt();
-    return {title: 'Approve swap', origin: PIN, deltas: [['-' + trim(a) + ' ETH', 'neg'], ['+' + fmt(a * RATE) + ' USDC', 'pos']],
-      contract: 'UniversalRouter 0x3fC9...7FAD', gas: GAS.toFixed(6) + ' ETH'};
-  }
-  return {title: 'Approve publish', origin: 'stax://tipjar.base.eth@0.1.0', deltas: [['-0.80 USDC', 'neg']],
-    contract: 'AppEntrypoint 0xA9e1...3c0B', gas: '0.000034 ETH', call: 'registerApp', from: 'StaxBillingVault'};
-}
-function openSheet(kind) {
-  if (S.sheet) return;
-  S.sheet = {kind, step: 0, spec: sheetSpec(kind), from: document.activeElement};
-  $('#scrim').hidden = false;
-  document.body.classList.add('lock');
-  renderSheet();
-  $('#sheet [data-act="reject"]').focus();
-  const tick = () => {
-    if (!S.sheet) return;
-    S.sheet.step++; renderSheet();
-    if (S.sheet.step < 3) S.sheet.timer = setTimeout(tick, 320);
-  };
-  S.sheet.timer = setTimeout(tick, 320);
-}
-function renderSheet() {
-  const sh = S.sheet; if (!sh) return;
-  const sp = sh.spec, ready = sh.step >= 3;
-  const steps = [(S.node === 'fork' ? 'Use fork of Base at ' : 'Fork Base at ') + blk(S.block), 'Run in local ZEVM', 'Diff balances'];
-  const w = WALLETS[S.wallet];
-  setHTML($('#sheet'), `<div class="sheet-b">
-      <div><p class="kick">${esc(sp.origin)}</p><h2 id="sheet-title">${sp.title}</h2></div>
-      ${ready ? `<div class="deltas" aria-label="Balance changes">${sp.deltas.map(d => `<div class="delta ${d[1]}"><span>${d[0]}</span></div>`).join('')}
-        <p class="fs">Simulated on a local ZEVM fork at ${blk(S.block)}${sp.from ? ', paid from ' + sp.from : ''}</p></div>`
-      : `<ul class="steps" aria-label="Simulation">${steps.map((s, i) => `<li class="${i < sh.step ? 'done' : i === sh.step ? 'now' : ''}">${i < sh.step ? icon('check') : '<i class="dot"></i>'}${s}</li>`).join('')}</ul>`}
-      <dl class="kv">
-        <dt>Contract</dt><dd><span class="mono">${sp.contract}</span>, <span class="ok">verified</span></dd>
-        ${sp.call ? `<dt>Call</dt><dd class="mono">${sp.call}</dd>` : ''}
-        <dt>Gas estimate</dt><dd class="mono">${ready ? sp.gas : '...'}</dd>
-        <dt>Signer</dt><dd>${w.name} <span class="mono dim">${w.rdns}</span></dd>
-      </dl>
-    </div>
-    <div class="strip"><p class="kick">Host action strip · person only</p>
-      <div class="row"><button class="btn" data-act="reject">Reject</button>
-      <button class="btn primary" data-act="sign" aria-disabled="${!ready}">${ready ? 'Sign' : 'Simulating'}</button></div></div>`);
-}
-function closeSheet(signed) {
-  const sh = S.sheet; if (!sh) return;
-  clearTimeout(sh.timer);
-  S.sheet = null;
-  $('#scrim').hidden = true;
-  document.body.classList.remove('lock');
-  if (sh.from && sh.from.isConnected) sh.from.focus({preventScroll: true});
-  if (!signed) return log(S.mode, 'Rejected. Nothing was signed.');
-  if (sh.kind === 'swap') {
-    const a = amt();
-    work('Broadcasting swap', 1500, () => {
-      S.block++; S.eth -= a + GAS; S.usdc += a * RATE; S.swapped = true;
-      const n = S.block.toString(16);
-      const tx = {h: `0x${n.slice(-4)}...${(S.block * 7919).toString(16).slice(-4)}`, kind: 'Swap', block: S.block, from: '0x51d4...9b20', to: 'UniversalRouter 0x3fC9...7FAD',
-        value: trim(a) + ' ETH', out: fmt(a * RATE) + ' USDC', gas: '152,340', root: `0x${(S.block * 31).toString(16).slice(-4)}...${n.slice(-4)}`, th: `0x${(S.block * 104729).toString(16).slice(-4)}...${(S.block * 13).toString(16).slice(-4)}`};
-      S.txs.unshift(tx); S.selTx = tx.h;
-      renderApp(); renderExplorer(); renderAddr(); renderDrawer(); renderRec();
-      log('normal', `Swapped ${trim(a)} ETH for ${fmt(a * RATE)} USDC in block ${blk(S.block)}. <button class="link" data-act="tx" data-arg="${tx.h}">Inspect</button>`);
-      return 'Swap confirmed in block ' + blk(S.block);
-    });
-  } else {
-    work('Registering tipjar.base.eth on Base', 1700, () => {
-      S.block++; S.pub.balance -= 0.8; S.pub.sealed = {block: S.block, tx: '0x4d1c...e9a3'};
-      renderPub(); renderRec();
-      log('creator', `Sealed tipjar.base.eth@0.1.0 in block ${blk(S.block)}.`);
-      return 'Sealed in block ' + blk(S.block);
-    });
-  }
-}
-
-/* ---------- creator: MCP card ---------- */
-const EP = {http: 'https://stack.tevm.sh/mcp', cli: 'stax mcp'};
-const TOOLS = {
-  'greenfield/scaffold': {gate: 'agent', args: '{ name: "tipjar.base.eth" }'},
-  'build/run': {gate: 'agent', args: '{ target: "//..." }'},
-  'wallet/sign': {gate: 'personOnly', args: '{ tx }'},
-  'publish/registerApp': {gate: 'personOnly', args: '{ manifest }'},
-};
-const cellCode = t => `await ctx.call("${t}", ${TOOLS[t].args})`;
-function initMcp() {
-  $('#mcp-body').innerHTML = `<div class="mcp">
-    <div class="ep">
-      <div class="seg sm" role="group" aria-label="Endpoint"><button data-act="ep" data-arg="http">HTTP</button><button data-act="ep" data-arg="cli">CLI</button></div>
-      <div class="copyrow"><code class="mono" id="ep-val"></code><button class="btn sm" id="copy-btn" data-act="copy-mcp">Copy</button></div>
-      <ul class="tools" aria-label="Tools">${Object.entries(TOOLS).map(([t, v]) => `<li><button class="li" data-act="preset" data-arg="${t}"><span class="mono t">${t}</span><span class="gate ${v.gate === 'personOnly' ? 'person' : ''}">${v.gate}</span></button></li>`).join('')}</ul>
-    </div>
-    <div class="cell">
-      <div class="row between"><span class="kick">run</span><button class="btn primary sm" id="run-btn" data-act="run">Run <kbd style="background:none;border-color:currentColor;color:inherit;opacity:.7">⌘↵</kbd></button></div>
-      <textarea id="cell-code" rows="3" spellcheck="false" autocapitalize="off" aria-label="Code Mode cell"></textarea>
-      <pre class="out mono" id="cell-out" hidden></pre>
-    </div></div>`;
-  $('#cell-code').value = cellCode('greenfield/scaffold');
-  renderMcp();
-}
-function renderMcp() {
-  $('#ep-val').textContent = EP[S.mcp.ep];
-  $$('[data-act="ep"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.arg === S.mcp.ep));
-  $('#run-btn').setAttribute('aria-disabled', S.mcp.busy);
-  const o = $('#cell-out'), r = S.mcp.out;
-  o.hidden = !r;
-  if (r) { o.className = 'out mono' + (r.err ? ' err' : ''); o.textContent = r.text; }
-}
-function copyMcp() {
-  const text = EP[S.mcp.ep];
-  const fallback = () => { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); try { document.execCommand('copy'); } catch (e) {} t.remove(); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(fallback); else fallback();
-  S.mcp.copied = true;
-  const b = $('#copy-btn'); b.textContent = 'Copied';
-  clearTimeout(copyMcp.t); copyMcp.t = setTimeout(() => { b.textContent = 'Copy'; }, 1600);
-  renderRec();
-}
-function runCell() {
-  if (S.mcp.busy) return;
-  const m = /ctx\.call\(\s*["'`]([^"'`]+)["'`]/.exec($('#cell-code').value);
-  const set = (text, err) => { S.mcp.out = {text, err}; S.mcp.busy = false; S.mcp.ran = true; renderMcp(); renderRec(); };
-  if (!m) return set('SYNTAX_ERROR\nExpected await ctx.call("tool", args)', true);
-  const name = m[1], tool = TOOLS[name];
-  if (!tool) return set('UNKNOWN_TOOL  ' + name, true);
-  if (tool.gate === 'personOnly') return set(`PERSON_ONLY  ${name}\npersonOnly gate enforced. The host shows this action to a person.`, true);
-  if (name === 'build/run') { set('{ ok: true, started: "//..." }'); return build(); }
-  S.mcp.busy = true; S.mcp.out = null; renderMcp();
-  work('Running greenfield/scaffold', 1200, () => {
-    set('{ ok: true, app: "tipjar.base.eth", targets: 5, commits: 5 }');
-    return 'greenfield/scaffold returned ok';
-  });
-}
-
-/* ---------- creator: build DAG ---------- */
-const TG = {
-  '//:contracts': {deps: [], secs: 12.4, what: 'Solidity contracts'},
-  '//:core': {deps: ['//:contracts'], secs: 6.4, what: 'App bundle'},
-  '//:formal': {deps: ['//:contracts'], secs: 38.0, what: 'Lean proofs', result: 'Lean 0 sorry'},
-  '//:integrity': {deps: ['//:core'], secs: 1.1, what: 'stax.json, sha384 per file'},
-  '//:uphill': {deps: ['//:core', '//:formal'], secs: 3.2, what: 'Uphill score', result: '96/100'},
-};
-const ORDER = Object.keys(TG);
-const stLabel = t => { const s = S.build.st[t]; return s === 'cached' ? 'cached 0.0s' : s === 'rebuilt' ? 'rebuilt ' + TG[t].secs.toFixed(1) + 's' : s; };
-const anyStale = () => ORDER.some(t => S.build.st[t] === 'stale');
-function renderBuild() {
-  const b = S.build, sel = b.sel, t = TG[sel];
-  setHTML($('#build-body'), `<div class="build">
-    <div class="stack">
-      <div class="dag" id="dag"><svg id="dag-svg" aria-hidden="true"></svg>
-        ${ORDER.map((k, i) => `<button class="node n${i}" data-act="target" data-arg="${k}" data-s="${b.st[k]}" aria-pressed="${k === sel}">
-          <b>${k}</b><span class="st">${stLabel(k)}</span>${TG[k].result ? `<span>${TG[k].result}</span>` : ''}</button>`).join('')}
-      </div>
-      <div class="row between"><span class="dim" style="font-size:.84rem">${b.running ? 'Building' : anyStale() ? 'Stale targets' : b.summary}</span>
-        <button class="btn primary sm" data-act="build" aria-disabled="${b.running}">Build //...</button></div>
-    </div>
-    <div class="detail">
-      <dl class="kv">
-        <dt>Target</dt><dd class="mono">${sel}</dd>
-        <dt>Builds</dt><dd>${t.what}</dd>
-        <dt>Deps</dt><dd class="mono">${t.deps.join(' ') || 'none'}</dd>
-        <dt>Last run</dt><dd>${stLabel(sel)}${b.st[sel] === 'cached' ? `, cold ${t.secs.toFixed(1)}s` : ''}</dd>
-        ${t.result ? `<dt>Result</dt><dd class="ok">${t.result}</dd>` : ''}
-      </dl>
-      <div class="row"><button class="btn sm" data-act="touch" aria-disabled="${b.running}">Touch ${sel}</button></div>
-    </div></div>`);
-  drawEdges();
-}
-function drawEdges() {
-  const box = $('#dag'); if (!box) return;
-  const r = box.getBoundingClientRect(); if (!r.width) return;
-  const svg = $('#dag-svg');
-  svg.setAttribute('viewBox', `0 0 ${r.width} ${r.height}`);
-  const at = k => $(`.node[data-arg="${k}"]`, box).getBoundingClientRect();
-  let d = '';
-  for (const k of ORDER) for (const dep of TG[k].deps) {
-    const a = at(dep), b = at(k), s = S.build.st[k];
-    const x1 = a.right - r.left, y1 = a.top + a.height / 2 - r.top, x2 = b.left - r.left, y2 = b.top + b.height / 2 - r.top, mx = (x1 + x2) / 2;
-    d += `<path class="${s === 'stale' || s === 'queued' ? 'stale' : s === 'building' ? 'live' : ''}" d="M${x1} ${y1}C${mx} ${y1} ${mx} ${y2} ${x2} ${y2}"/>`;
-  }
-  svg.innerHTML = d;
-}
-function touch() {
-  if (S.build.running) return;
-  const mark = k => { S.build.st[k] = 'stale'; ORDER.filter(o => TG[o].deps.includes(k)).forEach(mark); };
-  mark(S.build.sel);
-  renderBuild(); renderPub(); renderRec();
-}
-function build() {
-  const b = S.build; if (b.running) return;
-  const queue = ORDER.filter(k => b.st[k] === 'stale');
-  ORDER.forEach(k => { b.st[k] = queue.includes(k) ? 'queued' : 'cached'; });
-  const finish = w => {
-    b.running = false;
-    const secs = queue.reduce((s, k) => s + TG[k].secs, 0);
-    b.summary = `${ORDER.length - queue.length} cached, ${queue.length} rebuilt, ${secs.toFixed(1)}s`;
-    renderBuild(); renderPub(); renderRec();
-    if (w) w.done('Built //... ' + b.summary);
-  };
-  if (!queue.length) return finish();
-  b.running = true;
-  const w = startWork('Building //...');
-  let i = 0;
-  const next = () => {
-    if (i >= queue.length) return finish(w);
-    const k = queue[i];
-    b.st[k] = 'building';
-    w.update(`Building ${k}, ${i + 1} of ${queue.length}`);
-    renderBuild();
-    setTimeout(() => { b.st[k] = 'rebuilt'; i++; next(); }, Math.min(1100, 320 + TG[k].secs * 20));
-  };
-  renderPub(); next();
-}
-
-/* ---------- creator: history ---------- */
-const COMMITS = [
-  {id: 'zsuskuln', t: 'formal', d: 'Lean proofs for TipJar invariants', files: [['formal/TipJar.lean', 84, 0], ['formal/lakefile.lean', 9, 0]],
-    diff: ['+theorem balance_conserved (s : State) (t : Tip) :', '+    (apply s t).total = s.total + t.amount := by', '+  simp [apply, State.total]']},
-  {id: 'rlvkpnrz', t: 'host', d: 'Sandboxed surface and wallet seam', files: [['host/surface.ts', 61, 0], ['host/wallet.ts', 38, 4]],
-    diff: ['-export const sign = (tx) => provider.request(tx)', '+export const sign = personOnly((tx) => WalletService.sign(tx))']},
-  {id: 'kkmpptxz', t: 'core', d: 'Tip flow and local-first state', files: [['core/tip.ts', 72, 0], ['core/store.ts', 44, 0], ['core/tip.test.ts', 58, 0]],
-    diff: ['+export const tip = (to: Address, amount: bigint) =>', '+  Effect.gen(function* () {', '+    const jar = yield* TipJar', '+    return yield* jar.tip(to, amount)', '+  })']},
-  {id: 'mzvwutvl', t: 'contracts', d: 'TipJar.sol with withdraw guard', files: [['contracts/TipJar.sol', 46, 0], ['contracts/TipJar.t.sol', 67, 0]],
-    diff: ['+function withdraw() external {', '+    uint256 amount = owed[msg.sender]', '+    owed[msg.sender] = 0', '+    payable(msg.sender).transfer(amount)', '+}']},
-  {id: 'qpvuntsm', t: 'docs', d: 'Spec, threat model, stax.json schema', files: [['docs/spec.md', 120, 0], ['docs/threat-model.md', 54, 0]],
-    diff: ['+## Integrity', '+Every file in stax.json carries a sha384 hash.', '+A mismatch blocks the bundle.']},
-];
-function renderHist() {
-  const c = COMMITS[S.hist];
-  const add = c.files.reduce((s, f) => s + f[1], 0), del = c.files.reduce((s, f) => s + f[2], 0);
-  setHTML($('#history-body'), `<div class="split">
-    <ul class="list" id="hist-list">${COMMITS.map((x, i) => `<li><button class="li" data-act="commit" data-arg="${i}" aria-pressed="${i === S.hist}">
-      <span class="mono dim">${i === 0 ? '@' : '○'} ${x.id}</span><span class="t">${x.t}</span><span class="mono dim">${5 - i}/5</span></button></li>`).join('')}</ul>
-    <div class="detail">
-      <div><p class="kick">${c.id} · ${c.t}</p><p>${c.d}</p></div>
-      <dl class="kv">${c.files.map(f => `<dt class="mono">${f[0]}</dt><dd class="mono"><span class="ok">+${f[1]}</span> <span class="${f[2] ? 'bad' : 'dim'}">-${f[2]}</span></dd>`).join('')}
-        <dt>Total</dt><dd class="mono">+${add} -${del}</dd></dl>
-      <pre class="out mono" tabindex="0" aria-label="Diff">${c.diff.map(l => `<span class="${l[0] === '+' ? 'add' : 'del'}">${esc(l)}</span>`).join('\n')}</pre>
-    </div></div>`);
-}
-
-/* ---------- creator: publish ---------- */
-function renderPub() {
-  const p = S.pub, eth = p.unit === 'ETH';
-  const v = n => eth ? (n / RATE).toFixed(5) : fmt(n);
-  const stale = anyStale() || S.build.running;
-  setHTML($('#publish-body'), `<div class="pub">
-    <div class="stack">
-      <p class="kick">stax.json</p>
-      <dl class="kv">
-        <dt class="mono">index.html</dt><dd class="mono">sha384-Tm4c...Qe9L</dd>
-        <dt class="mono">app.js</dt><dd class="mono">sha384-b7Xd...1nKp</dd>
-        <dt class="mono">contracts.json</dt><dd class="mono">sha384-Hy2v...u0Aa</dd>
-        <dt>Manifest</dt><dd class="mono">sha384-4fPz...Rk7C</dd>
-      </dl>
-      <pre class="out mono" tabindex="0" aria-label="registerApp preview">AppEntrypoint.registerApp(
-  name      "tipjar.base.eth"
-  version   "0.1.0"
-  manifest  sha384-4fPz...Rk7C
-  mirror    ipfs://bafy...
-)</pre>
-    </div>
-    <div class="stack">
-      <div class="row between"><p class="kick">StaxBillingVault · prepaid</p>
-        <div class="seg sm" role="group" aria-label="Unit">${['USDC', 'ETH'].map(u => `<button data-act="unit" data-arg="${u}" aria-pressed="${p.unit === u}">${u}</button>`).join('')}</div></div>
-      <p class="big">${v(p.balance)} <span style="font-size:.6em">${p.unit}</span></p>
-      <div class="meter" role="meter" aria-label="Prepaid balance" aria-valuemin="0" aria-valuemax="50" aria-valuenow="${p.balance.toFixed(2)}"><i style="width:${p.balance / 50 * 100}%"></i></div>
-      <dl class="kv"><dt>Last deposit</dt><dd class="mono">${v(50)} ${p.unit}</dd><dt>This publish</dt><dd class="mono">${v(0.8)} ${p.unit}</dd><dt>Billing</dt><dd>No subscriptions</dd></dl>
-      ${p.sealed ? `<p class="sealed">${icon('check')}<span>Sealed in block ${blk(p.sealed.block)}, tx <span class="mono">${p.sealed.tx}</span></span></p>`
-      : `<button class="btn primary wide" data-act="${stale ? 'build' : 'publish'}" aria-disabled="${S.build.running}">${stale ? 'Build //... first' : 'Publish to Base'}</button>`}
-    </div></div>`);
-}
-
-/* ---------- maximize: same node, moved ---------- */
-const railW = () => Math.min(384, innerWidth * 0.4);
-function bounds(card) {
-  const top = $('.top').offsetHeight, left = S.twoPane ? railW() : 0;
-  Object.assign(card.style, {top: top + 'px', left: left + 'px', width: innerWidth - left + 'px', height: innerHeight - top + 'px'});
-}
-function setInert(on) {
-  const card = cardEl(S.max);
-  $$('.tl > *').forEach(n => { if (n !== card) n.inert = on; });
-}
-function syncMax() {
-  $$('.card').forEach(c => {
-    const on = c.dataset.card === S.max, b = $('[data-act="max"]', c);
-    b.innerHTML = icon(on ? 'collapse' : 'expand');
-    b.setAttribute('aria-label', (on ? 'Minimize ' : 'Maximize ') + c.dataset.title);
-    b.title = on ? 'Minimize (Esc)' : 'Maximize';
-    $('.rail-btn', c).setAttribute('aria-pressed', on && S.twoPane);
-  });
-  document.body.classList.toggle('has-max', !!S.max);
-  document.body.classList.toggle('two-pane', !!S.max && S.twoPane);
-  document.body.style.setProperty('--rail', railW() + 'px');
-}
-function maximize(id) {
-  if (S.max === id) return minimize();
-  if (S.max) minimize(true);
-  if (S.pending) S.pending();
-  const card = cardEl(id), r = card.getBoundingClientRect();
-  const ph = document.createElement('div');
-  ph.className = 'ph'; ph.style.height = r.height + 'px'; ph.dataset.h = r.height; ph.textContent = card.dataset.title; ph.setAttribute('aria-hidden', 'true');
-  card.before(ph);
-  Object.assign(card.style, {top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px'});
-  card.classList.add('is-max');
-  S.max = id; S.ph = ph; S.twoPane = false;
-  void card.offsetWidth;
-  if (!RM.matches) card.classList.add('moving');
-  syncMax(); bounds(card); setInert(true);
-  clearTimeout(S.maxTimer);
-  S.maxTimer = setTimeout(() => card.classList.remove('moving'), 340);
-}
-function minimize(instant) {
-  if (!S.max) return;
-  const card = cardEl(S.max), ph = S.ph;
-  clearTimeout(S.maxTimer);
-  setInert(false);
-  S.max = null; S.ph = null; S.twoPane = false;
-  syncMax();
-  ph.style.height = ph.dataset.h + 'px';
-  if (!instant) ph.scrollIntoView({block: 'nearest'});
-  const r = ph.getBoundingClientRect();
-  const finish = () => { clearTimeout(S.maxTimer); S.pending = null; card.classList.remove('is-max', 'moving'); card.style.cssText = ''; ph.remove(); drawEdges(); };
-  if (instant || RM.matches) return finish();
-  card.classList.add('moving');
-  Object.assign(card.style, {top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px'});
-  S.pending = finish;
-  S.maxTimer = setTimeout(finish, 340);
-}
-function toggleRail() {
-  if (!S.max || innerWidth < 900) return;
-  S.twoPane = !S.twoPane;
-  const card = cardEl(S.max);
-  if (!RM.matches) card.classList.add('moving');
-  syncMax(); bounds(card); setInert(!S.twoPane);
-  clearTimeout(S.maxTimer);
-  S.maxTimer = setTimeout(() => card.classList.remove('moving'), 340);
-}
-
-/* ---------- mode, theme ---------- */
-function setMode(m) {
-  if (m === S.mode) return;
-  minimize(true);
-  if (S.drawer) { S.drawer = false; renderDrawer(); }
-  S.mode = m; store.set('mode', m);
-  applyMode();
-  scrollTo(0, 0);
-}
-function applyMode() {
-  document.documentElement.dataset.mode = S.mode;
-  $('#tl-normal').hidden = S.mode !== 'normal';
-  $('#tl-creator').hidden = S.mode !== 'creator';
-  $$('[data-act="mode"]').forEach(b => b.setAttribute('aria-pressed', b.dataset.arg === S.mode));
-  renderRec(); drawEdges();
-}
-function setTheme(t) { document.documentElement.dataset.theme = t; store.set('theme', t); }
-
-/* ---------- commands: one registry behind buttons, palette, and /name ---------- */
-function commands() {
-  const n = S.mode === 'normal', live = n && !S.tampered && S.addr.status === 'verified';
-  const c = [];
-  const add = (slug, title, run, when = true) => { if (when) c.push({slug, title, run}); };
-  add('swap', amtState() ? 'Swap' : `Swap ${trim(amt())} ETH`, () => openSheet('swap'), live && !amtState());
-  add('replay', 'Replay locally in ZEVM', () => { reveal('explorer'); replay(); }, n && !!S.selTx && !S.replaying);
-  add('pin', 'Return to verified pin', pin, n && (S.tampered || S.addr.status === 'notfound'));
-  add('services', S.drawer ? 'Close Effect Services' : 'Open Effect Services', () => toggleDrawer(), n);
-  add('proof', S.addr.proof ? 'Hide proof' : 'Show proof', toggleProof, n);
-  add('tamper', 'Test tampered bundle', tamper, live);
-  Object.entries(NODES).forEach(([k, v]) => add('node ' + k, 'Local Node: ' + v, () => setNode(k), n && S.node !== k));
-  add('copy-mcp', 'Copy MCP endpoint', () => { reveal('mcp'); copyMcp(); }, !n);
-  add('run', 'Run Code Mode cell', () => { reveal('mcp'); runCell(); }, !n && !S.mcp.busy);
-  add('build', 'Build //...', () => { reveal('build'); build(); }, !n && !S.build.running);
-  add('touch', 'Touch ' + S.build.sel, () => { reveal('build'); touch(); }, !n && !S.build.running);
-  add('publish', 'Publish to Base', () => openSheet('publish'), !n && !S.pub.sealed && !anyStale() && !S.build.running);
-  add('minimize', 'Minimize', () => minimize(), !!S.max);
-  add('rail', S.twoPane ? 'Hide chat rail' : 'Show chat rail', toggleRail, !!S.max && innerWidth >= 900);
-  CARDS[S.mode].forEach(id => add('maximize ' + id, 'Maximize ' + cardEl(id).dataset.title, () => maximize(id), S.max !== id));
-  add(n ? 'creator' : 'normal', n ? 'Switch to Creator Mode' : 'Switch to Normal Mode', () => setMode(n ? 'creator' : 'normal'));
-  add('theme', 'Toggle theme', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
-  return c;
-}
-function recSlug() {
-  if (S.mode === 'normal') {
-    if (S.tampered || S.addr.status === 'notfound') return 'pin';
-    if (S.addr.status !== 'verified') return null;
-    if (!S.swapped && !amtState()) return 'swap';
-    if (!S.replayed) return 'replay';
-    return 'creator';
-  }
-  if (!S.mcp.copied) return 'copy-mcp';
-  if (!S.mcp.ran) return 'run';
-  if (anyStale()) return 'build';
-  if (!S.pub.sealed) return 'publish';
-  return null;
-}
-function ordered() {
-  const c = commands(), r = recSlug(), i = c.findIndex(x => x.slug === r);
-  if (i >= 0) { const [x] = c.splice(i, 1); x.rec = true; c.unshift(x); }
-  return c;
-}
-function renderRec() {
-  const el = $('#rec'), r = ordered()[0];
-  const show = r && r.rec;
-  el.hidden = !show;
-  if (show) el.innerHTML = `<span>${esc(r.title)}</span><kbd>/ ↵</kbd>`;
-}
-function reveal(id) { if (!S.max) cardEl(id).scrollIntoView({block: 'nearest', behavior: RM.matches ? 'auto' : 'smooth'}); }
-function pin() { S.tampered = false; S.addr.status = 'verified'; renderAddr(); renderApp(); renderRec(); }
-function tamper() { S.tampered = true; S.addr.proof = true; renderAddr(); renderApp(); renderRec(); reveal('app'); }
-function toggleProof() { S.addr.proof = !S.addr.proof; renderAddr(); }
-
-const ACTS = {
-  mode: a => setMode(a),
-  theme: () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
-  services: a => toggleDrawer(a),
-  wallet: a => { S.wallet = a; renderDrawer(); },
-  node: a => setNode(a),
-  proof: toggleProof,
-  swap: () => openSheet('swap'),
-  tamper, pin,
-  tx: (a, el) => { S.selTx = a; renderExplorer(); if (!el.closest('.card')) { reveal('explorer'); const b = $(`.li[data-arg="${a}"]`, cardEl('explorer')); if (b) b.focus({preventScroll: true}); } },
-  replay,
-  reject: () => closeSheet(false),
-  sign: () => closeSheet(true),
-  ep: a => { S.mcp.ep = a; renderMcp(); },
-  'copy-mcp': copyMcp,
-  preset: a => { $('#cell-code').value = cellCode(a); S.mcp.out = null; renderMcp(); },
-  run: runCell,
-  target: a => { S.build.sel = a; renderBuild(); },
-  touch, build,
-  commit: a => { S.hist = Number(a); renderHist(); },
-  unit: a => { S.pub.unit = a; renderPub(); },
-  publish: () => openSheet('publish'),
-  max: a => maximize(a),
-  rail: toggleRail,
-  palette: () => togglePalette(),
-  rec: () => { const r = ordered()[0]; if (r && r.rec) r.run(); },
-};
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-act]');
-  if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
-  ACTS[b.dataset.act](b.dataset.arg, b);
-});
-
-/* ---------- palette ---------- */
-function openPalette() {
-  if (S.pal.open || S.sheet) return;
-  S.pal.open = true; S.pal.i = 0; S.pal.from = document.activeElement;
-  $('#pal-scrim').hidden = false;
-  const inp = $('#pal-input'); inp.value = ''; renderPalette(); inp.focus();
-}
-function closePalette(refocus = true) {
-  if (!S.pal.open) return;
-  S.pal.open = false; $('#pal-scrim').hidden = true;
-  const f = S.pal.from;
-  if (refocus && f && f.isConnected && f !== document.body) f.focus({preventScroll: true});
-}
-function togglePalette() { S.pal.open ? closePalette() : openPalette(); }
-function renderPalette() {
-  const q = $('#pal-input').value.trim().replace(/^\//, '').toLowerCase();
-  const items = ordered().filter(c => !q || (c.slug + ' ' + c.title).toLowerCase().includes(q));
-  S.pal.items = items;
-  S.pal.i = Math.max(0, Math.min(S.pal.i, items.length - 1));
-  $('#pal-list').innerHTML = items.length ? items.map((c, i) => `<li role="option" id="po-${i}" data-i="${i}" aria-selected="${i === S.pal.i}">
-    <span class="t">${esc(c.title)}</span>${c.rec ? '<span class="tag">Recommended</span>' : ''}<span class="mono slug">/${c.slug}</span></li>`).join('')
-    : '<li class="none" role="option" aria-disabled="true" aria-selected="false">No command matches.</li>';
-  $('#pal-input').setAttribute('aria-activedescendant', items.length ? 'po-' + S.pal.i : '');
-  const sel = $('#pal-list [aria-selected="true"]'); if (sel) sel.scrollIntoView({block: 'nearest'});
-}
-function runPalette(i) {
-  const c = S.pal.items[i]; if (!c) return;
-  closePalette(); c.run();
-}
-$('#pal-input').addEventListener('input', () => { S.pal.i = 0; renderPalette(); });
-$('#pal-list').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) runPalette(Number(li.dataset.i)); });
-$('#pal-list').addEventListener('mousemove', e => { const li = e.target.closest('li[data-i]'); if (li && Number(li.dataset.i) !== S.pal.i) { S.pal.i = Number(li.dataset.i); renderPalette(); } });
-$('#pal-scrim').addEventListener('mousedown', e => { if (e.target.id === 'pal-scrim') closePalette(); });
-$('#scrim').addEventListener('mousedown', e => { if (e.target.id === 'scrim') closeSheet(false); });
-
-/* ---------- keyboard ---------- */
-document.addEventListener('keydown', e => {
-  const k = e.key, mod = e.metaKey || e.ctrlKey;
-  if (mod && k.toLowerCase() === 'k') { e.preventDefault(); togglePalette(); return; }
-  if (S.pal.open) {
-    const n = S.pal.items.length;
-    if (k === 'Escape') { e.preventDefault(); closePalette(); }
-    else if (k === 'ArrowDown') { e.preventDefault(); if (n) { S.pal.i = (S.pal.i + 1) % n; renderPalette(); } }
-    else if (k === 'ArrowUp') { e.preventDefault(); if (n) { S.pal.i = (S.pal.i - 1 + n) % n; renderPalette(); } }
-    else if (k === 'Home' && n) { e.preventDefault(); S.pal.i = 0; renderPalette(); }
-    else if (k === 'End' && n) { e.preventDefault(); S.pal.i = n - 1; renderPalette(); }
-    else if (k === 'Enter') { e.preventDefault(); runPalette(S.pal.i); }
-    else if (k === 'Tab') e.preventDefault();
-    return;
-  }
-  if (S.sheet) {
-    if (k === 'Escape') { e.preventDefault(); closeSheet(false); }
-    else if (k === 'Tab') {
-      const f = $$('#sheet button').filter(b => b.getAttribute('aria-disabled') !== 'true');
-      const i = f.indexOf(document.activeElement);
-      e.preventDefault();
-      f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+  // ========================================================================
+  // Command Registry (3-way parity: UI button, /command, Chat)
+  // ========================================================================
+  function getCommands() {
+    const list = [];
+    if (state.mode === "normal") {
+      if (state.tampered) {
+        list.push({ slug: "/pin", label: "Return to verified pin", rec: true, run: () => { state.tampered = false; render(); } });
+      } else {
+        list.push({ slug: "/swap", label: `Preview swap ${state.swapEth || "0.25"} ETH -> USDC`, rec: true, run: () => openSwapSheet() });
+      }
+      list.push({ slug: "/replay", label: "Replay selected tx locally in ZEVM", run: () => replaySelectedTx() });
+      list.push({ slug: "/tamper", label: state.tampered ? "Restore verified bundle" : "Simulate 1-bit mirror tamper", run: () => toggleTamper() });
+      list.push({ slug: "/creator", label: "Switch to Creator Mode", run: () => setMode("creator") });
+    } else {
+      const hasStale = state.targets.some(t => t.status === "stale");
+      if (hasStale) {
+        list.push({ slug: "/build", label: "Run smthrs ci //... (rebuild stale targets)", rec: true, run: () => runBuild() });
+      } else {
+        list.push({ slug: "/publish", label: "Seal SRI & publish to Base AppEntrypoint", rec: true, run: () => openPublishSheet() });
+      }
+      list.push({ slug: "/touch", label: "Touch contracts (invalidate downstream DAG)", run: () => touchContracts() });
+      list.push({ slug: "/mcp-refuse", label: "Test MCP personOnly refusal (wallet/approve)", run: () => testMcpRefusal() });
+      list.push({ slug: "/normal", label: "Switch to Browser Mode", run: () => setMode("normal") });
     }
-    return;
+    list.push({ slug: "/node", label: `Cycle node mode (current: ${state.nodeMode})`, run: () => cycleNodeMode() });
+    list.push({ slug: "/theme", label: `Switch to ${state.theme === "dark" ? "light Paper" : "dark Slate"} theme`, run: () => toggleTheme() });
+    if (state.maximizedId) {
+      list.push({ slug: "/minimize", label: "Minimize card back to workspace", run: () => { state.maximizedId = null; render(); } });
+    }
+    return list;
   }
-  if (k === 'Escape') {
-    if (S.drawer) toggleDrawer('close'); else if (S.max) minimize();
-    return;
-  }
-  const t = e.target;
-  if (k === '/' && !mod && !e.altKey) {
-    const typing = t.matches && t.matches('input, textarea, [contenteditable]');
-    if (!typing || (t.id === 'composer-input' && t.value === '')) { e.preventDefault(); openPalette(); }
-    return;
-  }
-  if (t.id === 'cell-code' && mod && k === 'Enter') { e.preventDefault(); runCell(); return; }
-  if ((k === 'ArrowDown' || k === 'ArrowUp') && t.matches && t.matches('.list .li')) {
-    const items = $$('.li', t.closest('.list')), i = items.indexOf(t) + (k === 'ArrowDown' ? 1 : -1);
-    if (items[i]) { e.preventDefault(); const sel = `.li[data-act="${items[i].dataset.act}"][data-arg="${items[i].dataset.arg}"]`; items[i].click(); const n = $(sel); if (n) n.focus(); }
-  }
-});
 
-/* ---------- forms ---------- */
-$('#addr').addEventListener('submit', e => { e.preventDefault(); runAddr(); });
-document.addEventListener('input', e => {
-  if (e.target.id === 'amt') { S.amount = e.target.value; updateSwap(); renderRec(); }
-  if (e.target.id === 'composer-input') { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }
-});
-function send() {
-  const inp = $('#composer-input'), text = inp.value.trim();
-  if (!text) return;
-  inp.value = ''; inp.style.height = 'auto';
-  if (text[0] === '/') {
-    const q = text.slice(1).trim().toLowerCase();
-    const c = q === '' ? ordered()[0] : commands().find(x => x.slug === q) || commands().find(x => x.slug.startsWith(q));
-    return c ? c.run() : log(S.mode, `No command <span class="mono">${esc(text)}</span>.`);
+  // ========================================================================
+  // Actions
+  // ========================================================================
+  function setMode(mode) {
+    state.mode = mode;
+    state.maximizedId = null;
+    state.activeSection = mode === "normal" ? "app" : "changes";
+    render();
   }
-  log(S.mode, text, true);
-  log(S.mode, 'This mock runs commands only. Press <kbd>/</kbd> to list them.');
-}
-$('#composer').addEventListener('submit', e => { e.preventDefault(); send(); });
-$('#composer-input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 
-/* ---------- init ---------- */
-$$('.card').forEach(c => {
-  const id = c.dataset.card;
-  c.setAttribute('aria-labelledby', 'h-' + id);
-  c.innerHTML = `<header class="card-h"><div><p class="kick">${c.dataset.kick}</p><h2 id="h-${id}">${c.dataset.title}</h2></div>
-    <div class="card-tools"><button class="ib rail-btn" data-act="rail" aria-pressed="false" aria-label="Chat rail" title="Chat rail">${icon('rail')}</button>
-    <button class="ib" data-act="max" data-arg="${id}"></button></div></header><div class="card-b" id="${id}-body"></div>`;
-});
-const hash = new URLSearchParams(location.hash.slice(1));
-setTheme(hash.get('theme') || store.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-S.mode = hash.get('mode') || store.get('mode') || 'normal';
-if (S.mode !== 'creator') S.mode = 'normal';
-if (hash.has('tamper')) { S.tampered = true; S.addr.proof = true; }
-syncMax(); renderAddr(); renderApp(); renderExplorer(); renderDrawer(); initMcp(); renderBuild(); renderHist(); renderPub(); applyMode();
-if (hash.get('max') && CARDS[S.mode].includes(hash.get('max'))) { const rm = RM.matches; maximize(hash.get('max')); if (!rm) { cardEl(S.max).classList.remove('moving'); } }
-new ResizeObserver(drawEdges).observe($('#build-body'));
-addEventListener('resize', () => {
-  if (S.max) { if (S.twoPane && innerWidth < 900) S.twoPane = false; syncMax(); bounds(cardEl(S.max)); setInert(!S.twoPane); }
-  drawEdges();
-});
+  function toggleTheme() {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    render();
+  }
+
+  function cycleNodeMode() {
+    const order = ["light", "local", "fork"];
+    const next = order[(order.indexOf(state.nodeMode) + 1) % order.length];
+    runWithHonestToast(`Switching node to ${next}`, 360, () => {
+      state.nodeMode = next;
+      render();
+      return `Node: ${next}`;
+    });
+  }
+
+  function toggleTamper() {
+    state.tampered = !state.tampered;
+    state.activeSection = "app";
+    render();
+  }
+
+  function toggleMaximize(cardId) {
+    state.maximizedId = state.maximizedId === cardId ? null : cardId;
+    render();
+  }
+
+  function replaySelectedTx() {
+    const tx = state.txs[state.selectedTx];
+    if (!tx) return;
+    runWithHonestToast(`Replaying ${tx.hash} in zevm-call.wasm`, 420, () => {
+      const prev = state.replays[tx.hash] || 0;
+      state.replays[tx.hash] = prev + 1;
+      render();
+      return `Replay deterministic (${prev + 1}x)`;
+    });
+  }
+
+  function touchContracts() {
+    state.targets.forEach(t => {
+      if (["//:contracts", "//:node", "//:host", "//:formal"].includes(t.id)) {
+        t.status = "stale";
+        t.ms = "dirty";
+      }
+    });
+    render();
+  }
+
+  function runBuild() {
+    const stale = state.targets.filter(t => t.status === "stale");
+    if (!stale.length) {
+      runWithHonestToast("All 6 targets warm in CAS cache", 120, () => "6 cached");
+      return;
+    }
+    runWithHonestToast(`Building ${stale.length} affected targets`, 520, () => {
+      state.targets.forEach(t => {
+        if (t.status === "stale") {
+          t.status = "built";
+          t.ms = t.id === "//:host" ? "215ms" : t.id === "//:contracts" ? "480ms" : "34ms";
+        }
+      });
+      render();
+      return `${stale.length} rebuilt, ${state.targets.length - stale.length} cached`;
+    });
+  }
+
+  function runMcpCell() {
+    const code = state.mcpCode;
+    if (/wallet\/(approve|sign)|app\/publish|view\/maximize/.test(code)) {
+      state.mcpRefused = true;
+      state.mcpOut = JSON.stringify({
+        ok: false,
+        error: "PersonOnlyViolationError",
+        code: "PERSON_ONLY",
+        detail: "Agent triggers cannot execute personOnly flows (proved in formal/StaxFormal/Capabilities.lean)."
+      }, null, 2);
+    } else if (/wiki\/index/.test(code) || /greenfield\/plan/.test(code)) {
+      state.mcpRefused = false;
+      state.mcpOut = JSON.stringify({
+        ok: true,
+        realm: "quickjs-wasm (primitive-json-ipc)",
+        elapsedMs: 14,
+        result: {
+          wikiDoors: ["PRD.md", "Architecture.md", "Design-Language.md", "Integrity-and-Security.md"],
+          scaffold: {
+            name: "base-swap",
+            stack: ["vibelang@0.0.15", "effect@4.1.6", "@effect/ui", "@tevm/effect", "voltaire-effect"],
+            targets: ["//:contracts", "//:core", "//:integrity", "//:node", "//:host", "//:formal"]
+          }
+        }
+      }, null, 2);
+    } else if (/build\/run/.test(code)) {
+      state.mcpRefused = false;
+      runBuild();
+      state.mcpOut = JSON.stringify({ ok: true, flow: "build/run", targets: 6, cached: 6 }, null, 2);
+    } else {
+      state.mcpRefused = false;
+      state.mcpOut = JSON.stringify({ ok: true, result: "cell executed inside QuickJS sandbox" }, null, 2);
+    }
+    render();
+  }
+
+  function testMcpRefusal() {
+    state.mode = "creator";
+    state.activeSection = "mcp";
+    state.mcpCode = `// Attempt privileged wallet signing from agent MCP trigger\nreturn await ctx.call("wallet/approve", { to: "0x3fC9...7FAD", valueEth: "0.25" })`;
+    runMcpCell();
+  }
+
+  // ========================================================================
+  // Host-Owned Wallet Signing Sheet (Mandatory ZEVM Simulation)
+  // ========================================================================
+  function openSwapSheet() {
+    const amt = parseFloat(state.swapEth);
+    if (!Number.isFinite(amt) || amt <= 0 || amt > state.ethBal) return;
+    const out = (amt * state.rate).toFixed(2);
+    openSigningSheet({
+      kind: "swap",
+      title: state.nodeMode === "fork" ? "Sign on fork" : "Sign transaction",
+      appLine: `uniswap.base.eth@1.4.0  ·  sha384-9kQ2mN7x…v8xA`,
+      deltas: [
+        { asset: "ETH", amount: `−${amt.toFixed(4)} ETH` },
+        { asset: "USDC", amount: `+${out} USDC` },
+        { asset: "Max fee", amount: "0.00014 ETH" }
+      ],
+      to: "0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD",
+      nonce: "42",
+      digest: "0x9b4f1c8e…7a21d0c3",
+      calldata: `execute(0x0008, [V3_SWAP_EXACT_IN(${amt} ETH, minOut=${(amt * state.rate * 0.995).toFixed(2)} USDC, deadline=+300s)])`,
+      onConfirm: () => {
+        state.ethBal = Math.max(0, +(state.ethBal - amt).toFixed(4));
+        state.usdcBal = +(state.usdcBal + parseFloat(out)).toFixed(2);
+        state.txs.unshift({
+          hash: "0x" + Math.random().toString(16).slice(2, 10) + "…" + Math.random().toString(16).slice(2, 6),
+          action: `Swap ${amt.toFixed(2)} ETH -> ${out} USDC`,
+          block: "#24,891,205",
+          from: "0x51d4…9b20",
+          to: "UniversalRouter 0x3fC9…7FAD",
+          value: `${amt.toFixed(4)} ETH`,
+          gas: "149,812",
+          status: state.nodeMode === "fork" ? "Forked" : "Confirmed"
+        });
+        state.selectedTx = 0;
+        render();
+      }
+    });
+  }
+
+  function openPublishSheet() {
+    if (state.targets.some(t => t.status === "stale")) {
+      runBuild();
+      return;
+    }
+    openSigningSheet({
+      kind: "publish",
+      title: "Publish release to Base",
+      appLine: `evmts/base-swap@0.1.0  ·  stax.json sha384-4e8a…91bc`,
+      deltas: [
+        { asset: "AppEntrypoint.registerApp", amount: "v0.1.0 (immutable)" },
+        { asset: "StaxBillingVault reserve", amount: "−0.40 USDC" },
+        { asset: "Max fee", amount: "0.00009 ETH" }
+      ],
+      to: "0x8a3e1092C44a0F7B6A2d4e11938F12a78c0a4f91",
+      nonce: "43",
+      digest: "0x4e8a7d20…0c91f44b",
+      calldata: `registerApp("base-swap", "0.1.0", ["ipfs://bafy…", "https://stack.tevm.sh/r/…"], "sha384-4e8a…91bc")`,
+      onConfirm: () => {
+        state.published = true;
+        state.vault.free = +(state.vault.free - 0.40).toFixed(2);
+        state.vault.reserved = +(state.vault.reserved + 0.40).toFixed(2);
+        render();
+      }
+    });
+  }
+
+  function openSigningSheet(payload) {
+    clearTimeout(state.sheet.timer);
+    state.sheet = { open: true, kind: payload.kind, status: "simulating", payload, timer: null };
+    $("sheetBackdrop").classList.add("open");
+    $("sheetTitle").textContent = payload.title;
+    $("sheetAppLine").textContent = payload.appLine;
+    $("sheetSignerTag").textContent = state.services.wallet;
+    $("btnSignTx").disabled = true;
+    $("btnSignTx").textContent = "Simulating…";
+    $("sheetSimBox").innerHTML = `
+      <div class="mono" style="font-size:11.5px;color:var(--fork)">Simulating on pinned fork of Base #24,891,204 via zevm-call.wasm…</div>
+      <div class="mono faint" style="font-size:11px">Sign remains locked until deterministic state diff returns.</div>
+    `;
+    $("sheetMeta").innerHTML = `
+      <div class="kv-item"><span class="kv-k">Contract</span><span class="kv-v">${payload.to.slice(0, 10)}…${payload.to.slice(-6)}</span></div>
+      <div class="kv-item"><span class="kv-k">Canonical envelope digest</span><span class="kv-v">${payload.digest}</span></div>
+      <div class="kv-item"><span class="kv-k">Account nonce</span><span class="kv-v">${payload.nonce}</span></div>
+    `;
+    $("sheetEnvelope").textContent = `chainId=8453 (Base)  nonce=${payload.nonce}  envelopeHash=${payload.digest}\ncalldata: ${payload.calldata}`;
+    $("sheetDetails").open = false;
+    $("btnRejectTx").focus();
+
+    state.sheet.timer = setTimeout(() => {
+      if (!state.sheet.open) return;
+      state.sheet.status = "ready";
+      $("sheetSimBox").innerHTML = `
+        <div class="mono" style="font-size:11px;color:var(--fork);margin-bottom:4px">Simulated on fork of Base #24,891,204 · 0 reverts · state diff verified</div>
+        ${payload.deltas.map(d => `<div class="delta-row"><span>${d.asset}</span><span class="delta-amt">${d.amount}</span></div>`).join("")}
+      `;
+      $("btnSignTx").disabled = false;
+      $("btnSignTx").textContent = state.nodeMode === "fork" ? "Sign on fork" : "Sign transaction";
+    }, 460);
+  }
+
+  function closeSigningSheet() {
+    clearTimeout(state.sheet.timer);
+    state.sheet.open = false;
+    $("sheetBackdrop").classList.remove("open");
+  }
+
+  // ========================================================================
+  // Render Left Rail
+  // ========================================================================
+  function renderLeftRail() {
+    const items = state.mode === "normal"
+      ? [
+          { id: "app", label: "uniswap.base.eth", meta: state.tampered ? "err" : "v1.4" },
+          { id: "explorer", label: "Local Explorer", meta: String(state.txs.length) },
+          { id: "services", label: "Effect Services", meta: "4" },
+          { id: "proof", label: "SRI Proof", meta: "384" }
+        ]
+      : [
+          { id: "changes", label: "Changes (jj stack)", meta: String(state.changes.length) },
+          { id: "dag", label: "Build DAG", meta: `${state.targets.filter(t => t.status !== "stale").length}/6` },
+          { id: "mcp", label: "Code-Mode MCP", meta: "run" },
+          { id: "release", label: "Release & Vault", meta: "Base" }
+        ];
+
+    $("leftRail").innerHTML = items.map(it => `
+      <button type="button" class="rail-item" data-rail="${it.id}" aria-current="${state.activeSection === it.id ? "true" : "false"}">
+        <span>${it.label}</span>
+        <span class="rail-meta">${it.meta}</span>
+      </button>
+    `).join("") + `
+      <div class="rail-divider"></div>
+      <div class="rail-label">Node · ${state.nodeMode}</div>
+      <div class="rail-label">${state.mode === "normal" ? "Local-first · Verified" : "BYOA · Code-Mode MCP"}</div>
+    `;
+
+    $("leftRail").querySelectorAll("[data-rail]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.activeSection = btn.dataset.rail;
+        if (btn.dataset.rail === "proof") state.showProofDetail = true;
+        render();
+        const target = document.querySelector(`[data-card="${btn.dataset.rail}"]`);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+  }
+
+  // ========================================================================
+  // Render Normal Mode Cards
+  // ========================================================================
+  function renderNormalMode() {
+    const amt = parseFloat(state.swapEth);
+    const valid = Number.isFinite(amt) && amt > 0 && amt <= state.ethBal;
+    const outStr = Number.isFinite(amt) && amt > 0 ? (amt * state.rate).toFixed(2) : "0.00";
+    const minOut = Number.isFinite(amt) && amt > 0 ? (amt * state.rate * 0.995).toFixed(2) : "0.00";
+    const errMsg = !state.swapEth ? "Enter an amount" : amt > state.ethBal ? `Exceeds balance (${state.ethBal.toFixed(4)} ETH)` : "";
+    const tx = state.txs[state.selectedTx] || state.txs[0];
+    const replayCount = state.replays[tx.hash] || 0;
+
+    const appCard = state.tampered ? `
+      <article class="card blocked-tint ${cardClass("app")}" data-card="app" role="alert">
+        <div class="card-head">
+          <h1 class="card-title">uniswap.base.eth</h1>
+          <span class="pill danger">INTEGRITY_MISMATCH</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="app" title="Maximize">${maxIcon("app")}</button>
+          </div>
+        </div>
+        <div class="block-panel">
+          <div class="block-heading">This app did not load</div>
+          <div class="muted" style="font-size:12.5px">Fetched mirror bytes did not match the SHA-384 digest committed in Base AppEntrypoint. Fetched bytes were discarded before execution. No bypass exists in Normal Mode.</div>
+          <div class="hash-diff-box">
+            <div class="hash-row"><span class="muted">Expected</span><span>sha384-9kQ2mN7xR4pL8tV1wC6yB3hF0jD5sK9eA2nG7uM4qP1xZ8rT6vW0cY3bN5mL8v8xA</span></div>
+            <div class="hash-row"><span class="muted">Source</span><span class="faint">AppEntrypoint on Base · block #24,891,204 · 0x8a3e…4f91</span></div>
+            <div class="hash-row"><span class="muted">Received</span><span>sha384-9kQ2mN7xR4pL8tV1wC6yB3hF0jD5sK9e<span class="hash-bad">Xr7c99fA0eB2</span>qP1xZ8rT6vW0cY3bN5mL8m2Pd</span></div>
+            <div class="hash-row"><span class="muted">Mirror</span><span class="faint">https://cdn.untrusted-mirror.example/assets/index.js (byte offset 4,112)</span></div>
+          </div>
+          <div class="action-bar">
+            <button type="button" class="ctl-btn primary" id="btnRestorePin">Return to verified pin (v1.4.0)</button>
+          </div>
+        </div>
+      </article>
+    ` : `
+      <article class="card ${state.nodeMode === "fork" ? "fork-tint" : ""} ${cardClass("app")}" data-card="app">
+        <div class="card-head">
+          <h1 class="card-title">uniswap.base.eth</h1>
+          <span class="card-sub">@1.4.0</span>
+          <span class="pill ${state.nodeMode === "fork" ? "fork" : "verified"}">${state.nodeMode === "fork" ? "Fork #24,891,204" : "Verified on Base"}</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="app" title="Maximize">${maxIcon("app")}</button>
+          </div>
+        </div>
+        <div class="card-split">
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="ticket">
+              <div class="ticket-row">
+                <span class="ticket-label">Pay</span>
+                <input type="text" class="ticket-input" id="swapEthInput" value="${state.swapEth}" inputmode="decimal" aria-label="ETH amount">
+                <div class="ticket-asset">
+                  <span class="ticket-sym">ETH</span>
+                  <span class="ticket-bal">bal ${state.ethBal.toFixed(4)}</span>
+                </div>
+              </div>
+              <div class="ticket-row">
+                <span class="ticket-label">Receive</span>
+                <div class="ticket-input" aria-live="polite">${outStr}</div>
+                <div class="ticket-asset">
+                  <span class="ticket-sym">USDC</span>
+                  <span class="ticket-bal">bal ${state.usdcBal.toFixed(2)}</span>
+                </div>
+              </div>
+              <div class="ticket-meta">
+                <span>1 ETH = 2,849.60 USDC · Base v3 0.05%</span>
+                <span>Min out ${minOut} USDC · Slippage 0.5%</span>
+              </div>
+            </div>
+            <div class="action-bar">
+              <button type="button" class="ctl-btn primary" id="btnOpenSwap" ${valid ? "" : "disabled"}>Preview &amp; Sign ${valid ? amt.toFixed(2) + " ETH" : ""}</button>
+              <button type="button" class="ctl-btn" id="btnMaxEth">Max</button>
+              ${errMsg ? `<span class="inline-error">${errMsg}</span>` : ""}
+            </div>
+          </div>
+
+          <div class="inset-box" aria-label="Verification status">
+            <div class="step-row"><span class="step-dot gold"></span><span class="step-name">Resolved</span><span class="step-val">Base #24,891,204</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Manifest</span><span class="step-val">14 files sealed</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">SHA-384</span><span class="step-val">9kQ2…v8xA</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Egress</span><span class="step-val">0 direct hosts</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Storage</span><span class="step-val">OPFS isolated</span></div>
+          </div>
+        </div>
+      </article>
+    `;
+
+    const proofCard = state.showProofDetail ? `
+      <article class="card ${cardClass("proof")}" data-card="proof">
+        <div class="card-head">
+          <h2 class="card-title">Cryptographic Proof &amp; Runtime Data Broker</h2>
+          <span class="pill verified">SHA-384</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost" id="btnHideProof" style="height:24px;font-size:11.5px">Close</button>
+          </div>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item"><span class="kv-k">Base AppEntrypoint</span><span class="kv-v">0x8a3e1092…4f91</span></div>
+          <div class="kv-item"><span class="kv-k">Entrypoint Digest</span><span class="kv-v">sha384-9kQ2mN7x…v8xA</span></div>
+          <div class="kv-item"><span class="kv-k">Light Client Block</span><span class="kv-v">Base #24,891,204 (finalized)</span></div>
+          <div class="kv-item"><span class="kv-k">Approved Broker Ops</span><span class="kv-v">positions.list · quote.read</span></div>
+        </div>
+      </article>
+    ` : "";
+
+    const explorerCard = `
+      <article class="card ${cardClass("explorer")}" data-card="explorer">
+        <div class="card-head">
+          <h2 class="card-title">Local Explorer</h2>
+          <span class="card-sub">${state.services.explorer} · Base #24,891,204</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="explorer" title="Maximize">${maxIcon("explorer")}</button>
+          </div>
+        </div>
+        <div class="row-list">
+          ${state.txs.map((t, i) => `
+            <button type="button" class="list-row" data-tx="${i}" aria-selected="${i === state.selectedTx ? "true" : "false"}">
+              <span class="mono" style="font-size:12px;color:var(--brand)">${t.hash}</span>
+              <span class="row-title">${t.action}</span>
+              <span class="row-right">
+                <span class="row-meta">${t.block}</span>
+                <span class="pill ${t.status === "Forked" ? "fork" : "brand"}">${t.status}</span>
+              </span>
+            </button>
+          `).join("")}
+        </div>
+        <div class="detail-pane">
+          <div class="kv-grid">
+            <div class="kv-item"><span class="kv-k">From</span><span class="kv-v">${tx.from}</span></div>
+            <div class="kv-item"><span class="kv-k">To</span><span class="kv-v">${tx.to}</span></div>
+            <div class="kv-item"><span class="kv-k">Value</span><span class="kv-v">${tx.value}</span></div>
+            <div class="kv-item"><span class="kv-k">Gas Used</span><span class="kv-v">${tx.gas}</span></div>
+          </div>
+          ${replayCount > 0 ? `
+            <div class="trace-box">
+              <div><strong style="color:var(--fork)">ZEVM Replay · zevm-call.wasm (476 KB)</strong> · ${replayCount === 1 ? "1 run verified" : `${replayCount} runs, byte-identical`}</div>
+              <div class="muted">CALL UniversalRouter.execute() -> STATICCALL Pool.slot0() -> CALL USDC.transfer() -> RETURN 0x01 (${tx.gas} gas)</div>
+            </div>
+          ` : ""}
+          <div class="action-bar">
+            <button type="button" class="ctl-btn" id="btnReplayTx">Replay locally in ZEVM</button>
+          </div>
+        </div>
+      </article>
+    `;
+
+    const servicesCard = `
+      <article class="card ${cardClass("services")}" data-card="services">
+        <div class="card-head">
+          <h2 class="card-title">Effect Services</h2>
+          <span class="card-sub">EIP-6963 RDNS Registry · .stax/services.ts</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="services" title="Maximize">${maxIcon("services")}</button>
+          </div>
+        </div>
+        <div class="row-list">
+          <div class="list-row">
+            <span class="row-title">WalletService</span>
+            <span class="row-meta">sh.tevm.stax.wallet · keys isolated</span>
+            <span class="row-right">
+              <button type="button" class="ctl-btn" data-swap-svc="wallet">${state.services.wallet} ▾</button>
+            </span>
+          </div>
+          <div class="list-row">
+            <span class="row-title">ExplorerService</span>
+            <span class="row-meta">sh.tevm.stax.explorer · 4-tier cache</span>
+            <span class="row-right">
+              <button type="button" class="ctl-btn" data-swap-svc="explorer">${state.services.explorer} ▾</button>
+            </span>
+          </div>
+          <div class="list-row">
+            <span class="row-title">NodeService</span>
+            <span class="row-meta">sh.tevm.stax.node · @tevm/effect</span>
+            <span class="row-right">
+              <button type="button" class="ctl-btn ${state.nodeMode === "fork" ? "fork-mode" : ""}" id="btnSvcNode">${state.nodeMode} ▾</button>
+            </span>
+          </div>
+          <div class="list-row">
+            <span class="row-title">SyncService</span>
+            <span class="row-meta">sh.tevm.stax.sync · cursor+gen fenced</span>
+            <span class="row-right">
+              <button type="button" class="ctl-btn" data-swap-svc="sync">${state.services.sync} ▾</button>
+            </span>
+          </div>
+        </div>
+      </article>
+    `;
+
+    return appCard + proofCard + explorerCard + servicesCard;
+  }
+
+  // ========================================================================
+  // Render Creator Mode Cards (Exact Smithers.sh Coding Factory visual parity)
+  // ========================================================================
+  function renderCreatorMode() {
+    const ch = state.changes[state.selectedChange] || state.changes[0];
+    const hasStale = state.targets.some(t => t.status === "stale");
+
+    const changesCard = `
+      <article class="card ${cardClass("changes")}" data-card="changes">
+        <div class="card-head">
+          <h1 class="card-title">Changes</h1>
+          <span class="card-sub">Mythical History · linear jj stack · 5 changes</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="changes" title="Maximize">${maxIcon("changes")}</button>
+          </div>
+        </div>
+        <div class="row-list">
+          ${state.changes.map((c, i) => `
+            <button type="button" class="list-row" data-change="${i}" aria-selected="${i === state.selectedChange ? "true" : "false"}">
+              <span class="muted" style="display:inline-flex">${COMMIT_ICON}</span>
+              <span class="row-title">${c.title}</span>
+              <span class="row-meta">${c.id} · ${c.pkg}</span>
+              <span class="row-right">
+                <span class="pill ${i === 0 ? "brand" : ""}">${c.pill}</span>
+              </span>
+            </button>
+          `).join("")}
+        </div>
+        <div class="code-box" aria-label="Selected change preview">
+          <div style="padding:0 12px 6px;border-bottom:1px solid var(--border);margin-bottom:6px;display:flex;justify-content:space-between;color:var(--text-muted);font-size:11px">
+            <span>${ch.files.join("  ·  ")}</span>
+            <span>jj change ${ch.id}</span>
+          </div>
+          ${ch.code.map(([sign, ln, html]) => `
+            <div class="code-line ${sign === "+" ? "add" : sign === "-" ? "del" : ""}">
+              <span class="ln">${ln}</span>
+              <span>${sign} ${html}</span>
+            </div>
+          `).join("")}
+        </div>
+      </article>
+    `;
+
+    const dagCard = `
+      <article class="card ${cardClass("dag")}" data-card="dag">
+        <div class="card-head">
+          <h2 class="card-title">Build &amp; Verification</h2>
+          <span class="card-sub">@smthrs/targets · Bazel-like CAS graph</span>
+          <span class="pill ${hasStale ? "warn" : "brand"}">${hasStale ? "Stale targets" : "All green"}</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="dag" title="Maximize">${maxIcon("dag")}</button>
+          </div>
+        </div>
+        <div class="card-split">
+          <div class="row-list">
+            ${state.targets.map(t => `
+              <div class="list-row">
+                <span class="mono" style="font-size:12px;font-weight:600;min-width:96px">${t.id}</span>
+                <span class="row-title muted" style="font-size:12px">${t.note}</span>
+                <span class="row-right">
+                  <span class="row-meta">${t.ms}</span>
+                  <span class="pill ${t.status === "stale" ? "warn" : t.status === "built" ? "brand" : ""}">${t.status}</span>
+                </span>
+              </div>
+            `).join("")}
+          </div>
+          <div class="inset-box">
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">VibeLang</span><span class="step-val">0 errors</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Bun + Fuzz</span><span class="step-val">32 pass</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Foundry</span><span class="step-val">512 fuzz</span></div>
+            <div class="step-row"><span class="step-dot gold"></span><span class="step-name">Lean 4.32</span><span class="step-val">25 · 0 sorry</span></div>
+            <div class="step-row"><span class="step-dot ok"></span><span class="step-name">Uphill</span><span class="step-val">10 / 10 pass</span></div>
+          </div>
+        </div>
+        <div class="action-bar">
+          <button type="button" class="ctl-btn primary" id="btnRunBuild">Run smthrs ci //...</button>
+          <button type="button" class="ctl-btn" id="btnTouchContracts">Touch //:contracts</button>
+        </div>
+      </article>
+    `;
+
+    const endpoint = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bunx stax mcp";
+    const mcpCard = `
+      <article class="card ${cardClass("mcp")}" data-card="mcp">
+        <div class="card-head">
+          <h2 class="card-title">Code-Mode MCP</h2>
+          <span class="card-sub">Bring Your Own Agent · QuickJS single run tool</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="mcp" title="Maximize">${maxIcon("mcp")}</button>
+          </div>
+        </div>
+        <div class="action-bar">
+          <button type="button" class="ctl-btn ${state.mcpMode === "http" ? "primary" : ""}" id="btnMcpHttp">Hosted HTTP</button>
+          <button type="button" class="ctl-btn ${state.mcpMode === "cli" ? "primary" : ""}" id="btnMcpCli">Local stdio</button>
+          <span class="mono" style="font-size:12px;padding:4px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg)">${endpoint}</span>
+          <button type="button" class="ctl-btn" id="btnCopyMcp">Copy</button>
+        </div>
+        <textarea class="mcp-editor" id="mcpTextarea" spellcheck="false" aria-label="Code-Mode MCP run script">${state.mcpCode}</textarea>
+        <div class="action-bar">
+          <button type="button" class="ctl-btn primary" id="btnRunMcp">Run cell</button>
+          <button type="button" class="ctl-btn" id="btnMcpPresetPlan">Preset: greenfield/plan</button>
+          <button type="button" class="ctl-btn" id="btnMcpPresetRefuse">Preset: wallet/approve (refused)</button>
+        </div>
+        ${state.mcpOut ? `<pre class="mcp-output ${state.mcpRefused ? "refused" : ""}">${state.mcpOut}</pre>` : ""}
+      </article>
+    `;
+
+    const releaseCard = `
+      <article class="card ${state.published ? "" : ""} ${cardClass("release")}" data-card="release" style="${state.published ? "border-top:2px solid var(--verified)" : ""}">
+        <div class="card-head">
+          <h2 class="card-title">Release &amp; Prepaid Base Escrow</h2>
+          <span class="card-sub">AppEntrypoint + StaxBillingVault (3-bucket USDC)</span>
+          <span class="pill ${state.published ? "verified" : ""}">${state.published ? "Sealed on Base" : "Ready"}</span>
+          <div class="card-head-right">
+            <button type="button" class="ctl-btn ghost icon-btn" data-max="release" title="Maximize">${maxIcon("release")}</button>
+          </div>
+        </div>
+        <div class="vault-buckets">
+          <div class="bucket"><div class="bucket-k">Free Balance (Withdrawable)</div><div class="bucket-v">${state.vault.free.toFixed(2)} USDC</div></div>
+          <div class="bucket"><div class="bucket-k">Reserved (Active Jobs)</div><div class="bucket-v">${state.vault.reserved.toFixed(2)} USDC</div></div>
+          <div class="bucket"><div class="bucket-k">Standing · Zero Subscriptions</div><div class="bucket-v" style="color:var(--brand)">${state.vault.standing} (10 boxes)</div></div>
+        </div>
+        <div class="kv-grid">
+          <div class="kv-item"><span class="kv-k">Manifest Hash</span><span class="kv-v">sha384-4e8a7d20…91bc</span></div>
+          <div class="kv-item"><span class="kv-k">Registry Contract</span><span class="kv-v">Base AppEntrypoint · 0x8a3e…4f91</span></div>
+          <div class="kv-item"><span class="kv-k">Est. Compute Reserve</span><span class="kv-v">0.40 USDC (permissionless reclaim on expiry)</span></div>
+        </div>
+        <div class="action-bar">
+          <button type="button" class="ctl-btn primary" id="btnPublishBase">${hasStale ? "Run smthrs ci //... first" : state.published ? "Open verified app in Browser Mode" : "Seal SRI & Publish to Base"}</button>
+        </div>
+      </article>
+    `;
+
+    return changesCard + dagCard + mcpCard + releaseCard;
+  }
+
+  function cardClass(id) {
+    if (!state.maximizedId) return "";
+    return state.maximizedId === id ? "is-maximized" : "hidden-by-max";
+  }
+  function maxIcon(id) {
+    return state.maximizedId === id ? MIN_ICON : MAX_ICON;
+  }
+
+  // ========================================================================
+  // Render Chat & Command Surface (Shared by floating drawer and pinned rail)
+  // ========================================================================
+  function renderChat() {
+    $("chatModeTag").textContent = state.mode === "normal" ? "Browser Mode" : "Creator Mode";
+    $("btnPinChat").textContent = state.chatPinned ? "Unpin" : "Pin rail";
+
+    const msgsHtml = state.chatMessages.map(m => `
+      <div class="msg">
+        <span class="${m.agent ? "avatar-agent" : "avatar-circle"}">${m.who}</span>
+        <div class="msg-body">
+          <div class="msg-who">${m.name}</div>
+          <div class="msg-text">${m.text}</div>
+        </div>
+      </div>
+    `).join("");
+
+    const q = state.cmdFilter.replace(/^\//, "").toLowerCase();
+    const cmds = getCommands().filter(c => !q || c.slug.includes(q) || c.label.toLowerCase().includes(q));
+    if (state.cmdIdx >= cmds.length) state.cmdIdx = 0;
+
+    const cmdHtml = cmds.map((c, i) => `
+      <button type="button" class="cmd-item ${i === state.cmdIdx ? "active" : ""}" data-cmd="${i}">
+        <span>${c.rec ? "★ " : ""}${c.label}</span>
+        <span class="cmd-slug">${c.slug}</span>
+      </button>
+    `).join("");
+
+    $("chatLog").innerHTML = msgsHtml;
+    $("cmdList").innerHTML = cmdHtml;
+    $("cmdList").querySelectorAll("[data-cmd]").forEach(b => {
+      b.addEventListener("click", () => {
+        const c = cmds[Number(b.dataset.cmd)];
+        if (c) executeCommand(c);
+      });
+    });
+
+    if (state.chatPinned) {
+      $("chatRail").innerHTML = `
+        <div class="chat-head">
+          <span class="avatar-agent">S</span>
+          <strong style="font-size:12.5px">Stax</strong>
+          <button type="button" class="ctl-btn ghost" id="btnUnpinRail" style="margin-left:auto;height:24px;font-size:11.5px">Unpin</button>
+        </div>
+        <div class="chat-log">${msgsHtml}</div>
+        <div class="cmd-list">${cmdHtml}</div>
+        <div class="chat-input-wrap">
+          <input type="text" class="chat-input" id="railChatInput" placeholder="Message Stax, or /" autocomplete="off">
+          <button type="button" class="ctl-btn primary" id="railSendBtn" style="height:30px">Run</button>
+        </div>
+      `;
+      $("btnUnpinRail").addEventListener("click", () => { state.chatPinned = false; render(); });
+      $("chatRail").querySelectorAll("[data-cmd]").forEach(b => {
+        b.addEventListener("click", () => {
+          const c = cmds[Number(b.dataset.cmd)];
+          if (c) executeCommand(c);
+        });
+      });
+      $("railSendBtn").addEventListener("click", () => handleChatSubmit($("railChatInput").value));
+      $("railChatInput").addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); handleChatSubmit($("railChatInput").value); }
+      });
+    }
+  }
+
+  function executeCommand(cmd) {
+    state.chatMessages.push({ who: "W", name: "Will", agent: false, text: cmd.slug });
+    state.chatMessages.push({ who: "S", name: "Stax", agent: true, text: `Executed ${cmd.label}.` });
+    state.cmdFilter = "";
+    $("chatInput").value = "";
+    if (!state.chatPinned) state.chatOpen = false;
+    cmd.run();
+  }
+
+  function handleChatSubmit(raw) {
+    const val = (raw || "").trim();
+    if (!val || val === "/") {
+      const cmds = getCommands();
+      if (cmds[state.cmdIdx]) executeCommand(cmds[state.cmdIdx]);
+      return;
+    }
+    const match = getCommands().find(c => c.slug === val.toLowerCase());
+    if (match) {
+      executeCommand(match);
+      return;
+    }
+    state.chatMessages.push({ who: "W", name: "Will", agent: false, text: val });
+    state.chatMessages.push({ who: "S", name: "Stax", agent: true, text: "Commands execute deterministically via /slug. Free-form agent execution connects to your BYOA agent over stack.tevm.sh/mcp." });
+    state.cmdFilter = "";
+    $("chatInput").value = "";
+    render();
+  }
+
+  // ========================================================================
+  // Master Render
+  // ========================================================================
+  function render() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("tabNormal").setAttribute("aria-selected", String(state.mode === "normal"));
+    $("tabCreator").setAttribute("aria-selected", String(state.mode === "creator"));
+
+    $("crumbPrimary").textContent = state.mode === "normal" ? "stax://uniswap.base.eth" : "evmts/stax";
+    $("crumbSecondary").textContent = state.mode === "normal" ? "v1.4.0" : "main";
+
+    $("nodeModeLabel").textContent = state.nodeMode === "light" ? "Light" : state.nodeMode === "local" ? "Local" : "Fork";
+    $("nodeCycleBtn").className = state.nodeMode === "fork" ? "ctl-btn fork-mode" : "ctl-btn";
+
+    // Proof Strip
+    const ps = $("proofStrip");
+    if (state.mode === "normal") {
+      ps.classList.remove("hidden");
+      ps.className = "proof-strip" + (state.tampered ? " blocked" : state.nodeMode === "fork" ? " fork" : "");
+      $("proofHash").textContent = state.tampered ? "INTEGRITY_MISMATCH" : "sha384-9kQ2mN7x…v8xA";
+      $("proofBlock").textContent = state.nodeMode === "fork" ? "Fork of Base #24,891,204" : "Base #24,891,204";
+      $("btnToggleTamper").textContent = state.tampered ? "Restore pin" : "Simulate tamper";
+    } else {
+      ps.className = "proof-strip hidden";
+    }
+
+    // Workspace classes
+    const ws = $("workspace");
+    ws.classList.toggle("maximized", Boolean(state.maximizedId));
+    ws.classList.toggle("chat-pinned", state.chatPinned);
+    $("chatDrawer").classList.toggle("open", state.chatOpen && !state.chatPinned);
+    $("chatFab").classList.toggle("hidden", state.chatOpen || state.chatPinned);
+
+    renderLeftRail();
+    $("streamInner").innerHTML = state.mode === "normal" ? renderNormalMode() : renderCreatorMode();
+    bindStreamEvents();
+    renderChat();
+  }
+
+  function bindStreamEvents() {
+    document.querySelectorAll("[data-max]").forEach(btn => {
+      btn.addEventListener("click", () => toggleMaximize(btn.dataset.max));
+    });
+    const swapIn = $("swapEthInput");
+    if (swapIn) {
+      swapIn.addEventListener("input", e => {
+        state.swapEth = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const nextIn = $("swapEthInput");
+        if (nextIn) { nextIn.focus(); nextIn.setSelectionRange(pos, pos); }
+      });
+    }
+    $("btnOpenSwap")?.addEventListener("click", openSwapSheet);
+    $("btnMaxEth")?.addEventListener("click", () => { state.swapEth = state.ethBal.toFixed(4); render(); });
+    $("btnTamperInline")?.addEventListener("click", toggleTamper);
+    $("btnRestorePin")?.addEventListener("click", () => { state.tampered = false; render(); });
+    $("btnHideProof")?.addEventListener("click", () => { state.showProofDetail = false; render(); });
+    document.querySelectorAll("[data-tx]").forEach(b => {
+      b.addEventListener("click", () => { state.selectedTx = Number(b.dataset.tx); render(); });
+    });
+    $("btnReplayTx")?.addEventListener("click", replaySelectedTx);
+    $("btnSvcNode")?.addEventListener("click", cycleNodeMode);
+    document.querySelectorAll("[data-swap-svc]").forEach(b => {
+      b.addEventListener("click", () => {
+        const k = b.dataset.swapSvc;
+        const opts = {
+          wallet: ["OS Keychain (Isolated)", "Hardware Ledger", "External EIP-1193"],
+          explorer: ["Local 4-Tier ZEVM", "Base Mainnet Archive"],
+          sync: ["OPFS Worker + Session DO", "ElectricSQL Shape"]
+        }[k];
+        state.services[k] = opts[(opts.indexOf(state.services[k]) + 1) % opts.length];
+        render();
+      });
+    });
+
+    // Creator events
+    document.querySelectorAll("[data-change]").forEach(b => {
+      b.addEventListener("click", () => { state.selectedChange = Number(b.dataset.change); render(); });
+    });
+    $("btnRunBuild")?.addEventListener("click", runBuild);
+    $("btnTouchContracts")?.addEventListener("click", touchContracts);
+    $("btnMcpHttp")?.addEventListener("click", () => { state.mcpMode = "http"; render(); });
+    $("btnMcpCli")?.addEventListener("click", () => { state.mcpMode = "cli"; render(); });
+    $("btnCopyMcp")?.addEventListener("click", () => {
+      const ep = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bunx stax mcp";
+      navigator.clipboard?.writeText(ep).catch(() => {});
+      runWithHonestToast("Copied MCP endpoint", 350, () => `Copied ${ep}`);
+    });
+    $("mcpTextarea")?.addEventListener("input", e => { state.mcpCode = e.target.value; });
+    $("btnRunMcp")?.addEventListener("click", runMcpCell);
+    $("btnMcpPresetPlan")?.addEventListener("click", () => {
+      state.mcpCode = `const index = await ctx.call("wiki/index", {})\nconst plan = await ctx.call("greenfield/plan", { name: "base-swap", chain: "base" })\nreturn done({ index, plan })`;
+      runMcpCell();
+    });
+    $("btnMcpPresetRefuse")?.addEventListener("click", testMcpRefusal);
+    $("btnPublishBase")?.addEventListener("click", () => {
+      if (state.published) { setMode("normal"); } else { openPublishSheet(); }
+    });
+  }
+
+  // ========================================================================
+  // Global Chrome & Keyboard Bindings
+  // ========================================================================
+  $("tabNormal").addEventListener("click", () => setMode("normal"));
+  $("tabCreator").addEventListener("click", () => setMode("creator"));
+  $("brandLink").addEventListener("click", e => { e.preventDefault(); setMode("normal"); });
+  $("themeBtn").addEventListener("click", toggleTheme);
+  $("nodeCycleBtn").addEventListener("click", cycleNodeMode);
+  $("btnToggleTamper").addEventListener("click", toggleTamper);
+  $("btnShowProof").addEventListener("click", () => { state.showProofDetail = !state.showProofDetail; render(); });
+
+  $("addrCrumb").addEventListener("click", () => {
+    const pop = $("addrPop");
+    const open = !pop.classList.contains("open");
+    pop.classList.toggle("open", open);
+    $("addrCrumb").setAttribute("aria-expanded", String(open));
+    if (open) {
+      $("addrPresets").innerHTML = `
+        <button type="button" class="cmd-item" data-preset="normal"><span>stax://uniswap.base.eth@1.4.0</span><span class="cmd-slug">Verified</span></button>
+        <button type="button" class="cmd-item" data-preset="tamper"><span>stax://uniswap.base.eth@1.4.0 (tampered mirror)</span><span class="cmd-slug">Hard-fail</span></button>
+        <button type="button" class="cmd-item" data-preset="creator"><span>evmts/stax · Creator Mode</span><span class="cmd-slug">jj stack</span></button>
+      `;
+      $("addrPresets").querySelectorAll("[data-preset]").forEach(b => {
+        b.addEventListener("click", () => {
+          pop.classList.remove("open");
+          if (b.dataset.preset === "normal") { state.tampered = false; setMode("normal"); }
+          if (b.dataset.preset === "tamper") { state.tampered = true; setMode("normal"); }
+          if (b.dataset.preset === "creator") { setMode("creator"); }
+        });
+      });
+      $("addrInput").focus();
+    }
+  });
+
+  $("chatFab").addEventListener("click", () => {
+    state.chatOpen = true;
+    render();
+    $("chatInput").focus();
+  });
+  $("btnCloseChat").addEventListener("click", () => { state.chatOpen = false; render(); });
+  $("btnPinChat").addEventListener("click", () => {
+    state.chatPinned = !state.chatPinned;
+    state.chatOpen = false;
+    render();
+  });
+  $("chatInput").addEventListener("input", e => { state.cmdFilter = e.target.value; state.cmdIdx = 0; renderChat(); });
+  $("chatSendBtn").addEventListener("click", () => handleChatSubmit($("chatInput").value));
+  $("chatInput").addEventListener("keydown", e => {
+    const q = state.cmdFilter.replace(/^\//, "").toLowerCase();
+    const cmds = getCommands().filter(c => !q || c.slug.includes(q) || c.label.toLowerCase().includes(q));
+    if (e.key === "ArrowDown") { e.preventDefault(); state.cmdIdx = (state.cmdIdx + 1) % Math.max(1, cmds.length); renderChat(); }
+    if (e.key === "ArrowUp") { e.preventDefault(); state.cmdIdx = (state.cmdIdx - 1 + Math.max(1, cmds.length)) % Math.max(1, cmds.length); renderChat(); }
+    if (e.key === "Enter") { e.preventDefault(); handleChatSubmit($("chatInput").value); }
+  });
+
+  $("btnRejectTx").addEventListener("click", closeSigningSheet);
+  $("btnSignTx").addEventListener("click", () => {
+    if (state.sheet.status !== "ready" || !state.sheet.payload) return;
+    const cb = state.sheet.payload.onConfirm;
+    closeSigningSheet();
+    runWithHonestToast("Broadcasting signed transaction to Base", 380, () => {
+      cb();
+      return "Confirmed on Base";
+    });
+  });
+
+  // Escape hierarchy (Design-Language.md §4.5)
+  document.addEventListener("keydown", e => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      state.chatOpen = !state.chatOpen;
+      render();
+      if (state.chatOpen) $("chatInput").focus();
+      return;
+    }
+    if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+      e.preventDefault();
+      state.chatOpen = true;
+      state.cmdFilter = "/";
+      render();
+      $("chatInput").value = "/";
+      $("chatInput").focus();
+      return;
+    }
+    if (e.key === "Escape") {
+      if ($("addrPop").classList.contains("open")) { $("addrPop").classList.remove("open"); return; }
+      if (state.sheet.open) { closeSigningSheet(); return; }
+      if (state.chatOpen) { state.chatOpen = false; render(); return; }
+      if (state.maximizedId) { state.maximizedId = null; render(); return; }
+    }
+  });
+
+  // Deep link hash parsing (#theme=light&mode=creator&tamper&max=dag&sheet=swap&chat=open)
+  function applyHash() {
+    const raw = location.hash.replace(/^#/, "");
+    if (!raw) return;
+    const parts = new URLSearchParams(raw);
+    if (parts.get("theme") === "light" || parts.get("theme") === "dark") state.theme = parts.get("theme");
+    if (parts.get("mode") === "creator" || parts.get("mode") === "normal") {
+      state.mode = parts.get("mode");
+      state.activeSection = state.mode === "normal" ? "app" : "changes";
+    }
+    if (parts.has("tamper")) state.tampered = true;
+    if (parts.get("node")) state.nodeMode = parts.get("node");
+    if (parts.get("max")) state.maximizedId = parts.get("max");
+    if (parts.get("chat") === "open") state.chatOpen = true;
+    if (parts.get("chat") === "pin") state.chatPinned = true;
+    render();
+    if (parts.get("sheet") === "swap") openSwapSheet();
+  }
+  window.addEventListener("hashchange", applyHash);
+
+  applyHash();
+  render();
+})();
 </script>
 </body>
 </html>
