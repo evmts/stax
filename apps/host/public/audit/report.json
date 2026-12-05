@@ -3,8 +3,8 @@
   "repo": "evmts/stax",
   "smithersUrl": "https://smithers.sh/evmts/stax",
   "liveUrl": "https://stack.tevm.sh",
-  "commitSha": "b068861b9632",
-  "generatedAt": "2026-12-05T20:51:01.552Z",
+  "commitSha": "1c5ad6f6ebeb",
+  "generatedAt": "2026-12-05T21:51:29.981Z",
   "overallScore": 98,
   "trust": {
     "tier": "untrusted:contributor",
@@ -85,9 +85,17 @@
         "manifest_digest_mismatch_rejected",
         "empty_cache_sound",
         "insert_verified_preserves_cache_sound",
-        "cached_bytes_satisfy_verifyResource"
+        "cached_bytes_satisfy_verifyResource",
+        "verifyManifest_ok_iff",
+        "verifyResource_ok_iff",
+        "verifyResource_injective_unique",
+        "tampered_bytes_rejected",
+        "cached_bytes_unique_under_injective_hash",
+        "insertAllVerified_preserves_cache_sound",
+        "insertAllVerified_mem_verified",
+        "insertAllVerified_fails_if_any_entry_fails"
       ],
-      "theoremCount": 8,
+      "theoremCount": 16,
       "sorrys": 0
     },
     {
@@ -298,11 +306,11 @@
           "items": [
             {
               "item": null,
-              "value": "107",
+              "value": "115",
               "target": "15",
               "score": 100,
               "status": "pass",
-              "note": "107 named theorems/lemmas across 6 modules"
+              "note": "115 named theorems/lemmas across 6 modules"
             }
           ]
         },
@@ -328,11 +336,11 @@
           "items": [
             {
               "item": null,
-              "value": "9",
+              "value": "12",
               "target": "3",
               "score": 100,
               "status": "pass",
-              "note": "3 fuzz + 6 invariant functions across 4 Foundry suites"
+              "note": "6 fuzz + 6 invariant functions across 4 Foundry suites"
             }
           ]
         }
@@ -464,11 +472,11 @@
           "items": [
             {
               "item": null,
-              "value": "30",
+              "value": "33",
               "target": "15",
               "score": 100,
               "status": "pass",
-              "note": "24 unit/fuzz + 6 invariant tests across 5 files"
+              "note": "27 unit/fuzz + 6 invariant tests across 5 files"
             }
           ]
         },
@@ -498,7 +506,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "57 passed, 0 failed across 12 files"
+              "note": "60 passed, 0 failed across 12 files"
             }
           ]
         }
@@ -521,7 +529,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "117 files scanned, 0 credential patterns"
+              "note": "121 files scanned, 0 credential patterns"
             }
           ]
         },
@@ -671,7 +679,7 @@
             },
             {
               "item": "apps/site",
-              "value": "62.84kB",
+              "value": "62.85kB",
               "target": "180kB",
               "score": 100,
               "status": "pass",
@@ -875,7 +883,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "docs/llms.txt (1505B <= 1.5KiB) + docs/llms-full.txt (48.52kB)"
+              "note": "docs/llms.txt (1505B <= 1.5KiB) + docs/llms-full.txt (50.96kB)"
             }
           ]
         },
@@ -983,5 +991,5 @@
       "summary": "max-source-file-lines (packages/integrity): 734 -> 700 (packages/integrity/src/vite-plugin.ts (734 lines))"
     }
   ],
-  "digestSha256": "8d2ca9bd59ef22f6a1225ae657abf8e995adf4397b38c36bbd24d948295f9711"
+  "digestSha256": "4c88617c6c446d6ad91940f06da22e04db3431ef4da467de7ac983aa2ec69052"
 }

@@ -7,7 +7,7 @@ flowchart TB
   L1["Ethereum L1 Finality -> Base State Root"]
   Entry["AppEntrypoint.sol on Base\n(creator, appName, appVersion) ->\nintegrity + manifestIntegrity + sources[]"]
   Mirrors["Untrusted Mirrors\nHTTPS CDN, IPFS, Arweave, Local Cache"]
-  Verifier["@stax/integrity Hard-Fail Verifier\nverifyManifest() + verifyResourceBytes()\nSHA-384 / SHA-256 via Web Crypto"]
+  Verifier["@stax/integrity Hard-Fail Verifier\nverifyManifest() + verifyResourceBytes()\nSHA-384 / SHA-256 / SHA-512 via Web Crypto"]
   Block["Hard-Fail Block Screen\nRESOLUTION_FAILED\nMANIFEST_INVALID\nINTEGRITY_MISMATCH\n(Zero Proceed Button)"]
   View["Isolated Per-Release Origin\nClosed Resource Map + Strict CSP\nNo Direct Renderer Fetch"]
   Broker["Host Typed Data Broker\nBase Indexer · Scoped OPFS · Approved HTTPS"]
@@ -26,9 +26,10 @@ flowchart TB
 
 Core contract guarantees:
 - **Permanent digest immutability:** Once `registerApp(...)` succeeds, `integrity` and `manifestIntegrity` can never be overwritten. Attempting to re-register the same version reverts with `AppAlreadyRegistered`.
-- **Append-only mirrors:** Only `record.creator` can call `appendSources(appKey, newSources)` up to `MAX_SOURCES` (64). Duplicate or empty URIs revert with `DuplicateSource` or `EmptySource`.
+- **Append-only mirrors and bounded fields:** Only `record.creator` can call `appendSources(appKey, newSources)` up to `MAX_SOURCES` (64). Duplicate or empty URIs revert with `DuplicateSource` or `EmptySource`, and oversized metadata reverts with `FieldTooLarge` (`MAX_NAME_BYTES = 128`, `MAX_VERSION_BYTES = 64`, `MAX_SOURCE_BYTES = 512`, `MAX_DATA_BYTES = 16384`).
+- **Enumerable release history:** Every `(creator, appName)` tracks monotonic release keys readable through `releaseCount`, `getReleaseKeyAt`, `getReleaseAt`, and `getSourceAt`.
 - **Non-breaking advisories:** Only `record.creator` can call `updateMutableData(appKey, newMutableData)` to announce newer releases without altering existing pinned bytes.
-- **Strict SRI format validation:** Both `integrity` and `manifestIntegrity` must pass `_isValidSri` requiring a valid `sha384-` or `sha256-` base64 digest.
+- **Strict SRI format validation:** Both `integrity` and `manifestIntegrity` must pass `_isValidSri` requiring exact canonical `sha256-` (51 chars), `sha384-` (71 chars), or `sha512-` (95 chars) base64 digests with strict padding placement.
 
 ```solidity
 bytes32 appKey = entrypoint.registerApp(
@@ -69,9 +70,9 @@ export default defineConfig({
 ```
 
 During `sealDistDirectory(outDir, options)`:
-1. Every emitted file in `dist/` is hashed with Web Crypto `computeSri(bytes, "sha384")`.
+1. Every emitted file in `dist/` is walked with symlink refusal and hashed with Web Crypto `computeSri(bytes, "sha384")` (or `sha256` / `sha512`).
 2. `sealHtml` injects `integrity` and `crossorigin="anonymous"` on every `<script src>` and `<link rel="stylesheet|modulepreload|preload">`.
-3. Any inline `<script>`, external non-same-origin URL, or unlinked emitted stylesheet throws and aborts the build.
+3. Any inline `<script>`, duplicate critical attribute, external non-same-origin URL, external JS/MJS module specifier (`http:`, `https:`, `//`, `data:`), or unlinked emitted stylesheet throws and aborts the build.
 4. A sealed `<script type="importmap" data-stax-sri>` pins every emitted JS module.
 5. `sealManifest` re-hashes the sealed `/index.html`, builds the canonical sorted `AppManifest`, computes `manifestIntegrity`, and writes deterministic `dist/stax.json`.
 
@@ -109,12 +110,15 @@ During `sealDistDirectory(outDir, options)`:
 
 ```ts
 import { Effect } from "effect"
+import type { AppManifest, EthAddress } from "@stax/core"
 import { verifyManifest, verifyResourceBytes } from "@stax/integrity"
 
 const loadVerifiedAsset = (
   manifest: AppManifest,
   expectedAppName: string,
   expectedManifestDigest: string,
+  expectedCreator: EthAddress,
+  expectedAppVersion: string,
   path: string,
   bytes: Uint8Array
 ) =>
@@ -122,7 +126,8 @@ const loadVerifiedAsset = (
     const verifiedManifest = yield* verifyManifest(
       manifest,
       expectedAppName,
-      expectedManifestDigest
+      expectedManifestDigest,
+      { expectedCreator, expectedAppVersion }
     )
     return yield* verifyResourceBytes(verifiedManifest, path, bytes)
   })

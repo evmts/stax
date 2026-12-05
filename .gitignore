@@ -9,6 +9,7 @@ build/
 contracts/out/
 contracts/artifacts/
 contracts/cache/
+cache/
 formal/.lake/
 .DS_Store
 .env

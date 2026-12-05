@@ -6,9 +6,9 @@ Hosted compute on `stack.tevm.sh` uses pure prepaid on-chain metering on Base vi
 stateDiagram-v2
   [*] --> Free : depositEth() / depositToken(USDC)\n(exact-transfer delta check)
   Free --> [*] : withdraw(asset, amount)\n(bounded strictly to Free)
-  Free --> Reserved : openReservation(id, asset, maxAmount, expiry, claimWindow)\n(moves maxAmount Free -> Reserved)
-  Reserved --> Claimable : settleCumulative(id, newCumulative)\n(meterOperator only, monotonic, <= maxAmount,\nequal replay = 0 delta no-op)
-  Reserved --> Free : closeReservation(id) by operator\nOR reclaimExpired(id) permissionlessly\nstrictly after claimWindowEnd
+  Free --> Reserved : openReservation(id, asset, maxAmount, expiry, claimWindow)\n(payer-namespaced, moves maxAmount Free -> Reserved)
+  Reserved --> Claimable : settleCumulative(payer, id, newCumulative)\n(meterOperator only, monotonic, <= maxAmount,\nequal replay = 0 delta no-op)
+  Reserved --> Free : closeReservation(payer, id) by operator\nOR reclaimExpired(payer, id) permissionlessly\nstrictly after claimWindowEnd
   Claimable --> Treasury : claimFees(asset, to) by owner\n(never touches Free or Reserved)
 ```
 
@@ -34,7 +34,7 @@ Every deposit adds `amount` to `totalFreeBalance`. Every withdrawal subtracts `a
 
 `StaxBillingVault` supports native ETH (`depositEth()`, `depositEthFor(account)`, `receive()`) and allowlisted non-rebasing ERC-20 tokens (`depositToken(token, amount)`, `depositTokenFor(account, token, amount)`).
 
-To defend against fee-on-transfer or balance-mutating tokens, `_depositToken` measures `balanceOf(address(this))` immediately before and after `_safeTransferFrom`:
+To defend against fee-on-transfer, balance-mutating, or codeless tokens, `_depositToken` verifies `token.code.length > 0` (`InvalidToken`) and measures `balanceOf(address(this))` immediately before and after `_safeTransferFrom`:
 
 ```solidity
 uint256 balBefore = IERC20(token).balanceOf(address(this));
@@ -44,11 +44,13 @@ uint256 received = balAfter - balBefore;
 if (received != amount) revert FeeOnTransferUnsupported(token, amount, received);
 ```
 
+Outgoing token transfers (`_transferOut` in `withdraw`, `claimFees`, and `claimFeesAmount`) perform the symmetric vault-and-recipient balance delta check and revert with `FeeOnTransferNotSupported` if either side deviates by even 1 unit, protecting every other depositor's solvency.
+
 Delisting an asset via `setSupportedAsset(asset, false)` blocks new deposits and new reservations while preserving `withdraw`, `closeReservation`, `reclaimExpired`, and `claimFees` so no funds can ever be stranded.
 
 ## 3. Bounded Reservations and Monotonic Cumulative Settlement
 
-Before spinning up a hosted sandbox or metered edge job, the customer opens a bounded reservation:
+Before spinning up a hosted sandbox or metered edge job, the customer opens a payer-namespaced bounded reservation keyed by `computeReservationKey(payer, reservationId) = keccak256(abi.encode(payer, reservationId))` so no third party can front-run another customer's `reservationId`:
 
 ```solidity
 vault.openReservation(
@@ -60,9 +62,9 @@ vault.openReservation(
 );
 ```
 
-This locks `maxAmount` from `freeBalance` into `reservedBalance` and sets `claimWindowEnd = expiry + claimWindowSeconds`.
+This locks `maxAmount` from `freeBalance` into `reservedBalance`, enforces `MIN_CLAIM_WINDOW_SECONDS = 300` (`expiry >= block.timestamp + 300` and `claimWindowSeconds >= 300`), and sets `claimWindowEnd = expiry + claimWindowSeconds`.
 
-As compute runs, `meterOperator` submits cumulative usage totals through `settleCumulative(reservationId, newCumulativeAmount)`:
+As compute runs, `meterOperator` submits cumulative usage totals through `settleCumulative(payer, reservationId, newCumulativeAmount)`:
 - **Cap enforced:** `newCumulativeAmount > r.maxAmount` reverts with `ExceedsReservationMax`.
 - **Monotonicity enforced:** `newCumulativeAmount < r.settledAmount` reverts with `NonMonotonicSettlement`.
 - **Idempotent equal replay:** `newCumulativeAmount == r.settledAmount` returns `delta = 0` without mutating balances or emitting duplicate charges (proved in `settleCumulative_succeeds_then_replay_noop`).
@@ -71,7 +73,7 @@ As compute runs, `meterOperator` submits cumulative usage totals through `settle
 
 ## 4. Permissionless Post-Expiry Customer Reclaim
 
-If the `meterOperator` goes offline or fails to close a finished job, customer reserves cannot be trapped. Strictly after `block.timestamp > r.claimWindowEnd`, **any caller** (including the customer or a keeper) can invoke `reclaimExpired(reservationId)` or `closeReservation(reservationId)`:
+If the `meterOperator` goes offline or fails to close a finished job, customer reserves cannot be trapped. Strictly after `block.timestamp > r.claimWindowEnd`, **any caller** (including the customer or a keeper) can invoke `reclaimExpired(payer, reservationId)` or `closeReservation(payer, reservationId)`:
 
 - Marks `r.closed = true`.
 - Refunds `refunded = r.maxAmount - r.settledAmount` from `reservedBalance` back to `freeBalance`.
@@ -92,7 +94,8 @@ Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves thi
 ## 6. Reentrancy and Access Control Guards
 
 - Every value-moving entrypoint (`receive`, `depositEth`, `depositEthFor`, `depositToken`, `depositTokenFor`, `withdraw`, `openReservation`, `settleCumulative`, `closeReservation`, `reclaimExpired`, `claimFees`, `claimFeesAmount`) is guarded by `nonReentrant` and follows checks-effects-interactions before external calls.
-- `claimFees` and `claimFeesAmount` reject `address(0)` (`ZeroAddress`) and `address(this)` (`InvalidRecipient`).
+- Ownership rotation uses explicit two-step transfer (`transferOwnership(newOwner)` followed by `acceptOwnership()` from `pendingOwner`) so an accidental address typo can never brick vault administration.
+- `withdraw`, `claimFees`, and `claimFeesAmount` reject `address(0)` (`ZeroAddress`) and `address(this)` (`InvalidRecipient`).
 - All invariants are continuously verified by `contracts/test/StaxBillingVault.t.sol`, `contracts/test/StaxBillingVaultInvariant.t.sol`, and `formal/StaxFormal/BillingVault.lean`.
 
 ## Related Guides

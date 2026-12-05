@@ -22,7 +22,7 @@ flowchart TB
 
 ## 1. Lean 4 Formal Proof Architecture (`formal/StaxFormal/`)
 
-All formal proofs compile under Lean 4.32 (`formal/lean-toolchain`) with **zero `sorry` placeholders**. Run the full formal check with:
+All formal proofs compile under Lean 4.32 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (115 named theorems across 6 modules). Run the full formal check with:
 
 ```bash
 bun run test:formal
@@ -30,7 +30,7 @@ bun run test:formal
 
 | Lean Module | Production Target | Key Machine-Checked Invariants |
 | --- | --- | --- |
-| `StaxFormal.Integrity` | `@stax/integrity` | `unlisted_path_rejected`, `digest_mismatch_rejected`, `selfClaim_mismatch_rejected`, `insert_verified_preserves_cache_sound`, `cached_bytes_satisfy_verifyResource` |
+| `StaxFormal.Integrity` | `@stax/integrity` | `verifyManifest_ok_iff`, `verifyResource_ok_iff`, `verifyResource_injective_unique`, `tampered_bytes_rejected`, `insert_verified_preserves_cache_sound`, `cached_bytes_unique_under_injective_hash`, `insertAllVerified_preserves_cache_sound`, `insertAllVerified_fails_if_any_entry_fails` |
 | `StaxFormal.Capabilities` | `@stax/services`, `@stax/mcp` | `personOnly_rejects_agent`, `user_always_authorized`, `intersect_mem_iff` (`manifest ∩ userApproved`), `revoke_removes_capability` |
 | `StaxFormal.BillingVault` | `StaxBillingVault.sol` | `deposit_conserves_three_buckets`, `withdraw_never_touches_reserved_or_claimable`, `openReservation_conserves_three_buckets`, `settleCumulative_succeeds_then_replay_noop`, `closeReservation_permissionless_reclaim_after_window` |
 | `StaxFormal.NodeRouter` | `@stax/node` | Fork reads never leak mutable accounts or post-fork blocks to `upstream_rpc`, immutable bytecode survives epoch advances |
@@ -39,13 +39,17 @@ bun run test:formal
 
 ## 2. Native `stax-oracle` Differential Fuzzing
 
-Lean 4 functions in `formal/StaxFormal/` are pure executable definitions (`verifyManifest`, `verifyResource`, `authorize`, `settleCumulative`, `closeReservation`, `routeNodeRead`). Compiling an executable Lean differential oracle (`formal/.lake/build/bin/stax-oracle`) lets property fuzzers generate random transition sequences, feed identical JSON inputs to both the TypeScript/Solidity runtime and the Lean oracle, and assert exact result parity across every step.
+Lean 4 functions in `formal/StaxFormal/` are pure executable definitions (`verifyManifest`, `verifyResource`, `authorize`, `settleCumulative`, `closeReservation`, `routeNodeRead`). Compiling an executable Lean differential oracle (`formal/.lake/build/bin/stax-oracle`) lets property fuzzers generate random transition sequences, feed identical JSON inputs to both the TypeScript/Solidity runtime and the Lean oracle, and assert exact result parity across every step:
+
+```bash
+bun test scripts/diff-oracle.test.ts
+```
 
 `.agents/uphill/metrics/verification.mjs` checks `formal/.lake/build/bin/stax-oracle` whenever an oracle target is declared in `formal/lakefile.toml` and verifies zero `sorry`s across every `.lean` module.
 
 ## 3. Foundry Unit, Fuzz and Stateful Handler Invariants
 
-Contract suites live under `contracts/test/` and compile with `solc 0.8.28`, `via_ir = true`, and `fuzz.runs = 256` (`contracts/foundry.toml`):
+Contract suites live under `contracts/test/` and compile with `solc 0.8.28`, `via_ir = true`, and `fuzz.runs = 256` (`contracts/foundry.toml`, 33 tests including 6 stateless fuzz functions and 6 stateful invariants):
 
 ```bash
 bun run test:contracts

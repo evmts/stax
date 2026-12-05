@@ -37,6 +37,12 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
+      - name: Build host and marketing site
+        run: pnpm run build:host && pnpm run build:site
+
+      - name: Run Uphill security and documentation checks
+        run: node .agents/uphill/metrics/security.mjs && node .agents/uphill/metrics/documentation.mjs
+
   contracts:
     name: Foundry Contracts
     runs-on: ubuntu-latest

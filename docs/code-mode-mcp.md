@@ -8,15 +8,15 @@ sequenceDiagram
   participant Auth as McpAuthService (packages/mcp/src/auth.ts)
   actor Agent as BYOA Coding Agent
   participant MCP as Code-Mode MCP Server (single run tool)
-  participant Box as Bounded Sandbox (QuickJS / Isolated Realm)
+  participant Box as Disposable Worker + vm Sandbox (no codegen/WASM)
   participant Host as Effect Host Flows
 
   Human->>Auth: mintOtc(issuer, tenant, tier, scopes)
   Auth-->>Human: Single-use smotc_ code (5m default TTL)
   Human->>Agent: Paste smotc_ code once
-  Agent->>Auth: redeemOtc(smotc_)
+  Agent->>Auth: POST /mcp/auth/redeem (smotc_)
   Auth-->>Agent: Scoped 8h sme_ Bearer token (replay -> 409 OtcReplayError)
-  Agent->>MCP: POST /mcp tools/call { name: "run", code }
+  Agent->>MCP: POST /mcp or /api/mcp tools/call { name: "run", code }
   MCP->>Auth: verifyBearer(sme_, requiredScope)
   MCP->>Box: Execute bounded script (<= 32 KB, <= 32 calls, 2s timeout)
   Box->>Host: await ctx.call(flowName, primitiveJson)
@@ -64,9 +64,9 @@ return done({ wikiCount: wiki.pages.length, target: read.target, appId: plan.app
 
 Every payload entering `ctx.call` and every value returned from `done(value)` passes through `assertSafeJsonValue(value)` in `packages/mcp/src/server.ts`.
 
-Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the QuickJS / sandbox boundary.
+Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the sandbox boundary.
 
-The sandbox realm strips host globals (`fetch`, filesystem, `process`, module loaders, dynamic codegen strings and WASM compilation) so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
+Each `run` cell executes inside a disposable `node:worker_threads` Worker containing an isolated `node:vm` context with `codeGeneration: { strings: false, wasm: false }` and zero host globals (`fetch`, filesystem, `process`, module loaders), terminating infinite loops or hangs strictly on timeout so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
 
 ## 3. Single-Use `smotc_` Auth, `sme_` Bearer Tokens and Attenuation
 
@@ -74,11 +74,11 @@ The sandbox realm strips host globals (`fetch`, filesystem, `process`, module lo
 
 1. **Mint single-use OTC (`mintOtc`):** Generates a high-entropy `smotc_` one-time code stored strictly as a SHA-256 digest (`sha256Hex`). Default TTL is 5 minutes (`DEFAULT_OTC_TTL_MS`), capped at 24 hours (`MAX_OTC_TTL_MS`).
 2. **Redeem once (`redeemOtc`):** Exchanges `smotc_` for a scoped `sme_` Bearer token (`DEFAULT_BEARER_TTL_MS = 8 hours`). A second redemption of the same code unconditionally fails with HTTP 409 `OtcReplayError`. Expired codes fail with HTTP 401 `OtcExpiredError`.
-3. **Scope attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes and a TTL no longer than the parent's remaining lifetime. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
+3. **Scope and expiry attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes, a TTL strictly bounded by the parent's remaining lifetime (otherwise `DelegationExpiryExceededError`), and maximum chain depth `MAX_DELEGATION_DEPTH = 8`. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
 4. **Trust tier sanitization (`sanitizeMcpScopes`):**
    - `PERSON_ONLY_SCOPE` (`"person:only"`) is stripped from agent-redeemable tokens.
    - `untrusted:contributor` tokens unconditionally strip `CONTRIBUTOR_FORBIDDEN_SCOPES` (`"person:only"`, `"cache:write"`, `"artifact:write"`).
-5. **Instant revocation (`revokeToken`):** Invalidates a token ID immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
+5. **Instant cascade revocation (`revokeToken`):** Invalidates a token ID and all delegated descendants immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
 
 ```ts
 import { Effect } from "effect"
@@ -123,7 +123,7 @@ When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow
 ## 5. Running Locally vs Hosted
 
 - **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
-- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` handles JSON-RPC 2.0 `POST` requests (`initialize`, `ping`, `tools/list`, `tools/call`) and returns HTTP 202 for notifications.
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
 
 ## Related Guides
 

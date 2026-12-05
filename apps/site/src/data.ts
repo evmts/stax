@@ -299,7 +299,7 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
 export const SPEC_LEDGER: ReadonlyArray<SpecLedgerRow> = [
   {
     label: "Formal proofs",
-    metric: "6 Lean 4 modules · 107 theorems · 0 sorrys",
+    metric: "6 Lean 4 modules · 115 theorems · 0 sorrys",
     detail: "Integrity, Capabilities, BillingVault, NodeRouter, SyncJournal, and McpAuth checked with -DwarningAsError=true.",
   },
   {
@@ -309,8 +309,8 @@ export const SPEC_LEDGER: ReadonlyArray<SpecLedgerRow> = [
   },
   {
     label: "Base contracts",
-    metric: "30 Foundry tests · 49,152 invariant calls",
-    detail: "AppEntrypoint.sol (SHA-384 release pinning) and StaxBillingVault.sol (3-bucket escrow conservation, 0 reverts).",
+    metric: "33 Foundry tests · 49,152 invariant calls",
+    detail: "AppEntrypoint.sol (SHA-256/384/512 release pinning) and StaxBillingVault.sol (3-bucket escrow conservation, 0 reverts).",
   },
   {
     label: "Local EVM engines",

@@ -191,7 +191,7 @@ flowchart TB
   L1["Ethereum L1 Finality -> Base State Root"]
   Entry["AppEntrypoint.sol on Base\n(creator, appName, appVersion) ->\nintegrity + manifestIntegrity + sources[]"]
   Mirrors["Untrusted Mirrors\nHTTPS CDN, IPFS, Arweave, Local Cache"]
-  Verifier["@stax/integrity Hard-Fail Verifier\nverifyManifest() + verifyResourceBytes()\nSHA-384 / SHA-256 via Web Crypto"]
+  Verifier["@stax/integrity Hard-Fail Verifier\nverifyManifest() + verifyResourceBytes()\nSHA-384 / SHA-256 / SHA-512 via Web Crypto"]
   Block["Hard-Fail Block Screen\nRESOLUTION_FAILED\nMANIFEST_INVALID\nINTEGRITY_MISMATCH\n(Zero Proceed Button)"]
   View["Isolated Per-Release Origin\nClosed Resource Map + Strict CSP\nNo Direct Renderer Fetch"]
   Broker["Host Typed Data Broker\nBase Indexer · Scoped OPFS · Approved HTTPS"]
@@ -210,9 +210,10 @@ flowchart TB
 
 Core contract guarantees:
 - **Permanent digest immutability:** Once `registerApp(...)` succeeds, `integrity` and `manifestIntegrity` can never be overwritten. Attempting to re-register the same version reverts with `AppAlreadyRegistered`.
-- **Append-only mirrors:** Only `record.creator` can call `appendSources(appKey, newSources)` up to `MAX_SOURCES` (64). Duplicate or empty URIs revert with `DuplicateSource` or `EmptySource`.
+- **Append-only mirrors and bounded fields:** Only `record.creator` can call `appendSources(appKey, newSources)` up to `MAX_SOURCES` (64). Duplicate or empty URIs revert with `DuplicateSource` or `EmptySource`, and oversized metadata reverts with `FieldTooLarge` (`MAX_NAME_BYTES = 128`, `MAX_VERSION_BYTES = 64`, `MAX_SOURCE_BYTES = 512`, `MAX_DATA_BYTES = 16384`).
+- **Enumerable release history:** Every `(creator, appName)` tracks monotonic release keys readable through `releaseCount`, `getReleaseKeyAt`, `getReleaseAt`, and `getSourceAt`.
 - **Non-breaking advisories:** Only `record.creator` can call `updateMutableData(appKey, newMutableData)` to announce newer releases without altering existing pinned bytes.
-- **Strict SRI format validation:** Both `integrity` and `manifestIntegrity` must pass `_isValidSri` requiring a valid `sha384-` or `sha256-` base64 digest.
+- **Strict SRI format validation:** Both `integrity` and `manifestIntegrity` must pass `_isValidSri` requiring exact canonical `sha256-` (51 chars), `sha384-` (71 chars), or `sha512-` (95 chars) base64 digests with strict padding placement.
 
 ```solidity
 bytes32 appKey = entrypoint.registerApp(
@@ -253,9 +254,9 @@ export default defineConfig({
 ```
 
 During `sealDistDirectory(outDir, options)`:
-1. Every emitted file in `dist/` is hashed with Web Crypto `computeSri(bytes, "sha384")`.
+1. Every emitted file in `dist/` is walked with symlink refusal and hashed with Web Crypto `computeSri(bytes, "sha384")` (or `sha256` / `sha512`).
 2. `sealHtml` injects `integrity` and `crossorigin="anonymous"` on every `<script src>` and `<link rel="stylesheet|modulepreload|preload">`.
-3. Any inline `<script>`, external non-same-origin URL, or unlinked emitted stylesheet throws and aborts the build.
+3. Any inline `<script>`, duplicate critical attribute, external non-same-origin URL, external JS/MJS module specifier (`http:`, `https:`, `//`, `data:`), or unlinked emitted stylesheet throws and aborts the build.
 4. A sealed `<script type="importmap" data-stax-sri>` pins every emitted JS module.
 5. `sealManifest` re-hashes the sealed `/index.html`, builds the canonical sorted `AppManifest`, computes `manifestIntegrity`, and writes deterministic `dist/stax.json`.
 
@@ -293,12 +294,15 @@ During `sealDistDirectory(outDir, options)`:
 
 ```ts
 import { Effect } from "effect"
+import type { AppManifest, EthAddress } from "@stax/core"
 import { verifyManifest, verifyResourceBytes } from "@stax/integrity"
 
 const loadVerifiedAsset = (
   manifest: AppManifest,
   expectedAppName: string,
   expectedManifestDigest: string,
+  expectedCreator: EthAddress,
+  expectedAppVersion: string,
   path: string,
   bytes: Uint8Array
 ) =>
@@ -306,7 +310,8 @@ const loadVerifiedAsset = (
     const verifiedManifest = yield* verifyManifest(
       manifest,
       expectedAppName,
-      expectedManifestDigest
+      expectedManifestDigest,
+      { expectedCreator, expectedAppVersion }
     )
     return yield* verifyResourceBytes(verifiedManifest, path, bytes)
   })
@@ -567,15 +572,15 @@ sequenceDiagram
   participant Auth as McpAuthService (packages/mcp/src/auth.ts)
   actor Agent as BYOA Coding Agent
   participant MCP as Code-Mode MCP Server (single run tool)
-  participant Box as Bounded Sandbox (QuickJS / Isolated Realm)
+  participant Box as Disposable Worker + vm Sandbox (no codegen/WASM)
   participant Host as Effect Host Flows
 
   Human->>Auth: mintOtc(issuer, tenant, tier, scopes)
   Auth-->>Human: Single-use smotc_ code (5m default TTL)
   Human->>Agent: Paste smotc_ code once
-  Agent->>Auth: redeemOtc(smotc_)
+  Agent->>Auth: POST /mcp/auth/redeem (smotc_)
   Auth-->>Agent: Scoped 8h sme_ Bearer token (replay -> 409 OtcReplayError)
-  Agent->>MCP: POST /mcp tools/call { name: "run", code }
+  Agent->>MCP: POST /mcp or /api/mcp tools/call { name: "run", code }
   MCP->>Auth: verifyBearer(sme_, requiredScope)
   MCP->>Box: Execute bounded script (<= 32 KB, <= 32 calls, 2s timeout)
   Box->>Host: await ctx.call(flowName, primitiveJson)
@@ -623,9 +628,9 @@ return done({ wikiCount: wiki.pages.length, target: read.target, appId: plan.app
 
 Every payload entering `ctx.call` and every value returned from `done(value)` passes through `assertSafeJsonValue(value)` in `packages/mcp/src/server.ts`.
 
-Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the QuickJS / sandbox boundary.
+Why this matters: live JavaScript objects, getters, symbols, functions, cyclic references, `__proto__` pollution keys, and host prototypes can escape a sandbox or execute outside the step budget. Any non-primitive or unsafe object triggers `UnsafeJsonBoundaryError` before crossing the sandbox boundary.
 
-The sandbox realm strips host globals (`fetch`, filesystem, `process`, module loaders, dynamic codegen strings and WASM compilation) so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
+Each `run` cell executes inside a disposable `node:worker_threads` Worker containing an isolated `node:vm` context with `codeGeneration: { strings: false, wasm: false }` and zero host globals (`fetch`, filesystem, `process`, module loaders), terminating infinite loops or hangs strictly on timeout so untrusted agent scripts cannot touch host resources outside explicit `ctx.call` flows.
 
 ## 3. Single-Use `smotc_` Auth, `sme_` Bearer Tokens and Attenuation
 
@@ -633,11 +638,11 @@ The sandbox realm strips host globals (`fetch`, filesystem, `process`, module lo
 
 1. **Mint single-use OTC (`mintOtc`):** Generates a high-entropy `smotc_` one-time code stored strictly as a SHA-256 digest (`sha256Hex`). Default TTL is 5 minutes (`DEFAULT_OTC_TTL_MS`), capped at 24 hours (`MAX_OTC_TTL_MS`).
 2. **Redeem once (`redeemOtc`):** Exchanges `smotc_` for a scoped `sme_` Bearer token (`DEFAULT_BEARER_TTL_MS = 8 hours`). A second redemption of the same code unconditionally fails with HTTP 409 `OtcReplayError`. Expired codes fail with HTTP 401 `OtcExpiredError`.
-3. **Scope attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes and a TTL no longer than the parent's remaining lifetime. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
+3. **Scope and expiry attenuation (`delegateToken`):** A parent token can mint a child token only with a subset of its own scopes, a TTL strictly bounded by the parent's remaining lifetime (otherwise `DelegationExpiryExceededError`), and maximum chain depth `MAX_DELEGATION_DEPTH = 8`. Any attempt to add an unheld scope fails with HTTP 403 `ScopeEscalationError`.
 4. **Trust tier sanitization (`sanitizeMcpScopes`):**
    - `PERSON_ONLY_SCOPE` (`"person:only"`) is stripped from agent-redeemable tokens.
    - `untrusted:contributor` tokens unconditionally strip `CONTRIBUTOR_FORBIDDEN_SCOPES` (`"person:only"`, `"cache:write"`, `"artifact:write"`).
-5. **Instant revocation (`revokeToken`):** Invalidates a token ID immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
+5. **Instant cascade revocation (`revokeToken`):** Invalidates a token ID and all delegated descendants immediately so subsequent `verifyBearer` calls fail with `BearerRevokedError`.
 
 ```ts
 import { Effect } from "effect"
@@ -682,7 +687,7 @@ When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow
 ## 5. Running Locally vs Hosted
 
 - **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
-- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` handles JSON-RPC 2.0 `POST` requests (`initialize`, `ping`, `tools/list`, `tools/call`) and returns HTTP 202 for notifications.
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
 
 ## Related Guides
 
@@ -719,7 +724,7 @@ flowchart TB
 
 ## 1. Lean 4 Formal Proof Architecture (`formal/StaxFormal/`)
 
-All formal proofs compile under Lean 4.32 (`formal/lean-toolchain`) with **zero `sorry` placeholders**. Run the full formal check with:
+All formal proofs compile under Lean 4.32 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (115 named theorems across 6 modules). Run the full formal check with:
 
 ```bash
 bun run test:formal
@@ -727,7 +732,7 @@ bun run test:formal
 
 | Lean Module | Production Target | Key Machine-Checked Invariants |
 | --- | --- | --- |
-| `StaxFormal.Integrity` | `@stax/integrity` | `unlisted_path_rejected`, `digest_mismatch_rejected`, `selfClaim_mismatch_rejected`, `insert_verified_preserves_cache_sound`, `cached_bytes_satisfy_verifyResource` |
+| `StaxFormal.Integrity` | `@stax/integrity` | `verifyManifest_ok_iff`, `verifyResource_ok_iff`, `verifyResource_injective_unique`, `tampered_bytes_rejected`, `insert_verified_preserves_cache_sound`, `cached_bytes_unique_under_injective_hash`, `insertAllVerified_preserves_cache_sound`, `insertAllVerified_fails_if_any_entry_fails` |
 | `StaxFormal.Capabilities` | `@stax/services`, `@stax/mcp` | `personOnly_rejects_agent`, `user_always_authorized`, `intersect_mem_iff` (`manifest ∩ userApproved`), `revoke_removes_capability` |
 | `StaxFormal.BillingVault` | `StaxBillingVault.sol` | `deposit_conserves_three_buckets`, `withdraw_never_touches_reserved_or_claimable`, `openReservation_conserves_three_buckets`, `settleCumulative_succeeds_then_replay_noop`, `closeReservation_permissionless_reclaim_after_window` |
 | `StaxFormal.NodeRouter` | `@stax/node` | Fork reads never leak mutable accounts or post-fork blocks to `upstream_rpc`, immutable bytecode survives epoch advances |
@@ -736,13 +741,17 @@ bun run test:formal
 
 ## 2. Native `stax-oracle` Differential Fuzzing
 
-Lean 4 functions in `formal/StaxFormal/` are pure executable definitions (`verifyManifest`, `verifyResource`, `authorize`, `settleCumulative`, `closeReservation`, `routeNodeRead`). Compiling an executable Lean differential oracle (`formal/.lake/build/bin/stax-oracle`) lets property fuzzers generate random transition sequences, feed identical JSON inputs to both the TypeScript/Solidity runtime and the Lean oracle, and assert exact result parity across every step.
+Lean 4 functions in `formal/StaxFormal/` are pure executable definitions (`verifyManifest`, `verifyResource`, `authorize`, `settleCumulative`, `closeReservation`, `routeNodeRead`). Compiling an executable Lean differential oracle (`formal/.lake/build/bin/stax-oracle`) lets property fuzzers generate random transition sequences, feed identical JSON inputs to both the TypeScript/Solidity runtime and the Lean oracle, and assert exact result parity across every step:
+
+```bash
+bun test scripts/diff-oracle.test.ts
+```
 
 `.agents/uphill/metrics/verification.mjs` checks `formal/.lake/build/bin/stax-oracle` whenever an oracle target is declared in `formal/lakefile.toml` and verifies zero `sorry`s across every `.lean` module.
 
 ## 3. Foundry Unit, Fuzz and Stateful Handler Invariants
 
-Contract suites live under `contracts/test/` and compile with `solc 0.8.28`, `via_ir = true`, and `fuzz.runs = 256` (`contracts/foundry.toml`):
+Contract suites live under `contracts/test/` and compile with `solc 0.8.28`, `via_ir = true`, and `fuzz.runs = 256` (`contracts/foundry.toml`, 33 tests including 6 stateless fuzz functions and 6 stateful invariants):
 
 ```bash
 bun run test:contracts
@@ -816,9 +825,9 @@ Hosted compute on `stack.tevm.sh` uses pure prepaid on-chain metering on Base vi
 stateDiagram-v2
   [*] --> Free : depositEth() / depositToken(USDC)\n(exact-transfer delta check)
   Free --> [*] : withdraw(asset, amount)\n(bounded strictly to Free)
-  Free --> Reserved : openReservation(id, asset, maxAmount, expiry, claimWindow)\n(moves maxAmount Free -> Reserved)
-  Reserved --> Claimable : settleCumulative(id, newCumulative)\n(meterOperator only, monotonic, <= maxAmount,\nequal replay = 0 delta no-op)
-  Reserved --> Free : closeReservation(id) by operator\nOR reclaimExpired(id) permissionlessly\nstrictly after claimWindowEnd
+  Free --> Reserved : openReservation(id, asset, maxAmount, expiry, claimWindow)\n(payer-namespaced, moves maxAmount Free -> Reserved)
+  Reserved --> Claimable : settleCumulative(payer, id, newCumulative)\n(meterOperator only, monotonic, <= maxAmount,\nequal replay = 0 delta no-op)
+  Reserved --> Free : closeReservation(payer, id) by operator\nOR reclaimExpired(payer, id) permissionlessly\nstrictly after claimWindowEnd
   Claimable --> Treasury : claimFees(asset, to) by owner\n(never touches Free or Reserved)
 ```
 
@@ -844,7 +853,7 @@ Every deposit adds `amount` to `totalFreeBalance`. Every withdrawal subtracts `a
 
 `StaxBillingVault` supports native ETH (`depositEth()`, `depositEthFor(account)`, `receive()`) and allowlisted non-rebasing ERC-20 tokens (`depositToken(token, amount)`, `depositTokenFor(account, token, amount)`).
 
-To defend against fee-on-transfer or balance-mutating tokens, `_depositToken` measures `balanceOf(address(this))` immediately before and after `_safeTransferFrom`:
+To defend against fee-on-transfer, balance-mutating, or codeless tokens, `_depositToken` verifies `token.code.length > 0` (`InvalidToken`) and measures `balanceOf(address(this))` immediately before and after `_safeTransferFrom`:
 
 ```solidity
 uint256 balBefore = IERC20(token).balanceOf(address(this));
@@ -854,11 +863,13 @@ uint256 received = balAfter - balBefore;
 if (received != amount) revert FeeOnTransferUnsupported(token, amount, received);
 ```
 
+Outgoing token transfers (`_transferOut` in `withdraw`, `claimFees`, and `claimFeesAmount`) perform the symmetric vault-and-recipient balance delta check and revert with `FeeOnTransferNotSupported` if either side deviates by even 1 unit, protecting every other depositor's solvency.
+
 Delisting an asset via `setSupportedAsset(asset, false)` blocks new deposits and new reservations while preserving `withdraw`, `closeReservation`, `reclaimExpired`, and `claimFees` so no funds can ever be stranded.
 
 ## 3. Bounded Reservations and Monotonic Cumulative Settlement
 
-Before spinning up a hosted sandbox or metered edge job, the customer opens a bounded reservation:
+Before spinning up a hosted sandbox or metered edge job, the customer opens a payer-namespaced bounded reservation keyed by `computeReservationKey(payer, reservationId) = keccak256(abi.encode(payer, reservationId))` so no third party can front-run another customer's `reservationId`:
 
 ```solidity
 vault.openReservation(
@@ -870,9 +881,9 @@ vault.openReservation(
 );
 ```
 
-This locks `maxAmount` from `freeBalance` into `reservedBalance` and sets `claimWindowEnd = expiry + claimWindowSeconds`.
+This locks `maxAmount` from `freeBalance` into `reservedBalance`, enforces `MIN_CLAIM_WINDOW_SECONDS = 300` (`expiry >= block.timestamp + 300` and `claimWindowSeconds >= 300`), and sets `claimWindowEnd = expiry + claimWindowSeconds`.
 
-As compute runs, `meterOperator` submits cumulative usage totals through `settleCumulative(reservationId, newCumulativeAmount)`:
+As compute runs, `meterOperator` submits cumulative usage totals through `settleCumulative(payer, reservationId, newCumulativeAmount)`:
 - **Cap enforced:** `newCumulativeAmount > r.maxAmount` reverts with `ExceedsReservationMax`.
 - **Monotonicity enforced:** `newCumulativeAmount < r.settledAmount` reverts with `NonMonotonicSettlement`.
 - **Idempotent equal replay:** `newCumulativeAmount == r.settledAmount` returns `delta = 0` without mutating balances or emitting duplicate charges (proved in `settleCumulative_succeeds_then_replay_noop`).
@@ -881,7 +892,7 @@ As compute runs, `meterOperator` submits cumulative usage totals through `settle
 
 ## 4. Permissionless Post-Expiry Customer Reclaim
 
-If the `meterOperator` goes offline or fails to close a finished job, customer reserves cannot be trapped. Strictly after `block.timestamp > r.claimWindowEnd`, **any caller** (including the customer or a keeper) can invoke `reclaimExpired(reservationId)` or `closeReservation(reservationId)`:
+If the `meterOperator` goes offline or fails to close a finished job, customer reserves cannot be trapped. Strictly after `block.timestamp > r.claimWindowEnd`, **any caller** (including the customer or a keeper) can invoke `reclaimExpired(payer, reservationId)` or `closeReservation(payer, reservationId)`:
 
 - Marks `r.closed = true`.
 - Refunds `refunded = r.maxAmount - r.settledAmount` from `reservedBalance` back to `freeBalance`.
@@ -902,7 +913,8 @@ Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves thi
 ## 6. Reentrancy and Access Control Guards
 
 - Every value-moving entrypoint (`receive`, `depositEth`, `depositEthFor`, `depositToken`, `depositTokenFor`, `withdraw`, `openReservation`, `settleCumulative`, `closeReservation`, `reclaimExpired`, `claimFees`, `claimFeesAmount`) is guarded by `nonReentrant` and follows checks-effects-interactions before external calls.
-- `claimFees` and `claimFeesAmount` reject `address(0)` (`ZeroAddress`) and `address(this)` (`InvalidRecipient`).
+- Ownership rotation uses explicit two-step transfer (`transferOwnership(newOwner)` followed by `acceptOwnership()` from `pendingOwner`) so an accidental address typo can never brick vault administration.
+- `withdraw`, `claimFees`, and `claimFeesAmount` reject `address(0)` (`ZeroAddress`) and `address(this)` (`InvalidRecipient`).
 - All invariants are continuously verified by `contracts/test/StaxBillingVault.t.sol`, `contracts/test/StaxBillingVaultInvariant.t.sol`, and `formal/StaxFormal/BillingVault.lean`.
 
 ## Related Guides
