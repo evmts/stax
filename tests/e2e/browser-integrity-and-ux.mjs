@@ -98,11 +98,11 @@ async function runScenario(
   await cp(dist, dir, { recursive: true })
   await tamperFn((relPath) => join(dir, relPath.replace(/^\/+/, "")))
   const server = await serveDir(dir)
-  const context = await browser.newContext({
-    viewport: options.viewport,
-    colorScheme: options.colorScheme,
-    reducedMotion: "reduce",
-  })
+    const context = await browser.newContext({
+      viewport: options.viewport,
+      colorScheme: options.colorScheme,
+      reducedMotion: options.reducedMotion ?? "reduce",
+    })
   try {
     const page = await context.newPage()
     await checkFn({ page, context, url: server.url })
@@ -468,6 +468,40 @@ try {
       if (shotDir) await page.screenshot({ path: join(shotDir, "v4-mobile-390.png") })
     },
     { viewport: { width: 390, height: 844 }, colorScheme: "light" },
+  )
+
+  // 8. Choreographed CSS Motion Check (normal reducedMotion: "no-preference" verifies live animations & transitions)
+  await runScenario(
+    "Choreographed CSS animations fire on opening, JIT card materialization, rising sheets, and Night mode",
+    async () => {},
+    async ({ page, url }) => {
+      await page.goto(url, { waitUntil: "networkidle" })
+      await page.locator(".stax-shell").waitFor()
+      const titleAnim = await page.evaluate(() => getComputedStyle(document.querySelector(".stax-title")).animationName)
+      assert.equal(titleAnim, "stax-opening-in", "Second-0 headline must animate in with stax-opening-in")
+
+      await page.locator("[data-start-practice]").click()
+      await page.locator("[data-build-custom-swap]").click()
+      await page.locator('[data-frame-id="custom-swap-main"]').waitFor()
+      const cardAnim = await page.evaluate(
+        () => getComputedStyle(document.querySelector('[data-frame-id="custom-swap-main"]')).animationName,
+      )
+      assert.equal(cardAnim, "stax-card-materialize", "JIT swap card must materialize with stax-card-materialize")
+
+      await page.locator("[data-preview-swap]").click()
+      await page.locator(".stax-wallet-drawer").waitFor()
+      const sheetAnim = await page.evaluate(
+        () => getComputedStyle(document.querySelector(".stax-wallet-drawer")).animationName,
+      )
+      assert.equal(sheetAnim, "stax-sheet-rise", "Approval sheet must rise with stax-sheet-rise")
+
+      await page.keyboard.press("Escape")
+      await page.locator('input[name="composer"]').fill("/theme")
+      await page.keyboard.press("Enter")
+      await page.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v5-custom-swap-night.png") })
+    },
+    { viewport: { width: 1280, height: 860 }, colorScheme: "light", reducedMotion: "no-preference" },
   )
 
   console.log(`PASS Stax Chromium SRI + E2E (${passed.length} scenarios): ${passed.join(" | ")}`)

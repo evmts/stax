@@ -41,7 +41,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
       .class("stax-frame-body")
       .on("submit", HostMsg.RequestSwapPreview({ isTip: false }))
       .children(
-        h.div.class("stax-flat-row").children(
+        h.div.class("stax-flat-row", "stax-swap-pay-row").children(
           h.label.class("stax-row-label").attr("for", `swap-in-${frame.id}`).children("You pay"),
           h.input
             .class("stax-figure-input")
@@ -56,8 +56,9 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
             h.div.children("ETH"),
             h.div.class("stax-row-avail").attr("data-eth-balance", "").children(`${ethAvail} available`),
           ),
+          h.span.class("stax-swap-bridge").attr("aria-hidden", "true").children("\u2193"),
         ),
-        h.div.class("stax-flat-row").children(
+        h.div.class("stax-flat-row", "stax-swap-get-row").children(
           h.span.class("stax-row-label").children("You get"),
           h.span.class("stax-figure").attr("data-swap-quote", "").children(quote),
           h.div.class("stax-row-unit").children(
@@ -87,7 +88,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
       .class("stax-frame-body")
       .on("submit", HostMsg.RequestSwapPreview({ isTip: false }))
       .children(
-        h.div.class("stax-flat-row").children(
+        h.div.class("stax-flat-row", "stax-swap-pay-row").children(
           h.label.class("stax-row-label").attr("for", `swap-in-${frame.id}`).children("You pay"),
           h.div.class("stax-value-stack").children(
             h.input
@@ -99,7 +100,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
               .attr("aria-label", "ETH amount to swap")
               .value(model.swapAmountEth)
               .on("input", ({ value }) => HostMsg.UpdateSwapInput({ amountEth: value })),
-            h.div.class("stax-chip-group").children(
+            h.div.class("stax-segmented").children(
               ...QUICK_ETH_PRESETS.map((amt) =>
                 h.button
                   .class("stax-chip-btn")
@@ -115,8 +116,9 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
             h.div.children("ETH"),
             h.div.class("stax-row-avail").attr("data-eth-balance", "").children(`${ethAvail} available`),
           ),
+          h.span.class("stax-swap-bridge").attr("aria-hidden", "true").children("\u2193"),
         ),
-        h.div.class("stax-flat-row").children(
+        h.div.class("stax-flat-row", "stax-swap-get-row").children(
           h.span.class("stax-row-label").children("You get"),
           h.div.class("stax-value-stack").children(
             h.span.class("stax-figure").attr("data-swap-quote", "").children(quote),
@@ -129,7 +131,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
         ),
         h.div.class("stax-flat-row").children(
           h.span.class("stax-row-label").children("Max slippage"),
-          h.div.class("stax-chip-group").children(
+          h.div.class("stax-segmented").children(
             ...SLIPPAGE_OPTIONS.map((opt) =>
               h.button
                 .class("stax-chip-btn")
@@ -325,6 +327,7 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
   return h.section
     .class("stax-frame-shell")
     .attr("data-frame-id", frame.id)
+    .attr("data-kind", frame.kind)
     .attr("data-mount-key", frame.mountKey)
     .attr("data-maximized", isMax ? "true" : "false")
     .attr("data-collapsed", isCollapsed ? "true" : "false")
@@ -410,13 +413,18 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
     .attr("aria-label", "Transaction preview")
     .children(
       h.div.class("stax-sheet-head").children(
-        sim.kind === "risky-approval"
-          ? "Preview · risky permission"
-          : sim.kind === "publish"
-            ? "Preview · permanent publish"
-            : sim.funds === "real"
-              ? "Preview · Base (real funds)"
-              : "Preview · local testnet",
+        ...(sim.kind !== "risky-approval" && sim.kind !== "publish" && sim.funds !== "real"
+          ? [h.span.class("stax-agent-dot")]
+          : []),
+        h.span.children(
+          sim.kind === "risky-approval"
+            ? "Preview · risky permission"
+            : sim.kind === "publish"
+              ? "Preview · permanent publish"
+              : sim.funds === "real"
+                ? "Preview · Base (real funds)"
+                : "Preview · local testnet",
+        ),
       ),
       ...(sim.warningText
         ? [h.p.class("stax-danger-text").attr("data-risk-warning", "").children(sim.warningText)]
@@ -518,10 +526,13 @@ function renderNetworkSheet(h: H, model: HostModel) {
     .attr("aria-label", "Network and local testnet")
     .attr("data-composer-sheet", "network")
     .children(
-      h.div.class("stax-sheet-head").children(isTestnet ? "Network · local testnet" : "Network · Base"),
+      h.div.class("stax-sheet-head").children(
+        ...(isTestnet ? [h.span.class("stax-agent-dot")] : []),
+        h.span.children(isTestnet ? "Network · local testnet" : "Network · Base"),
+      ),
       h.div.class("stax-flat-row").children(
         h.span.class("stax-row-label").children("Network"),
-        h.div.class("stax-chip-group").children(
+        h.div.class("stax-segmented").children(
           h.button
             .class("stax-chip-btn")
             .attr("type", "button")
@@ -733,6 +744,10 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                   )
                   .value(model.composerDraft)
                   .on("input", ({ value }) => HostMsg.UpdateComposerDraft({ value })),
+                h.span.class("stax-composer-hints").attr("aria-hidden", "true").children(
+                  h.span.class("stax-keyhint").children("/"),
+                  h.span.class("stax-keyhint").children("\u21b5"),
+                ),
               ),
             ]),
       ),
@@ -882,7 +897,14 @@ export const StaxHostComponent = Html.component({
             .class("stax-wordmark")
             .attr("type", "button")
             .on("click", HostMsg.SetMode({ mode: "normal" }))
-            .children("stax"),
+            .children(
+              h.span.class("stax-brand-mark").attr("aria-hidden", "true").children(
+                h.span,
+                h.span,
+                h.span,
+              ),
+              h.span.children("stax"),
+            ),
           ...(model.mode === "creator" && model.projectName
             ? [h.span.class("stax-project-crumb").children(`/ ${model.projectName}`)]
             : []),
@@ -966,9 +988,12 @@ export const StaxHostComponent = Html.component({
                           return h.li.class("stax-turn").attr("data-role", entry.role).children(
                             entry.role === "user"
                               ? h.div.class("stax-line-user").children(entry.text)
-                              : h.p
-                                  .class("stax-line-fact", entry.tone === "danger" ? "danger" : "")
-                                  .children(entry.text),
+                              : h.div.class("stax-assistant-line").children(
+                                  h.span.class("stax-turn-mark").attr("aria-hidden", "true"),
+                                  h.p
+                                    .class("stax-line-fact", entry.tone === "danger" ? "danger" : "")
+                                    .children(entry.text),
+                                ),
                             ...(entry.offerSwapChoice
                               ? [
                                   h.div.class("stax-choice-row").attr("data-swap-choice", "").children(
