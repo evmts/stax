@@ -32,6 +32,7 @@ const graph = S.Shell.Test({
     S.file(".smithers/FACTORY.ts"),
     S.file(".smithers/factory.json"),
     S.glob(".smithers/flows/*/flow.ts"),
+    S.glob(".smithers/workflows/*.ts"),
     S.file("factory/smithers.ts"),
     S.file("factory/unit.ts"),
     S.file("factory/lib/smithers-stub.mjs"),

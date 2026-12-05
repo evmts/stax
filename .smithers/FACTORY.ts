@@ -35,9 +35,21 @@ export const release = S.Flow({
   summary: "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
 })
 
+export const gardening = S.Flow({
+  flow: "gardening",
+  featured: false,
+  summary: "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
+})
+
+export const formalVerify = S.Flow({
+  flow: "formal-verify",
+  featured: true,
+  summary: "Daily Lean 4 formal verification (0 sorrys), Foundry fuzz/invariant suite, and native stax-oracle SRI verification.",
+})
+
 export const factory = S.Factory({
   summary: "Stax: opinionated full-stack local-first Ethereum framework with hard-fail SRI, Lean 4 proofs, Foundry contracts, and Code-Mode MCP.",
-  flows: [ci, gate, greenfieldApp, uphill, release],
+  flows: [ci, gate, greenfieldApp, uphill, release, gardening, formalVerify],
   on: {
     "change.opened": {
       flow: ["ci", "gate"],
@@ -102,6 +114,30 @@ export const factory = S.Factory({
       _tag: "TriggerBinding",
       flow: "greenfield-app",
       title: "greenfield-manual",
+      on: { _tag: "Manual" },
+    },
+    "gardening-daily": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      title: "Daily repository gardening",
+      on: { _tag: "Cron", cron: "35 6 * * *", timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" },
+    },
+    "gardening-manual": {
+      _tag: "TriggerBinding",
+      flow: "gardening",
+      title: "Run Daily repository gardening",
+      on: { _tag: "Manual" },
+    },
+    "formal-verify-daily": {
+      _tag: "TriggerBinding",
+      flow: "formal-verify",
+      title: "Daily Lean 4, Foundry, and SRI oracle verification",
+      on: { _tag: "Cron", cron: "45 4 * * *", timezone: "America/Los_Angeles", overlap: "skip", catchUp: "none" },
+    },
+    "formal-verify-manual": {
+      _tag: "TriggerBinding",
+      flow: "formal-verify",
+      title: "Run Daily Lean 4, Foundry, and SRI oracle verification",
       on: { _tag: "Manual" },
     },
   },

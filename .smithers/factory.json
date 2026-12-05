@@ -67,6 +67,30 @@
       "model": null,
       "modelInvocable": false,
       "flows": []
+    },
+    {
+      "id": "gardening",
+      "description": "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
+      "summary": "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
+      "featured": false,
+      "kind": "ts",
+      "path": ".smithers/workflows/gardening.ts",
+      "capabilities": ["sandbox:job"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    },
+    {
+      "id": "formal-verify",
+      "description": "Daily Lean 4 formal verification (0 sorrys), Foundry fuzz/invariant suite, and native stax-oracle SRI verification.",
+      "summary": "Daily Lean 4 formal verification (0 sorrys), Foundry fuzz/invariant suite, and native stax-oracle SRI verification.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/workflows/formal-verify.ts",
+      "capabilities": ["sandbox:job"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
     }
   ],
   "on": [
@@ -157,6 +181,34 @@
         "on": "manual",
         "flow": "greenfield-app",
         "title": "greenfield-manual"
+      },
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "35 6 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily repository gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run Daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "formal-verify",
+        "cron": "45 4 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily Lean 4, Foundry, and SRI oracle verification"
+      },
+      {
+        "on": "manual",
+        "flow": "formal-verify",
+        "title": "Run Daily Lean 4, Foundry, and SRI oracle verification"
       }
     ]
   }
