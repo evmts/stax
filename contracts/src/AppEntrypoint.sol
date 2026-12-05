@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.28;
 
 /// @title AppEntrypoint
 /// @notice Base on-chain immutable application registry for Stax.
-///         Pins an immutable SRI integrity digest and manifest digest per (creator, appName, appVersion),
-///         with append-only mirror sources and creator-controlled mutableData for non-breaking advisories.
+///         Pins an immutable canonical W3C SRI integrity digest (`sha256-`, `sha384-`, or `sha512-`)
+///         and manifest digest per `(creator, appName, appVersion)`,
+///         maintains monotonic enumerable release history per `(creator, appName)`,
+///         with bounded append-only mirror sources and creator-controlled `mutableData` for non-breaking advisories.
 contract AppEntrypoint {
     uint256 public constant MAX_SOURCES = 64;
+    uint256 public constant MAX_NAME_BYTES = 128;
+    uint256 public constant MAX_VERSION_BYTES = 64;
+    uint256 public constant MAX_SOURCE_BYTES = 512;
+    uint256 public constant MAX_DATA_BYTES = 16384;
 
     struct AppRecord {
         address creator;
@@ -22,10 +28,13 @@ contract AppEntrypoint {
 
     mapping(bytes32 => AppRecord) private _apps;
     mapping(bytes32 => mapping(bytes32 => bool)) private _sourceSeen;
+    mapping(bytes32 => bytes32[]) private _releases;
 
     event AppRegistered(
         bytes32 indexed appKey,
         address indexed creator,
+        bytes32 indexed nameKey,
+        uint256 releaseIndex,
         string appName,
         string appVersion,
         string integrity,
@@ -41,11 +50,12 @@ contract AppEntrypoint {
     event MutableDataUpdated(
         bytes32 indexed appKey,
         address indexed creator,
-        bytes32 dataHash
+        bytes32 indexed dataHash
     );
 
     error EmptyAppName();
     error EmptyAppVersion();
+    error FieldTooLarge();
     error InvalidIntegrity();
     error InvalidManifestIntegrity();
     error NoSourcesProvided();
@@ -55,6 +65,8 @@ contract AppEntrypoint {
     error AppAlreadyRegistered(bytes32 appKey);
     error AppNotFound(bytes32 appKey);
     error UnauthorizedCreator(address caller, address expectedCreator);
+    error ReleaseIndexOutOfBounds(bytes32 nameKey, uint256 index, uint256 length);
+    error SourceIndexOutOfBounds();
 
     function computeAppKey(
         address creator,
@@ -62,6 +74,13 @@ contract AppEntrypoint {
         string calldata appVersion
     ) public pure returns (bytes32) {
         return keccak256(abi.encode(creator, appName, appVersion));
+    }
+
+    function computeAppNameKey(
+        address creator,
+        string calldata appName
+    ) public pure returns (bytes32) {
+        return keccak256(abi.encode(creator, appName));
     }
 
     function registerApp(
@@ -74,7 +93,11 @@ contract AppEntrypoint {
         bytes calldata mutableData
     ) external returns (bytes32 appKey) {
         if (bytes(appName).length == 0) revert EmptyAppName();
+        if (bytes(appName).length > MAX_NAME_BYTES) revert FieldTooLarge();
         if (bytes(appVersion).length == 0) revert EmptyAppVersion();
+        if (bytes(appVersion).length > MAX_VERSION_BYTES) revert FieldTooLarge();
+        if (immutableData.length > MAX_DATA_BYTES) revert FieldTooLarge();
+        if (mutableData.length > MAX_DATA_BYTES) revert FieldTooLarge();
         if (!_isValidSri(integrity)) revert InvalidIntegrity();
         if (!_isValidSri(manifestIntegrity)) revert InvalidManifestIntegrity();
         if (initialSources.length == 0) revert NoSourcesProvided();
@@ -99,9 +122,15 @@ contract AppEntrypoint {
             _appendSourceUnchecked(appKey, record, initialSources[i]);
         }
 
+        bytes32 nameKey = computeAppNameKey(msg.sender, appName);
+        uint256 releaseIndex = _releases[nameKey].length;
+        _releases[nameKey].push(appKey);
+
         emit AppRegistered(
             appKey,
             msg.sender,
+            nameKey,
+            releaseIndex,
             appName,
             appVersion,
             integrity,
@@ -125,12 +154,36 @@ contract AppEntrypoint {
 
     function updateMutableData(bytes32 appKey, bytes calldata newMutableData) external {
         AppRecord storage record = _requireCreator(appKey);
+        if (newMutableData.length > MAX_DATA_BYTES) revert FieldTooLarge();
         record.mutableData = newMutableData;
         emit MutableDataUpdated(appKey, msg.sender, keccak256(newMutableData));
     }
 
     function isRegistered(bytes32 appKey) external view returns (bool) {
         return _apps[appKey].creator != address(0);
+    }
+
+    function releaseCount(address creator, string calldata appName) external view returns (uint256) {
+        return _releases[computeAppNameKey(creator, appName)].length;
+    }
+
+    function getReleaseKeyAt(
+        address creator,
+        string calldata appName,
+        uint256 index
+    ) public view returns (bytes32) {
+        bytes32 nameKey = computeAppNameKey(creator, appName);
+        bytes32[] storage list = _releases[nameKey];
+        if (index >= list.length) revert ReleaseIndexOutOfBounds(nameKey, index, list.length);
+        return list[index];
+    }
+
+    function getReleaseAt(
+        address creator,
+        string calldata appName,
+        uint256 index
+    ) external view returns (AppRecord memory) {
+        return getAppByKey(getReleaseKeyAt(creator, appName, index));
     }
 
     function getApp(
@@ -154,6 +207,13 @@ contract AppEntrypoint {
         return record.sources;
     }
 
+    function getSourceAt(bytes32 key, uint256 index) external view returns (string memory) {
+        AppRecord storage record = _apps[key];
+        if (record.creator == address(0)) revert AppNotFound(key);
+        if (index >= record.sources.length) revert SourceIndexOutOfBounds();
+        return record.sources[index];
+    }
+
     function _requireCreator(bytes32 appKey) private view returns (AppRecord storage record) {
         record = _apps[appKey];
         if (record.creator == address(0)) revert AppNotFound(appKey);
@@ -169,28 +229,56 @@ contract AppEntrypoint {
     ) private {
         bytes memory raw = bytes(uri);
         if (raw.length == 0) revert EmptySource();
+        if (raw.length > MAX_SOURCE_BYTES) revert FieldTooLarge();
         bytes32 sourceHash = keccak256(raw);
         if (_sourceSeen[appKey][sourceHash]) revert DuplicateSource(sourceHash);
         _sourceSeen[appKey][sourceHash] = true;
         record.sources.push(uri);
     }
 
-    /// @dev Requires SRI prefix "sha384-" or "sha256-" followed by a non-trivial base64 digest.
+    /// @dev Enforces exact canonical base64 SRI formats for all three `@stax/integrity` algorithms:
+    ///      - `sha256-`: exact length 51 (`7 + 44`), payload chars 0..42 base64 alphabet (no `=`), char 43 must be `=`.
+    ///      - `sha384-`: exact length 71 (`7 + 64`), payload chars 0..63 base64 alphabet, zero `=` padding.
+    ///      - `sha512-`: exact length 95 (`7 + 88`), payload chars 0..85 base64 alphabet (no `=`), chars 86..87 must be `==`.
     function _isValidSri(string calldata sri) private pure returns (bool) {
         bytes memory b = bytes(sri);
-        // "sha256-" (7 bytes) + 44 base64 chars = 51; "sha384-" (7 bytes) + 64 base64 chars = 71.
-        if (b.length < 39) return false;
-        bool isSha384 = b[0] == "s" && b[1] == "h" && b[2] == "a" && b[3] == "3" && b[4] == "8" && b[5] == "4"
-            && b[6] == "-";
-        bool isSha256 = b[0] == "s" && b[1] == "h" && b[2] == "a" && b[3] == "2" && b[4] == "5" && b[5] == "6"
-            && b[6] == "-";
-        if (!isSha384 && !isSha256) return false;
-        for (uint256 i = 7; i < b.length; ++i) {
-            bytes1 c = b[i];
-            bool ok = (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+"
-                || c == "/" || c == "=";
-            if (!ok) return false;
+        uint256 len = b.length;
+
+        uint256 dataEnd;
+        if (len == 51) {
+            if (
+                b[0] != "s" || b[1] != "h" || b[2] != "a" || b[3] != "2" || b[4] != "5" || b[5] != "6" || b[6] != "-"
+            ) {
+                return false;
+            }
+            if (b[50] != "=") return false;
+            dataEnd = 50;
+        } else if (len == 71) {
+            if (
+                b[0] != "s" || b[1] != "h" || b[2] != "a" || b[3] != "3" || b[4] != "8" || b[5] != "4" || b[6] != "-"
+            ) {
+                return false;
+            }
+            dataEnd = 71;
+        } else if (len == 95) {
+            if (
+                b[0] != "s" || b[1] != "h" || b[2] != "a" || b[3] != "5" || b[4] != "1" || b[5] != "2" || b[6] != "-"
+            ) {
+                return false;
+            }
+            if (b[93] != "=" || b[94] != "=") return false;
+            dataEnd = 93;
+        } else {
+            return false;
+        }
+
+        for (uint256 i = 7; i < dataEnd; ++i) {
+            if (!_isBase64Char(b[i])) return false;
         }
         return true;
+    }
+
+    function _isBase64Char(bytes1 c) private pure returns (bool) {
+        return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "/";
     }
 }

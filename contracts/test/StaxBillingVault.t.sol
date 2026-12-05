@@ -78,6 +78,83 @@ contract MockFeeOnTransferToken is IERC20 {
     }
 }
 
+/// @notice Malicious ERC-20 mock that transfers exact amount on `transferFrom`,
+///         but debits an extra sender-side fee from `msg.sender` (the vault) on `transfer`,
+///         crediting exact `value` to `to` (draining other depositors if unchecked).
+contract MockOutgoingSenderFeeToken is IERC20 {
+    mapping(address => uint256) public override balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 value) external override returns (bool) {
+        uint256 fee = value / 100;
+        if (fee == 0 && value > 0) fee = 1;
+        uint256 totalDebit = value + fee;
+        uint256 bal = balanceOf[msg.sender];
+        require(bal >= totalDebit, "insufficient balance for sender fee");
+        balanceOf[msg.sender] = bal - totalDebit;
+        balanceOf[to] += value;
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 value) external override returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= value, "insufficient allowance");
+        uint256 bal = balanceOf[from];
+        require(bal >= value, "insufficient balance");
+        allowance[from][msg.sender] = allowed - value;
+        balanceOf[from] = bal - value;
+        balanceOf[to] += value;
+        return true;
+    }
+}
+
+/// @notice Malicious ERC-20 mock that transfers exact amount on `transferFrom`,
+///         but skims a recipient-side fee on `transfer` (vault debited `value`,
+///         recipient receives `value - fee`).
+contract MockOutgoingRecipientFeeToken is IERC20 {
+    mapping(address => uint256) public override balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 value) external override returns (bool) {
+        uint256 bal = balanceOf[msg.sender];
+        require(bal >= value, "insufficient balance");
+        uint256 fee = value / 100;
+        if (fee == 0 && value > 0) fee = 1;
+        balanceOf[msg.sender] = bal - value;
+        balanceOf[to] += value - fee;
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 value) external override returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= value, "insufficient allowance");
+        uint256 bal = balanceOf[from];
+        require(bal >= value, "insufficient balance");
+        allowance[from][msg.sender] = allowed - value;
+        balanceOf[from] = bal - value;
+        balanceOf[to] += value;
+        return true;
+    }
+}
+
 /// @notice Reentrancy attacker targeting native ETH withdrawals.
 contract ReentrantEthAttacker {
     StaxBillingVault internal immutable vault;
@@ -250,21 +327,21 @@ contract StaxBillingVaultTest is Harness {
 
         // Monotonic cumulative settlement: 0.25 ETH -> 0.60 ETH, plus idempotent replay at 0.60 ETH
         vm.prank(operator);
-        uint128 d1 = vault.settleCumulative(ethRes, 0.25 ether);
+        uint128 d1 = vault.settleCumulative(alice, ethRes, 0.25 ether);
         eq(d1, 0.25 ether, "first ETH settlement delta");
         vm.prank(operator);
-        uint128 d2 = vault.settleCumulative(ethRes, 0.6 ether);
+        uint128 d2 = vault.settleCumulative(alice, ethRes, 0.6 ether);
         eq(d2, 0.35 ether, "second ETH cumulative delta");
         vm.prank(operator);
-        uint128 dReplay = vault.settleCumulative(ethRes, 0.6 ether);
+        uint128 dReplay = vault.settleCumulative(alice, ethRes, 0.6 ether);
         eq(dReplay, 0, "equal cumulative replay is idempotent zero-delta no-op");
 
         // Monotonic cumulative settlement in USDC: 75 USDC -> equal replay
         vm.prank(operator);
-        uint128 u1 = vault.settleCumulative(usdcRes, 75_000_000);
+        uint128 u1 = vault.settleCumulative(alice, usdcRes, 75_000_000);
         eq(u1, 75_000_000, "USDC settlement delta");
         vm.prank(operator);
-        uint128 uReplay = vault.settleCumulative(usdcRes, 75_000_000);
+        uint128 uReplay = vault.settleCumulative(alice, usdcRes, 75_000_000);
         eq(uReplay, 0, "USDC equal replay returns 0");
 
         eq(vault.reservedBalance(alice, eth), 0.4 ether, "remaining ETH reserve");
@@ -276,11 +353,11 @@ contract StaxBillingVaultTest is Harness {
 
         // Operator closes both reservations early -> unused remainder returns to freeBalance
         vm.prank(operator);
-        uint128 refundedEth = vault.closeReservation(ethRes);
+        uint128 refundedEth = vault.closeReservation(alice, ethRes);
         eq(refundedEth, 0.4 ether, "unused ETH refunded to freeBalance");
 
         vm.prank(operator);
-        uint128 refundedUsdc = vault.closeReservation(usdcRes);
+        uint128 refundedUsdc = vault.closeReservation(alice, usdcRes);
         eq(refundedUsdc, 125_000_000, "unused USDC refunded to freeBalance");
 
         eq(vault.freeBalance(alice, eth), 1.4 ether, "alice free ETH after close");
@@ -341,6 +418,319 @@ contract StaxBillingVaultTest is Harness {
         eq(fot.balanceOf(address(vault)), 0, "reverted transfer left zero vault balance");
     }
 
+    function testOutgoingSenderFeeTokenRevertsWithdrawAndClaimPreservingSolvency() public {
+        MockOutgoingSenderFeeToken senderFee = new MockOutgoingSenderFeeToken();
+        vm.prank(owner);
+        vault.setSupportedAsset(address(senderFee), true);
+
+        // Both Alice and Bob deposit so vault has surplus balance to cover the malicious sender-side fee
+        senderFee.mint(alice, 100_000);
+        vm.prank(alice);
+        senderFee.approve(address(vault), 100_000);
+        vm.prank(alice);
+        vault.depositToken(address(senderFee), 100_000);
+
+        senderFee.mint(bob, 100_000);
+        vm.prank(bob);
+        senderFee.approve(address(vault), 100_000);
+        vm.prank(bob);
+        vault.depositToken(address(senderFee), 100_000);
+
+        // Settle fees from Alice's reservation so claimableFees is non-zero
+        bytes32 resId = keccak256("sender-fee-job");
+        uint64 expiry = uint64(block.timestamp + 600);
+        vm.prank(alice);
+        vault.openReservation(resId, address(senderFee), 40_000, expiry, 300);
+        vm.prank(operator);
+        vault.settleCumulative(alice, resId, 20_000);
+        _assertThreeBucketConservation(address(senderFee), alice, bob);
+
+        // Outgoing withdraw MUST revert with FeeOnTransferNotSupported() (vaultBefore - vaultAfter == 10_100 != 10_000)
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.withdraw(address(senderFee), 10_000);
+
+        // Outgoing claimFees and claimFeesAmount MUST revert with FeeOnTransferNotSupported()
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.claimFees(address(senderFee), treasury);
+
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.claimFeesAmount(address(senderFee), treasury, 10_000);
+
+        // Vault solvency and all balances remain completely intact
+        eq(senderFee.balanceOf(address(vault)), 200_000, "vault balance untouched after reverted sender-fee transfers");
+        eq(vault.freeBalance(alice, address(senderFee)), 60_000, "alice freeBalance preserved");
+        eq(vault.freeBalance(bob, address(senderFee)), 100_000, "bob freeBalance preserved");
+        eq(vault.claimableFees(address(senderFee)), 20_000, "claimableFees preserved");
+        _assertThreeBucketConservation(address(senderFee), alice, bob);
+    }
+
+    function testOutgoingRecipientFeeTokenRevertsWithdrawAndClaimPreservingSolvency() public {
+        MockOutgoingRecipientFeeToken recipientFee = new MockOutgoingRecipientFeeToken();
+        vm.prank(owner);
+        vault.setSupportedAsset(address(recipientFee), true);
+
+        recipientFee.mint(alice, 100_000);
+        vm.prank(alice);
+        recipientFee.approve(address(vault), 100_000);
+        vm.prank(alice);
+        vault.depositToken(address(recipientFee), 100_000);
+
+        bytes32 resId = keccak256("recipient-fee-job");
+        uint64 expiry = uint64(block.timestamp + 600);
+        vm.prank(alice);
+        vault.openReservation(resId, address(recipientFee), 40_000, expiry, 300);
+        vm.prank(operator);
+        vault.settleCumulative(alice, resId, 20_000);
+        _assertThreeBucketConservation(address(recipientFee), alice, bob);
+
+        // Outgoing withdraw MUST revert with FeeOnTransferNotSupported() (recipientAfter - recipientBefore == 9_900 != 10_000)
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.withdraw(address(recipientFee), 10_000);
+
+        // Outgoing claimFees and claimFeesAmount MUST revert with FeeOnTransferNotSupported()
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.claimFees(address(recipientFee), treasury);
+
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.FeeOnTransferNotSupported.selector);
+        vault.claimFeesAmount(address(recipientFee), treasury, 10_000);
+
+        // Vault solvency and all balances remain completely intact
+        eq(recipientFee.balanceOf(address(vault)), 100_000, "vault balance untouched after reverted recipient-fee transfers");
+        eq(recipientFee.balanceOf(alice), 0, "alice received nothing on revert");
+        eq(recipientFee.balanceOf(treasury), 0, "treasury received nothing on revert");
+        eq(vault.freeBalance(alice, address(recipientFee)), 60_000, "alice freeBalance preserved");
+        eq(vault.claimableFees(address(recipientFee)), 20_000, "claimableFees preserved");
+        _assertThreeBucketConservation(address(recipientFee), alice, bob);
+    }
+
+    function testRejectsSelfRecipientAndCodelessToken() public {
+        address token = address(usdc);
+
+        // Deposit USDC for address(vault) and alice, plus settle fees
+        usdc.mint(alice, 200_000);
+        vm.prank(alice);
+        usdc.approve(address(vault), 200_000);
+        vm.prank(alice);
+        vault.depositTokenFor(address(vault), token, 50_000);
+        vm.prank(alice);
+        vault.depositToken(token, 150_000);
+
+        bytes32 resId = keccak256("self-check");
+        vm.prank(alice);
+        vault.openReservation(resId, token, 50_000, uint64(block.timestamp + 600), 300);
+        vm.prank(operator);
+        vault.settleCumulative(alice, resId, 25_000);
+
+        // withdraw with msg.sender == address(vault) reverts InvalidRecipient()
+        vm.prank(address(vault));
+        vm.expectRevert(StaxBillingVault.InvalidRecipient.selector);
+        vault.withdraw(token, 10_000);
+
+        // claimFees / claimFeesAmount to address(vault) reverts InvalidRecipient()
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.InvalidRecipient.selector);
+        vault.claimFees(token, address(vault));
+
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.InvalidRecipient.selector);
+        vault.claimFeesAmount(token, address(vault), 10_000);
+
+        // If token contract loses bytecode (selfdestruct / codeless), deposit, withdraw, and claim revert InvalidToken()
+        vm.etch(token, "");
+
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.InvalidToken.selector);
+        vault.withdraw(token, 10_000);
+
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.InvalidToken.selector);
+        vault.claimFees(token, treasury);
+
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.InvalidToken.selector);
+        vault.depositToken(token, 10_000);
+    }
+
+    function testPayerNamespacedReservationFrontRunIsolation() public {
+        address token = address(usdc);
+        bytes32 sharedResId = keccak256("same-reservation-id");
+
+        // Fund both Alice and Bob
+        usdc.mint(alice, 500_000);
+        vm.prank(alice);
+        usdc.approve(address(vault), 500_000);
+        vm.prank(alice);
+        vault.depositToken(token, 500_000);
+
+        usdc.mint(bob, 500_000);
+        vm.prank(bob);
+        usdc.approve(address(vault), 500_000);
+        vm.prank(bob);
+        vault.depositToken(token, 500_000);
+
+        // Storage keys are distinct per payer
+        bytes32 aliceKey = vault.computeReservationKey(alice, sharedResId);
+        bytes32 bobKey = vault.computeReservationKey(bob, sharedResId);
+        ok(aliceKey != bobKey, "payer-namespaced reservation keys must differ");
+
+        uint64 expiry = uint64(block.timestamp + 600);
+
+        // Bob attempts to front-run Alice's exact reservationId — both succeed with zero conflict!
+        vm.prank(bob);
+        vault.openReservation(sharedResId, token, 100_000, expiry, 300);
+
+        vm.prank(alice);
+        vault.openReservation(sharedResId, token, 300_000, expiry, 600);
+
+        StaxBillingVault.Reservation memory bobRes = vault.getReservation(bob, sharedResId);
+        StaxBillingVault.Reservation memory aliceRes = vault.getReservation(alice, sharedResId);
+        eqAddr(bobRes.account, bob, "bob reservation account");
+        eq(bobRes.maxAmount, 100_000, "bob reservation maxAmount");
+        eqAddr(aliceRes.account, alice, "alice reservation account");
+        eq(aliceRes.maxAmount, 300_000, "alice reservation maxAmount");
+
+        // Operator settles Alice and Bob independently using the same reservationId
+        vm.prank(operator);
+        eq(vault.settleCumulative(alice, sharedResId, 120_000), 120_000, "alice settlement");
+        vm.prank(operator);
+        eq(vault.settleCumulative(bob, sharedResId, 30_000), 30_000, "bob settlement");
+
+        // Closing Bob's reservation leaves Alice's reservation open and untouched
+        vm.prank(operator);
+        eq(vault.closeReservation(bob, sharedResId), 70_000, "bob refund");
+        ok(vault.getReservation(bob, sharedResId).closed, "bob reservation closed");
+        ok(!vault.getReservation(alice, sharedResId).closed, "alice reservation still open");
+
+        // Alice's reservation can still settle further and close cleanly
+        vm.prank(operator);
+        eq(vault.settleCumulative(alice, sharedResId, 200_000), 80_000, "alice second settlement");
+        vm.prank(operator);
+        eq(vault.closeReservation(alice, sharedResId), 100_000, "alice refund");
+
+        eq(vault.freeBalance(alice, token), 300_000, "alice final free balance");
+        eq(vault.freeBalance(bob, token), 470_000, "bob final free balance");
+        eq(vault.claimableFees(token), 230_000, "combined fees");
+        _assertThreeBucketConservation(token, alice, bob);
+    }
+
+    function testMinimumClaimWindowEnforced() public {
+        address eth = vault.NATIVE_ETH();
+        uint64 minWindow = vault.MIN_CLAIM_WINDOW_SECONDS();
+        eq(minWindow, 300, "MIN_CLAIM_WINDOW_SECONDS must be 300");
+
+        vm.deal(alice, 5 ether);
+        vm.prank(alice);
+        vault.depositEth{value: 5 ether}();
+
+        bytes32 resId = keccak256("min-window-check");
+        uint64 validExpiry = uint64(block.timestamp + minWindow);
+
+        // claimWindowSeconds < 300 reverts (0, 1, 299)
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.ClaimWindowTooShort.selector, uint64(0), minWindow));
+        vault.openReservation(resId, eth, 1 ether, validExpiry, 0);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.ClaimWindowTooShort.selector, uint64(1), minWindow));
+        vault.openReservation(resId, eth, 1 ether, validExpiry, 1);
+
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(StaxBillingVault.ClaimWindowTooShort.selector, uint64(minWindow - 1), minWindow)
+        );
+        vault.openReservation(resId, eth, 1 ether, validExpiry, minWindow - 1);
+
+        // expiry < block.timestamp + 300 reverts (1 second and 299 seconds)
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StaxBillingVault.InvalidExpiry.selector, uint64(block.timestamp + 1), block.timestamp
+            )
+        );
+        vault.openReservation(resId, eth, 1 ether, uint64(block.timestamp + 1), minWindow);
+
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StaxBillingVault.InvalidExpiry.selector, uint64(block.timestamp + minWindow - 1), block.timestamp
+            )
+        );
+        vault.openReservation(resId, eth, 1 ether, uint64(block.timestamp + minWindow - 1), minWindow);
+
+        // Exact boundary (expiry == block.timestamp + 300, claimWindowSeconds == 300) succeeds
+        vm.prank(alice);
+        vault.openReservation(resId, eth, 1 ether, validExpiry, minWindow);
+        StaxBillingVault.Reservation memory r = vault.getReservation(alice, resId);
+        eq(r.expiry, validExpiry, "boundary expiry stored");
+        eq(r.claimWindowEnd, validExpiry + minWindow, "boundary claimWindowEnd stored");
+        _assertThreeBucketConservation(eth, alice, bob);
+    }
+
+    function testTwoStepOwnershipTransfer() public {
+        address nextOwner = actor("next-owner");
+
+        eqAddr(vault.owner(), owner, "initial owner");
+        eqAddr(vault.pendingOwner(), address(0), "initial pendingOwner is zero");
+
+        // Non-owner cannot initiate transfer
+        vm.prank(bob);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.transferOwnership(nextOwner);
+
+        // Zero address cannot be pending owner
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.ZeroAddress.selector);
+        vault.transferOwnership(address(0));
+
+        // No pending owner -> acceptOwnership reverts
+        vm.prank(nextOwner);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.acceptOwnership();
+
+        // Step 1: current owner proposes nextOwner
+        vm.expectEmit(true, true, false, false);
+        emit StaxBillingVault.OwnershipTransferStarted(owner, nextOwner);
+        vm.prank(owner);
+        vault.transferOwnership(nextOwner);
+
+        eqAddr(vault.owner(), owner, "owner unchanged before acceptance");
+        eqAddr(vault.pendingOwner(), nextOwner, "pendingOwner set");
+
+        // Unrelated address cannot accept
+        vm.prank(bob);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.acceptOwnership();
+
+        // Current owner cannot self-accept on behalf of pendingOwner
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.acceptOwnership();
+
+        // Step 2: pendingOwner accepts
+        vm.expectEmit(true, true, false, false);
+        emit StaxBillingVault.OwnershipTransferred(owner, nextOwner);
+        vm.prank(nextOwner);
+        vault.acceptOwnership();
+
+        eqAddr(vault.owner(), nextOwner, "owner updated");
+        eqAddr(vault.pendingOwner(), address(0), "pendingOwner cleared");
+
+        // Previous owner can no longer execute admin actions; new owner can
+        vm.prank(owner);
+        vm.expectRevert(StaxBillingVault.Unauthorized.selector);
+        vault.setEnterprise(alice, true);
+
+        vm.prank(nextOwner);
+        vault.setEnterprise(alice, true);
+        eq(vault.standingOf(alice), vault.STANDING_ENTERPRISE(), "new owner has admin authority");
+    }
+
     function testUnsupportedAssetAndDelistSafety() public {
         MockUSDC unapproved = new MockUSDC();
         unapproved.mint(alice, 100_000);
@@ -359,12 +749,13 @@ contract StaxBillingVaultTest is Harness {
         vault.depositToken(address(usdc), 100_000);
 
         bytes32 resId = keccak256("delist-safety");
-        uint64 expiry = uint64(block.timestamp + 60);
+        uint64 expiry = uint64(block.timestamp + 600);
+        uint64 claimWindow = 300;
         vm.prank(alice);
-        vault.openReservation(resId, address(usdc), 60_000, expiry, 30);
+        vault.openReservation(resId, address(usdc), 60_000, expiry, claimWindow);
 
         vm.prank(operator);
-        vault.settleCumulative(resId, 20_000);
+        vault.settleCumulative(alice, resId, 20_000);
 
         // Owner delists USDC: new deposits and reservations revert, but existing withdrawals/reclaims/claims succeed
         vm.prank(owner);
@@ -379,12 +770,12 @@ contract StaxBillingVaultTest is Harness {
 
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.UnsupportedAsset.selector, address(usdc)));
-        vault.openReservation(keccak256("blocked-after-delist"), address(usdc), 10_000, expiry, 30);
+        vault.openReservation(keccak256("blocked-after-delist"), address(usdc), 10_000, expiry, claimWindow);
 
         // Post-expiry reclaim, withdrawal, and fee claim all still succeed cleanly
-        vm.warp(expiry + 31);
+        vm.warp(expiry + claimWindow + 1);
         vm.prank(alice);
-        uint128 refunded = vault.reclaimExpired(resId);
+        uint128 refunded = vault.reclaimExpired(alice, resId);
         eq(refunded, 40_000, "reclaim still works after delist");
 
         vm.prank(alice);
@@ -405,7 +796,7 @@ contract StaxBillingVaultTest is Harness {
         vault.depositToken(address(usdc), 100_000_000);
 
         vm.prank(alice);
-        vault.openReservation(keccak256("locked-job"), address(usdc), 70_000_000, uint64(block.timestamp + 600), 60);
+        vault.openReservation(keccak256("locked-job"), address(usdc), 70_000_000, uint64(block.timestamp + 600), 300);
 
         // Cannot withdraw even 1 unit from active reservation
         vm.prank(alice);
@@ -431,8 +822,8 @@ contract StaxBillingVaultTest is Harness {
         vault.depositEth{value: 3 ether}();
 
         bytes32 resId = keccak256("abandoned-job");
-        uint64 expiry = uint64(block.timestamp + 300);
-        uint64 claimWindow = 120;
+        uint64 expiry = uint64(block.timestamp + 600);
+        uint64 claimWindow = 300;
         uint64 claimWindowEnd = expiry + claimWindow;
 
         vm.prank(alice);
@@ -440,7 +831,7 @@ contract StaxBillingVaultTest is Harness {
 
         // Operator settles 0.5 ETH then disappears forever
         vm.prank(operator);
-        vault.settleCumulative(resId, 0.5 ether);
+        vault.settleCumulative(alice, resId, 0.5 ether);
 
         // Before and at claimWindowEnd, non-operator cannot close or reclaim
         vm.warp(claimWindowEnd);
@@ -450,7 +841,7 @@ contract StaxBillingVaultTest is Harness {
                 StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, claimWindowEnd
             )
         );
-        vault.closeReservation(resId);
+        vault.closeReservation(alice, resId);
 
         vm.prank(keeper);
         vm.expectRevert(
@@ -458,7 +849,7 @@ contract StaxBillingVaultTest is Harness {
                 StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, claimWindowEnd
             )
         );
-        vault.reclaimExpired(resId);
+        vault.reclaimExpired(alice, resId);
 
         // Strictly after claimWindowEnd: operator can no longer settle, and anyone can permissionlessly reclaim
         vm.warp(claimWindowEnd + 1);
@@ -468,16 +859,16 @@ contract StaxBillingVaultTest is Harness {
                 StaxBillingVault.ClaimWindowClosed.selector, resId, claimWindowEnd, claimWindowEnd + 1
             )
         );
-        vault.settleCumulative(resId, 1 ether);
+        vault.settleCumulative(alice, resId, 1 ether);
 
         // Permissionless reclaim by an unrelated keeper returns exact 1.5 ETH to Alice's freeBalance
         vm.prank(keeper);
-        uint128 refunded = vault.closeReservation(resId);
+        uint128 refunded = vault.closeReservation(alice, resId);
         eq(refunded, 1.5 ether, "exact unused maxAmount - settledAmount refunded");
         eq(vault.freeBalance(alice, eth), 2.5 ether, "alice freeBalance restored");
         eq(vault.reservedBalance(alice, eth), 0, "alice reservedBalance cleared");
         eq(vault.claimableFees(eth), 0.5 ether, "settled fees preserved");
-        ok(vault.getReservation(resId).closed, "reservation marked closed");
+        ok(vault.getReservation(alice, resId).closed, "reservation marked closed");
 
         // Alice withdraws all 2.5 ETH cleanly
         vm.prank(alice);
@@ -493,45 +884,45 @@ contract StaxBillingVaultTest is Harness {
         vault.depositEth{value: 2 ether}();
 
         bytes32 resId = keccak256("cap-check");
-        uint64 expiry = uint64(block.timestamp + 300);
+        uint64 expiry = uint64(block.timestamp + 600);
 
         // Invalid expiry reverts
         vm.prank(alice);
         vm.expectRevert(
             abi.encodeWithSelector(StaxBillingVault.InvalidExpiry.selector, uint64(block.timestamp), block.timestamp)
         );
-        vault.openReservation(resId, eth, 1 ether, uint64(block.timestamp), 60);
+        vault.openReservation(resId, eth, 1 ether, uint64(block.timestamp), 300);
 
         vm.prank(alice);
-        vault.openReservation(resId, eth, 1 ether, expiry, 60);
+        vault.openReservation(resId, eth, 1 ether, expiry, 300);
 
-        // Duplicate reservationId reverts
+        // Duplicate reservationId for same payer reverts
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.ReservationAlreadyExists.selector, resId));
-        vault.openReservation(resId, eth, 0.5 ether, expiry, 60);
+        vault.openReservation(resId, eth, 0.5 ether, expiry, 300);
 
         // Non-operator cannot settle
         vm.prank(bob);
         vm.expectRevert(StaxBillingVault.Unauthorized.selector);
-        vault.settleCumulative(resId, 0.2 ether);
+        vault.settleCumulative(alice, resId, 0.2 ether);
 
         // Exceeding maxAmount reverts
         vm.prank(operator);
         vm.expectRevert(
             abi.encodeWithSelector(StaxBillingVault.ExceedsReservationMax.selector, resId, 1.01 ether, 1 ether)
         );
-        vault.settleCumulative(resId, 1.01 ether);
+        vault.settleCumulative(alice, resId, 1.01 ether);
 
         // Valid monotonic step
         vm.prank(operator);
-        eq(vault.settleCumulative(resId, 0.4 ether), 0.4 ether, "initial cumulative settlement");
+        eq(vault.settleCumulative(alice, resId, 0.4 ether), 0.4 ether, "initial cumulative settlement");
 
         // Decreasing cumulative amount reverts with NonMonotonicSettlement
         vm.prank(operator);
         vm.expectRevert(
             abi.encodeWithSelector(StaxBillingVault.NonMonotonicSettlement.selector, resId, 0.39 ether, 0.4 ether)
         );
-        vault.settleCumulative(resId, 0.39 ether);
+        vault.settleCumulative(alice, resId, 0.39 ether);
 
         // Non-owner cannot claim fees or change admin state
         vm.prank(bob);
@@ -548,15 +939,15 @@ contract StaxBillingVaultTest is Harness {
 
         // Close reservation; further settlement or close reverts
         vm.prank(operator);
-        vault.closeReservation(resId);
+        vault.closeReservation(alice, resId);
 
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.ReservationAlreadyClosed.selector, resId));
-        vault.settleCumulative(resId, 0.5 ether);
+        vault.settleCumulative(alice, resId, 0.5 ether);
 
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(StaxBillingVault.ReservationAlreadyClosed.selector, resId));
-        vault.closeReservation(resId);
+        vault.closeReservation(alice, resId);
     }
 
     function testMultipleConcurrentReservationsAndDirectReceive() public {
@@ -580,32 +971,32 @@ contract StaxBillingVaultTest is Harness {
 
         bytes32 r1 = keccak256("concurrent-1");
         bytes32 r2 = keccak256("concurrent-2");
-        uint64 exp1 = uint64(block.timestamp + 100);
-        uint64 exp2 = uint64(block.timestamp + 200);
+        uint64 exp1 = uint64(block.timestamp + 400);
+        uint64 exp2 = uint64(block.timestamp + 600);
 
         vm.prank(alice);
-        vault.openReservation(r1, token, 120_000_000, exp1, 50);
+        vault.openReservation(r1, token, 120_000_000, exp1, 300);
         vm.prank(alice);
-        vault.openReservation(r2, token, 150_000_000, exp2, 50);
+        vault.openReservation(r2, token, 150_000_000, exp2, 300);
 
         eq(vault.freeBalance(alice, token), 30_000_000, "remaining free USDC after 2 reservations");
         eq(vault.reservedBalance(alice, token), 270_000_000, "sum of both concurrent reserves");
 
         vm.prank(operator);
-        vault.settleCumulative(r1, 45_000_000);
+        vault.settleCumulative(alice, r1, 45_000_000);
         vm.prank(operator);
-        vault.settleCumulative(r2, 55_000_000);
+        vault.settleCumulative(alice, r2, 55_000_000);
 
         // Close r1 early via operator, leave r2 to expire and reclaim permissionlessly
         vm.prank(operator);
-        eq(vault.closeReservation(r1), 75_000_000, "r1 unused refunded");
+        eq(vault.closeReservation(alice, r1), 75_000_000, "r1 unused refunded");
         eq(vault.freeBalance(alice, token), 105_000_000, "free USDC after r1 close");
         eq(vault.reservedBalance(alice, token), 95_000_000, "only r2 remaining reserved");
         _assertThreeBucketConservation(token, alice, bob);
 
-        vm.warp(exp2 + 51);
+        vm.warp(exp2 + 301);
         vm.prank(keeper);
-        eq(vault.reclaimExpired(r2), 95_000_000, "r2 permissionlessly reclaimed");
+        eq(vault.reclaimExpired(alice, r2), 95_000_000, "r2 permissionlessly reclaimed");
         eq(vault.freeBalance(alice, token), 200_000_000, "free USDC after both closed");
         eq(vault.reservedBalance(alice, token), 0, "reserved USDC zero");
         eq(vault.claimableFees(token), 100_000_000, "cumulative fees across both jobs");
@@ -668,7 +1059,7 @@ contract StaxBillingVaultTest is Harness {
         uint128 s1 = uint128(uint256(settle1Raw) % (uint256(aliceMax) + 1));
         uint128 s2 = s1 + uint128(uint256(settle2Raw) % (uint256(aliceMax - s1) + 1));
         uint64 expiry = uint64(block.timestamp + 3600);
-        uint64 claimWindow = uint64(claimWindowRaw);
+        uint64 claimWindow = vault.MIN_CLAIM_WINDOW_SECONDS() + uint64(claimWindowRaw);
         address asset = useUsdc ? address(usdc) : vault.NATIVE_ETH();
 
         // Fund and deposit for both Alice and Bob
@@ -717,12 +1108,12 @@ contract StaxBillingVaultTest is Harness {
 
         // Monotonic cumulative settlements + equal replay + cap enforcement
         vm.prank(operator);
-        uint128 d1 = vault.settleCumulative(resId, s1);
+        uint128 d1 = vault.settleCumulative(alice, resId, s1);
         eq(d1, s1, "first cumulative delta equals s1");
 
         // Equal replay is zero-delta idempotent no-op
         vm.prank(operator);
-        eq(vault.settleCumulative(resId, s1), 0, "equal replay returns 0");
+        eq(vault.settleCumulative(alice, resId, s1), 0, "equal replay returns 0");
 
         // Cap enforcement: maxAmount + 1 always reverts
         vm.prank(operator);
@@ -731,11 +1122,11 @@ contract StaxBillingVaultTest is Harness {
                 StaxBillingVault.ExceedsReservationMax.selector, resId, uint128(aliceMax + 1), aliceMax
             )
         );
-        vault.settleCumulative(resId, uint128(aliceMax + 1));
+        vault.settleCumulative(alice, resId, uint128(aliceMax + 1));
 
         // Second monotonic step
         vm.prank(operator);
-        uint128 d2 = vault.settleCumulative(resId, s2);
+        uint128 d2 = vault.settleCumulative(alice, resId, s2);
         eq(d2, s2 - s1, "second cumulative delta equals s2 - s1");
         eq(vault.claimableFees(asset), s2, "claimableFees tracks cumulative s2");
         _assertThreeBucketConservation(asset, alice, bob);
@@ -754,11 +1145,11 @@ contract StaxBillingVaultTest is Harness {
         uint128 expectedRefund = aliceMax - s2;
         if (operatorClosesEarly) {
             vm.prank(operator);
-            eq(vault.closeReservation(resId), expectedRefund, "operator early close refund");
+            eq(vault.closeReservation(alice, resId), expectedRefund, "operator early close refund");
         } else {
             vm.warp(uint256(expiry) + uint256(claimWindow) + 1);
             vm.prank(keeper);
-            eq(vault.reclaimExpired(resId), expectedRefund, "permissionless post-expiry reclaim refund");
+            eq(vault.reclaimExpired(alice, resId), expectedRefund, "permissionless post-expiry reclaim refund");
         }
 
         eq(vault.reservedBalance(alice, asset), 0, "reserved balance zero after close");
@@ -783,10 +1174,11 @@ contract StaxBillingVaultTest is Harness {
         uint32 extraDelayRaw,
         bool useUsdc
     ) public {
+        uint64 minWindow = vault.MIN_CLAIM_WINDOW_SECONDS();
         uint128 maxAmount = uint128(uint256(maxRaw) + 1);
         uint128 settled = uint128(uint256(settledRaw) % (uint256(maxAmount) + 1));
-        uint64 expiry = uint64(block.timestamp + uint256(expiryDeltaRaw) + 1);
-        uint64 claimWindow = uint64(claimWindowRaw);
+        uint64 expiry = uint64(block.timestamp + uint256(minWindow) + uint256(expiryDeltaRaw));
+        uint64 claimWindow = minWindow + uint64(claimWindowRaw);
         uint64 claimWindowEnd = expiry + claimWindow;
         address asset = useUsdc ? address(usdc) : vault.NATIVE_ETH();
 
@@ -808,7 +1200,7 @@ contract StaxBillingVaultTest is Harness {
 
         if (settled > 0) {
             vm.prank(operator);
-            eq(vault.settleCumulative(resId, settled), settled, "partial settlement");
+            eq(vault.settleCumulative(alice, resId, settled), settled, "partial settlement");
         }
 
         // At exact claimWindowEnd, non-operator reclaim must still revert
@@ -819,7 +1211,7 @@ contract StaxBillingVaultTest is Harness {
                 StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, claimWindowEnd
             )
         );
-        vault.closeReservation(resId);
+        vault.closeReservation(alice, resId);
 
         // Strictly after claimWindowEnd, operator settlement is blocked and anyone can reclaim unused reserve
         uint256 reclaimTime = uint256(claimWindowEnd) + 1 + uint256(extraDelayRaw);
@@ -830,11 +1222,11 @@ contract StaxBillingVaultTest is Harness {
             vm.expectRevert(
                 abi.encodeWithSelector(StaxBillingVault.ClaimWindowClosed.selector, resId, claimWindowEnd, reclaimTime)
             );
-            vault.settleCumulative(resId, maxAmount);
+            vault.settleCumulative(alice, resId, maxAmount);
         }
 
         vm.prank(keeper);
-        uint128 refunded = vault.closeReservation(resId);
+        uint128 refunded = vault.closeReservation(alice, resId);
         eq(refunded, maxAmount - settled, "exact unused remainder returned to freeBalance");
         eq(vault.freeBalance(alice, asset), maxAmount - settled, "alice freeBalance equals unused remainder");
         eq(vault.reservedBalance(alice, asset), 0, "alice reservedBalance is zero");

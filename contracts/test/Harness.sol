@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity 0.8.28;
 
 /// @dev Minimal Foundry cheatcode interface with zero external forge-std submodule footprint.
 interface Vm {
     function prank(address sender) external;
     function deal(address who, uint256 newBalance) external;
     function warp(uint256 newTimestamp) external;
+    function etch(address target, bytes calldata newRuntimeBytecode) external;
     function expectRevert() external;
     function expectRevert(bytes4 selector) external;
     function expectRevert(bytes calldata revertData) external;
@@ -38,5 +39,74 @@ abstract contract Harness {
 
     function actor(string memory name) internal pure returns (address) {
         return address(uint160(uint256(keccak256(bytes(name)))));
+    }
+}
+
+/// @dev Zero-dependency Foundry invariant harness matching Forge's StdInvariant ABI discovery hooks.
+abstract contract InvariantHarness is Harness {
+    struct FuzzSelector {
+        address addr;
+        bytes4[] selectors;
+    }
+
+    struct FuzzArtifactSelector {
+        string artifact;
+        bytes4[] selectors;
+    }
+
+    struct FuzzInterface {
+        address addr;
+        string[] artifacts;
+    }
+
+    address[] private _targetedContracts;
+    FuzzSelector[] private _targetedSelectors;
+
+    function targetContract(address newTargetedContract) internal {
+        _targetedContracts.push(newTargetedContract);
+    }
+
+    function targetSelector(FuzzSelector memory newTargetedSelector) internal {
+        _targetedSelectors.push(newTargetedSelector);
+    }
+
+    function targetContracts() public view returns (address[] memory) {
+        return _targetedContracts;
+    }
+
+    function targetSelectors() public view returns (FuzzSelector[] memory) {
+        return _targetedSelectors;
+    }
+
+    function excludeArtifacts() public pure returns (string[] memory) {
+        return new string[](0);
+    }
+
+    function excludeContracts() public pure returns (address[] memory) {
+        return new address[](0);
+    }
+
+    function excludeSenders() public pure returns (address[] memory) {
+        return new address[](0);
+    }
+
+    function excludeSelectors() public pure returns (FuzzSelector[] memory) {
+        return new FuzzSelector[](0);
+    }
+
+    function targetArtifacts() public pure returns (string[] memory) {
+        return new string[](0);
+    }
+
+    function targetArtifactSelectors() public pure returns (FuzzArtifactSelector[] memory) {
+        return new FuzzArtifactSelector[](0);
+    }
+
+    function targetSenders() public pure returns (address[] memory) {
+        return new address[](0);
+    }
+
+    function targetInterfaces() public pure returns (FuzzInterface[] memory) {
+        return new FuzzInterface[](0);
     }
 }

@@ -10,21 +10,27 @@ interface IERC20 {
 
 /// @title StaxBillingVault
 /// @notice Base on-chain 3-bucket prepaid compute escrow (Base USDC + native ETH) for stack.tevm.sh.
-///         Implements Codex Astra's hardened accounting model:
+///         Implements hardened accounting invariants:
 ///         1. Multi-asset exact-transfer support (`address(0)` = ETH, owner-allowlisted non-rebasing ERC-20s).
-///            Fee-on-transfer and balance-mutating tokens are strictly rejected via before/after balance delta.
+///            Both incoming deposits and outgoing withdrawals/fee claims enforce exact before/after balance deltas
+///            (measuring both vault and recipient balances on outgoing ERC-20 transfers) and reject codeless tokens
+///            or self-transfers.
 ///         2. Three-bucket solvency partitioning per asset:
 ///            `freeBalance[account][asset]` + `reservedBalance[account][asset]` + `claimableFees[asset]`.
-///         3. Bounded per-job reservations (`Reservation`) with monotonic cumulative settlement by `meterOperator`
-///            (equal-amount replay is a zero-delta idempotent no-op) and permissionless post-expiry reclaim so
-///            the operator can never trap unused customer reserves.
-///         4. Account standings: `0 = New`, `1 = Paid`, `2 = Enterprise`.
+///         3. Payer-namespaced bounded per-job reservations (`keccak256(abi.encode(payer, reservationId))`) with
+///            minimum claim window enforcement (`MIN_CLAIM_WINDOW_SECONDS`), monotonic cumulative settlement by
+///            `meterOperator` (equal-amount replay is a zero-delta idempotent no-op), and permissionless
+///            post-expiry reclaim so the operator can never trap unused customer reserves.
+///         4. Two-step ownership transfer (`transferOwnership` / `acceptOwnership`).
+///         5. Account standings: `0 = New`, `1 = Paid`, `2 = Enterprise`.
 contract StaxBillingVault {
     address public constant NATIVE_ETH = address(0);
 
     uint8 public constant STANDING_NEW = 0;
     uint8 public constant STANDING_PAID = 1;
     uint8 public constant STANDING_ENTERPRISE = 2;
+
+    uint64 public constant MIN_CLAIM_WINDOW_SECONDS = 300;
 
     struct Reservation {
         address account;
@@ -37,6 +43,7 @@ contract StaxBillingVault {
     }
 
     address public owner;
+    address public pendingOwner;
     address public meterOperator;
     uint256 private _locked;
 
@@ -50,8 +57,10 @@ contract StaxBillingVault {
     mapping(address account => mapping(address asset => uint256)) public totalDeposited;
     mapping(address account => bool) public hasPaidHistory;
     mapping(address account => bool) public isEnterprise;
-    mapping(bytes32 reservationId => Reservation) public reservations;
+    mapping(bytes32 storageKey => Reservation) public reservations;
 
+    event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
     event SupportedAssetUpdated(address indexed asset, bool allowed);
     event MeterOperatorUpdated(address indexed previousOperator, address indexed newOperator);
     event EnterpriseUpdated(address indexed account, bool enabled);
@@ -85,12 +94,15 @@ contract StaxBillingVault {
     error Unauthorized();
     error ZeroAddress();
     error InvalidRecipient();
+    error InvalidToken();
     error ZeroAmount();
     error InvalidAsset(address asset);
     error UnsupportedAsset(address asset);
     error FeeOnTransferUnsupported(address token, uint256 expected, uint256 received);
+    error FeeOnTransferNotSupported();
     error ZeroReservationId();
     error InvalidExpiry(uint64 expiry, uint256 currentTimestamp);
+    error ClaimWindowTooShort(uint64 claimWindowSeconds, uint64 minClaimWindowSeconds);
     error ClaimWindowOverflow();
     error ReservationAlreadyExists(bytes32 reservationId);
     error ReservationNotFound(bytes32 reservationId);
@@ -127,6 +139,7 @@ contract StaxBillingVault {
         }
         owner = initialOwner;
         meterOperator = initialMeterOperator;
+        emit OwnershipTransferred(address(0), initialOwner);
 
         supportedAsset[NATIVE_ETH] = true;
         emit SupportedAssetUpdated(NATIVE_ETH, true);
@@ -140,6 +153,11 @@ contract StaxBillingVault {
 
     receive() external payable nonReentrant {
         _depositEth(msg.sender, msg.value);
+    }
+
+    /// @notice Compute the payer-namespaced storage key for `(payer, reservationId)`.
+    function computeReservationKey(address payer, bytes32 reservationId) public pure returns (bytes32) {
+        return keccak256(abi.encode(payer, reservationId));
     }
 
     /// @notice Deposit native ETH into caller's immediately withdrawable `freeBalance`.
@@ -168,6 +186,7 @@ contract StaxBillingVault {
     /// @notice Pull-safe withdrawal strictly bounded by caller's `freeBalance[msg.sender][asset]`.
     ///         Never touches `reservedBalance` or `claimableFees`.
     function withdraw(address asset, uint256 amount) external nonReentrant {
+        if (msg.sender == address(this)) revert InvalidRecipient();
         if (amount == 0) revert ZeroAmount();
         uint256 available = freeBalance[msg.sender][asset];
         if (amount > available) {
@@ -182,8 +201,10 @@ contract StaxBillingVault {
         _transferOut(asset, msg.sender, amount);
     }
 
-    /// @notice Lock up to `maxAmount` of caller's `freeBalance` into a bounded per-job compute reservation.
-    ///         Sets `claimWindowEnd = expiry + claimWindowSeconds` and upgrades standing to Paid.
+    /// @notice Lock up to `maxAmount` of caller's `freeBalance` into a payer-namespaced bounded per-job
+    ///         compute reservation. Enforces `claimWindowSeconds >= MIN_CLAIM_WINDOW_SECONDS` and
+    ///         `expiry >= block.timestamp + MIN_CLAIM_WINDOW_SECONDS`, sets
+    ///         `claimWindowEnd = expiry + claimWindowSeconds`, and upgrades standing to Paid.
     function openReservation(
         bytes32 reservationId,
         address asset,
@@ -194,13 +215,19 @@ contract StaxBillingVault {
         if (reservationId == bytes32(0)) revert ZeroReservationId();
         if (!supportedAsset[asset]) revert UnsupportedAsset(asset);
         if (maxAmount == 0) revert ZeroAmount();
-        if (expiry <= block.timestamp) revert InvalidExpiry(expiry, block.timestamp);
+        if (claimWindowSeconds < MIN_CLAIM_WINDOW_SECONDS) {
+            revert ClaimWindowTooShort(claimWindowSeconds, MIN_CLAIM_WINDOW_SECONDS);
+        }
+        if (uint256(expiry) < block.timestamp + uint256(MIN_CLAIM_WINDOW_SECONDS)) {
+            revert InvalidExpiry(expiry, block.timestamp);
+        }
 
         uint256 windowEnd256 = uint256(expiry) + uint256(claimWindowSeconds);
         if (windowEnd256 > type(uint64).max) revert ClaimWindowOverflow();
         uint64 claimWindowEnd = uint64(windowEnd256);
 
-        if (reservations[reservationId].account != address(0)) {
+        bytes32 storageKey = computeReservationKey(msg.sender, reservationId);
+        if (reservations[storageKey].account != address(0)) {
             revert ReservationAlreadyExists(reservationId);
         }
 
@@ -215,7 +242,7 @@ contract StaxBillingVault {
         totalReservedBalance[asset] += maxAmount;
         hasPaidHistory[msg.sender] = true;
 
-        reservations[reservationId] = Reservation({
+        reservations[storageKey] = Reservation({
             account: msg.sender,
             asset: asset,
             maxAmount: maxAmount,
@@ -234,10 +261,12 @@ contract StaxBillingVault {
     ///         - Equal replay (`newCumulativeAmount == settledAmount`) is an idempotent zero-delta no-op.
     ///         - Moves exact `delta` from `reservedBalance` into `claimableFees`.
     function settleCumulative(
+        address payer,
         bytes32 reservationId,
         uint128 newCumulativeAmount
     ) external onlyMeterOperator nonReentrant returns (uint128 delta) {
-        Reservation storage r = reservations[reservationId];
+        bytes32 storageKey = computeReservationKey(payer, reservationId);
+        Reservation storage r = reservations[storageKey];
         if (r.account == address(0)) revert ReservationNotFound(reservationId);
         if (r.closed) revert ReservationAlreadyClosed(reservationId);
         if (block.timestamp > r.claimWindowEnd) {
@@ -270,14 +299,20 @@ contract StaxBillingVault {
     /// @notice Close a reservation and refund `maxAmount - settledAmount` from `reservedBalance` back to
     ///         `freeBalance`. Callable early by `meterOperator`, OR permissionlessly by anyone (including
     ///         the customer) once `block.timestamp > claimWindowEnd`.
-    function closeReservation(bytes32 reservationId) external nonReentrant returns (uint128 refunded) {
-        return _closeReservation(reservationId, false);
+    function closeReservation(
+        address payer,
+        bytes32 reservationId
+    ) external nonReentrant returns (uint128 refunded) {
+        return _closeReservation(payer, reservationId, false);
     }
 
     /// @notice Explicit permissionless post-expiry reclaim. Anyone may reclaim unused reserves strictly
     ///         after `claimWindowEnd` even if the operator disappears.
-    function reclaimExpired(bytes32 reservationId) external nonReentrant returns (uint128 refunded) {
-        return _closeReservation(reservationId, true);
+    function reclaimExpired(
+        address payer,
+        bytes32 reservationId
+    ) external nonReentrant returns (uint128 refunded) {
+        return _closeReservation(payer, reservationId, true);
     }
 
     /// @notice Owner/treasury claims all settled `claimableFees[asset]`. Never touches customer free or reserved funds.
@@ -305,6 +340,22 @@ contract StaxBillingVault {
         emit FeesClaimed(asset, to, amount);
 
         _transferOut(asset, to, amount);
+    }
+
+    /// @notice Start a two-step ownership transfer to `newOwner`.
+    function transferOwnership(address newOwner) external onlyOwner {
+        if (newOwner == address(0)) revert ZeroAddress();
+        pendingOwner = newOwner;
+        emit OwnershipTransferStarted(owner, newOwner);
+    }
+
+    /// @notice Complete a pending two-step ownership transfer. Callable only by `pendingOwner`.
+    function acceptOwnership() external {
+        if (msg.sender != pendingOwner) revert Unauthorized();
+        address previousOwner = owner;
+        owner = msg.sender;
+        pendingOwner = address(0);
+        emit OwnershipTransferred(previousOwner, msg.sender);
     }
 
     /// @notice Allowlist or delist an exact-transfer, non-rebasing asset (`address(0)` for ETH).
@@ -337,9 +388,9 @@ contract StaxBillingVault {
         return STANDING_NEW;
     }
 
-    /// @notice Returns the full `Reservation` struct for `reservationId`.
-    function getReservation(bytes32 reservationId) external view returns (Reservation memory) {
-        return reservations[reservationId];
+    /// @notice Returns the full `Reservation` struct for `(payer, reservationId)`.
+    function getReservation(address payer, bytes32 reservationId) external view returns (Reservation memory) {
+        return reservations[computeReservationKey(payer, reservationId)];
     }
 
     /// @notice Total 3-bucket accounted balance (`totalFree + totalReserved + claimableFees`) for `asset`.
@@ -363,6 +414,7 @@ contract StaxBillingVault {
         if (token == NATIVE_ETH) revert InvalidAsset(token);
         if (!supportedAsset[token]) revert UnsupportedAsset(token);
         if (amount == 0) revert ZeroAmount();
+        if (token.code.length == 0) revert InvalidToken();
 
         uint256 balBefore = IERC20(token).balanceOf(address(this));
         _safeTransferFrom(token, payer, address(this), amount);
@@ -380,8 +432,13 @@ contract StaxBillingVault {
         emit Deposited(account, token, amount, freeBalance[account][token]);
     }
 
-    function _closeReservation(bytes32 reservationId, bool requireExpired) private returns (uint128 refunded) {
-        Reservation storage r = reservations[reservationId];
+    function _closeReservation(
+        address payer,
+        bytes32 reservationId,
+        bool requireExpired
+    ) private returns (uint128 refunded) {
+        bytes32 storageKey = computeReservationKey(payer, reservationId);
+        Reservation storage r = reservations[storageKey];
         if (r.account == address(0)) revert ReservationNotFound(reservationId);
         if (r.closed) revert ReservationAlreadyClosed(reservationId);
 
@@ -411,24 +468,42 @@ contract StaxBillingVault {
     }
 
     function _transferOut(address asset, address to, uint256 amount) private {
+        if (to == address(this)) revert InvalidRecipient();
         if (asset == NATIVE_ETH) {
             (bool sent,) = payable(to).call{value: amount}("");
             if (!sent) revert TransferFailed();
         } else {
+            if (asset.code.length == 0) revert InvalidToken();
+            uint256 vaultBefore = IERC20(asset).balanceOf(address(this));
+            uint256 recipientBefore = IERC20(asset).balanceOf(to);
+
             _safeTransfer(asset, to, amount);
+
+            uint256 vaultAfter = IERC20(asset).balanceOf(address(this));
+            uint256 recipientAfter = IERC20(asset).balanceOf(to);
+            if (
+                vaultAfter > vaultBefore ||
+                vaultBefore - vaultAfter != amount ||
+                recipientAfter < recipientBefore ||
+                recipientAfter - recipientBefore != amount
+            ) {
+                revert FeeOnTransferNotSupported();
+            }
         }
     }
 
     function _safeTransfer(address token, address to, uint256 amount) private {
+        if (token.code.length == 0) revert InvalidToken();
         (bool ok, bytes memory data) = token.call(abi.encodeCall(IERC20.transfer, (to, amount)));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) {
+        if (!ok || (data.length != 0 && (data.length < 32 || !abi.decode(data, (bool))))) {
             revert TransferFailed();
         }
     }
 
     function _safeTransferFrom(address token, address from, address to, uint256 amount) private {
+        if (token.code.length == 0) revert InvalidToken();
         (bool ok, bytes memory data) = token.call(abi.encodeCall(IERC20.transferFrom, (from, to, amount)));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) {
+        if (!ok || (data.length != 0 && (data.length < 32 || !abi.decode(data, (bool))))) {
             revert TransferFailed();
         }
     }
