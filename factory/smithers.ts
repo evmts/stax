@@ -48,6 +48,11 @@ export const packages: Record<string, PackageEntry> = {
     owner: "desktop-runtime",
     deps: ["@stax/core", "@stax/host", "@stax/integrity", "@stax/node", "@stax/services"],
   },
+  "@stax/site": {
+    dir: "apps/site",
+    owner: "app-shell",
+    deps: ["@stax/integrity"],
+  },
   "@stax/infra": {
     dir: "infra",
     owner: "edge-infra",

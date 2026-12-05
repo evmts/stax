@@ -3,8 +3,8 @@
   "repo": "evmts/stax",
   "smithersUrl": "https://smithers.sh/evmts/stax",
   "liveUrl": "https://stack.tevm.sh",
-  "commitSha": "67b4972dbdda",
-  "generatedAt": "2026-12-05T20:13:05.654Z",
+  "commitSha": "b068861b9632",
+  "generatedAt": "2026-12-05T20:51:01.552Z",
   "overallScore": 98,
   "trust": {
     "tier": "untrusted:contributor",
@@ -175,15 +175,15 @@
     "runtime": "bun 1.4.1",
     "platform": "darwin-arm64",
     "passed": true,
-    "generatedAt": "2026-12-05T20:13:01.818Z",
+    "generatedAt": "2026-12-05T20:50:22.713Z",
     "metrics": {
       "integrity/computeSri-64kb": {
         "payloadBytes": 65536,
         "algorithm": "sha384",
-        "p50Ms": 0.2209,
-        "p95Ms": 1.6462,
-        "opsPerSec": 2435,
-        "mbPerSec": 152.2,
+        "p50Ms": 0.2115,
+        "p95Ms": 0.9545,
+        "opsPerSec": 3037,
+        "mbPerSec": 189.8,
         "budgetMaxP95Ms": 8,
         "budgetMinMbPerSec": 25,
         "passed": true
@@ -191,43 +191,43 @@
       "integrity/computeSri-1mib": {
         "payloadBytes": 1048576,
         "algorithm": "sha384",
-        "p50Ms": 1.8822,
-        "p95Ms": 4.5251,
-        "opsPerSec": 403,
-        "mbPerSec": 402.7,
+        "p50Ms": 2.3678,
+        "p95Ms": 5.0487,
+        "opsPerSec": 363,
+        "mbPerSec": 363,
         "budgetMaxP95Ms": 30,
         "budgetMinMbPerSec": 50,
         "passed": true
       },
       "integrity/verifyResourceBytes": {
         "payloadBytes": 16384,
-        "p50Us": 83.1,
-        "p95Us": 292.8,
-        "opsPerSec": 7288,
+        "p50Us": 122,
+        "p95Us": 656,
+        "opsPerSec": 4274,
         "budgetMaxP95Us": 3000,
         "passed": true
       },
       "node/routeNodeRead": {
         "samples": 400000,
-        "p50Us": 0.0187,
-        "p95Us": 0.032,
-        "opsPerSec": 40624257,
+        "p50Us": 0.0209,
+        "p95Us": 0.0341,
+        "opsPerSec": 40603296,
         "budgetMinOpsPerSec": 1000000,
         "passed": true
       },
       "services/ServiceRegistry.findByRdns": {
         "samples": 80000,
-        "p50Us": 0.3845,
-        "p95Us": 1.3213,
-        "opsPerSec": 1520466,
+        "p50Us": 0.5335,
+        "p95Us": 1.2903,
+        "opsPerSec": 1156675,
         "budgetMinOpsPerSec": 50000,
         "passed": true
       },
       "mcp/run": {
         "samples": 80,
-        "p50Ms": 9.6236,
-        "p95Ms": 20.0032,
-        "opsPerSec": 89,
+        "p50Ms": 12.1125,
+        "p95Ms": 24.333,
+        "opsPerSec": 75,
         "budgetMaxP95Ms": 25,
         "passed": true
       },
@@ -385,7 +385,7 @@
               "target": "100",
               "score": 100,
               "status": "pass",
-              "note": "8/8 workspace packages have test suites"
+              "note": "9/9 workspace packages have test suites"
             }
           ]
         },
@@ -400,7 +400,7 @@
               "target": "100",
               "score": 100,
               "status": "pass",
-              "note": "10/10 packages & roots declare PACKAGE.ts"
+              "note": "11/11 packages & roots declare PACKAGE.ts"
             }
           ]
         },
@@ -434,11 +434,11 @@
           "items": [
             {
               "item": null,
-              "value": "11",
+              "value": "12",
               "target": "8",
               "score": 100,
               "status": "pass",
-              "note": "11 Bun test suites across 8 packages"
+              "note": "12 Bun test suites across 9 packages"
             }
           ]
         },
@@ -479,11 +479,11 @@
           "items": [
             {
               "item": null,
-              "value": "1",
+              "value": "2",
               "target": "1",
               "score": 100,
               "status": "pass",
-              "note": "1 Playwright browser E2E spec(s)"
+              "note": "2 Playwright browser E2E spec(s)"
             }
           ]
         },
@@ -498,7 +498,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "54 passed, 0 failed across 11 files"
+              "note": "57 passed, 0 failed across 12 files"
             }
           ]
         }
@@ -521,7 +521,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "109 files scanned, 0 credential patterns"
+              "note": "117 files scanned, 0 credential patterns"
             }
           ]
         },
@@ -606,7 +606,7 @@
       "id": "footprint",
       "title": "Footprint & Performance",
       "description": "Keep built host bundle gzip size under 150 KB, benchmark latency budgets green, and source files compact and modular.",
-      "score": 90,
+      "score": 87,
       "metrics": [
         {
           "name": "pkg-source-bytes",
@@ -670,6 +670,14 @@
               "note": null
             },
             {
+              "item": "apps/site",
+              "value": "62.84kB",
+              "target": "180kB",
+              "score": 100,
+              "status": "pass",
+              "note": null
+            },
+            {
               "item": "infra",
               "value": "5.46kB",
               "target": "180kB",
@@ -682,7 +690,7 @@
         {
           "name": "max-source-file-lines",
           "description": "Keep individual production source files modular and below 700 lines.",
-          "score": 62,
+          "score": 58,
           "items": [
             {
               "item": "packages/core",
@@ -741,6 +749,14 @@
               "note": "apps/host/src/model.ts (1537 lines)"
             },
             {
+              "item": "apps/site",
+              "value": "1037",
+              "target": "700",
+              "score": 33,
+              "status": "fail",
+              "note": "apps/site/src/main.ts (1037 lines)"
+            },
+            {
               "item": "infra",
               "value": "102",
               "target": "700",
@@ -776,7 +792,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "all budgets passed (40624257 routeNodeRead op/s, verify p95=292.8us)"
+              "note": "all budgets passed (40603296 routeNodeRead op/s, verify p95=656us)"
             }
           ]
         },
@@ -787,26 +803,26 @@
           "items": [
             {
               "item": null,
-              "value": "293",
+              "value": "656",
               "target": "3000",
               "score": 100,
               "status": "pass",
-              "note": "16 KiB SHA-384 verifyResourceBytes p50=83.1us p95=292.8us"
+              "note": "16 KiB SHA-384 verifyResourceBytes p50=122us p95=656us"
             }
           ]
         },
         {
           "name": "bench-mcp-run-p95-ms",
           "description": "Keep Code-Mode MCP run cell p95 latency <= 10 ms.",
-          "score": 75,
+          "score": 64,
           "items": [
             {
               "item": null,
-              "value": "20",
+              "value": "24.33",
               "target": "10",
-              "score": 75,
+              "score": 64,
               "status": "warn",
-              "note": "Code-Mode MCP run cell p50=9.6236ms p95=20.0032ms"
+              "note": "Code-Mode MCP run cell p50=12.1125ms p95=24.333ms"
             }
           ]
         }
@@ -942,11 +958,20 @@
     {
       "category": "footprint",
       "categoryTitle": "Footprint & Performance",
+      "metric": "max-source-file-lines",
+      "item": "apps/site",
+      "score": 33,
+      "gain": 67,
+      "summary": "max-source-file-lines (apps/site): 1037 -> 700 (apps/site/src/main.ts (1037 lines))"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
       "metric": "bench-mcp-run-p95-ms",
       "item": null,
-      "score": 75,
-      "gain": 25,
-      "summary": "bench-mcp-run-p95-ms: 20 -> 10 (Code-Mode MCP run cell p50=9.6236ms p95=20.0032ms)"
+      "score": 64,
+      "gain": 36,
+      "summary": "bench-mcp-run-p95-ms: 24.33 -> 10 (Code-Mode MCP run cell p50=12.1125ms p95=24.333ms)"
     },
     {
       "category": "footprint",
@@ -958,5 +983,5 @@
       "summary": "max-source-file-lines (packages/integrity): 734 -> 700 (packages/integrity/src/vite-plugin.ts (734 lines))"
     }
   ],
-  "digestSha256": "ac795890280b17ce27bf76ce5f6f38be99c116bddb09d1eb6b310bcbb5bc27d6"
+  "digestSha256": "8d2ca9bd59ef22f6a1225ae657abf8e995adf4397b38c36bbd24d948295f9711"
 }
