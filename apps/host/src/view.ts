@@ -218,7 +218,9 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
         h.div.class("stax-flat-row").children(
           h.span.class("stax-row-label").children("Collected"),
           h.span.class("stax-figure").attr("data-tip-total", "").children(`${totalTips} ETH`),
-          h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("local practice")),
+          h.div.class("stax-row-unit").children(
+            h.div.class("stax-row-avail").children(model.network === "local-testnet" ? "local testnet" : "Base"),
+          ),
         ),
         h.div.class("stax-actions-end").children(
           h.button
@@ -283,7 +285,7 @@ function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExtern
   // Activity / Local Explorer view (shows ONLY real transactions from this session)
   return h.div.class("stax-frame-body").children(
     ...(model.activity.length === 0
-      ? [h.p.class("stax-line-fact").children("No transactions yet. Try a practice swap to record one locally.")]
+      ? [h.p.class("stax-line-fact").children("No transactions yet. Try a swap on your local testnet to record one.")]
       : model.activity.map((item, idx) =>
           h.div.class("stax-flat-row").attr("data-activity-row", String(idx)).children(
             h.span.class("stax-row-label").children(item.matchedPreview ? "Matched" : "Changed"),
@@ -318,7 +320,7 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
           : "Built just in time on this computer. Save or share it whenever you are ready."
       : verifiedFromChain
         ? "Checked and unchanged since published."
-        : "Local practice app running on this computer. Not published on Base."
+        : "Running on your local testnet on this computer. Not published on Base."
 
   return h.section
     .class("stax-frame-shell")
@@ -412,7 +414,9 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
           ? "Preview · risky permission"
           : sim.kind === "publish"
             ? "Preview · permanent publish"
-            : `Preview · ${sim.funds ?? "practice"}`,
+            : sim.funds === "real"
+              ? "Preview · Base (real funds)"
+              : "Preview · local testnet",
       ),
       ...(sim.warningText
         ? [h.p.class("stax-danger-text").attr("data-risk-warning", "").children(sim.warningText)]
@@ -452,13 +456,25 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
       h.div.class("stax-actions-end").children(
         risky
           ? [
+              ...(sim.funds === "real" && (sim.kind === "swap" || sim.kind === "tip")
+                ? [
+                    h.button
+                      .class("stax-text-btn")
+                      .attr("type", "button")
+                      .attr("data-approval-use-testnet", "")
+                      .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
+                      .children("Switch to local testnet"),
+                  ]
+                : []),
               h.button
                 .class("stax-text-btn")
                 .attr("type", "button")
                 .attr("data-approve-tx", "")
                 .on(
                   "click",
-                  HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }),
+                  sim.kind === "swap" || sim.kind === "tip"
+                    ? HostMsg.RequestSignActivePreview({ trigger: "user" })
+                    : HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }),
                 )
                 .children(
                   sim.kind === "publish" ? "Publish" : "Approve anyway",
@@ -489,8 +505,114 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
     )
 }
 
+function renderNetworkSheet(h: H, model: HostModel) {
+  const isTestnet = model.network === "local-testnet"
+  const ethAvail = formatWeiToEth(BigInt(model.ethBalanceWeiStr))
+  const usdcAvail = formatMicroToUsdc(BigInt(model.usdcBalanceMicroStr))
+  const blockDisplay = Number(model.explorerHeadBlock).toLocaleString("en-US")
+
+  return h.section
+    .class("stax-approval-sheet", "stax-network-sheet")
+    .attr("role", "dialog")
+    .attr("aria-modal", "true")
+    .attr("aria-label", "Network and local testnet")
+    .attr("data-composer-sheet", "network")
+    .children(
+      h.div.class("stax-sheet-head").children(isTestnet ? "Network · local testnet" : "Network · Base"),
+      h.div.class("stax-flat-row").children(
+        h.span.class("stax-row-label").children("Network"),
+        h.div.class("stax-chip-group").children(
+          h.button
+            .class("stax-chip-btn")
+            .attr("type", "button")
+            .attr("data-select-network", "local-testnet")
+            .attr("aria-pressed", isTestnet ? "true" : "false")
+            .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
+            .children("Local testnet"),
+          h.button
+            .class("stax-chip-btn")
+            .attr("type", "button")
+            .attr("data-select-network", "base")
+            .attr("aria-pressed", !isTestnet ? "true" : "false")
+            .on("click", HostMsg.SetNetwork({ network: "base" }))
+            .children("Base"),
+        ),
+        h.div.class("stax-row-unit").children(
+          h.div.class("stax-row-avail").children(isTestnet ? "sandboxed" : "real funds"),
+        ),
+      ),
+      h.div.class("stax-flat-row").children(
+        h.span.class("stax-row-label").children(isTestnet ? "Test wallet" : "Protection"),
+        h.span.class("stax-figure").attr("data-testnet-balance", "").children(
+          isTestnet ? `${ethAvail} ETH` : "Cmd+Enter",
+        ),
+        h.div.class("stax-row-unit").children(
+          h.div.children(isTestnet ? `${usdcAvail} USDC` : "required"),
+          h.div.class("stax-row-avail").attr("data-testnet-block", "").children(
+            isTestnet ? `Block #${blockDisplay}` : "real funds",
+          ),
+        ),
+      ),
+      h.p.class("stax-line-fact").children(
+        isTestnet
+          ? "Runs locally on this computer with zero real funds at risk. Mint test ETH or reset state anytime."
+          : "Transactions use real funds and require Cmd+Enter confirmation. Switch back to Local testnet anytime to try apps safely.",
+      ),
+      h.div.class("stax-actions-end").children(
+        isTestnet
+          ? [
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-open-activity-from-net", "")
+                .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
+                .children("Activity"),
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-testnet-reset", "")
+                .on("click", HostMsg.RequestTestnetReset())
+                .children("Reset"),
+              h.button
+                .class("stax-secondary-btn")
+                .attr("type", "button")
+                .attr("data-testnet-faucet", "")
+                .on("click", HostMsg.RequestTestnetFaucet())
+                .children("+1 test ETH"),
+              h.button
+                .class("stax-primary-btn")
+                .attr("type", "button")
+                .attr("data-close-network-sheet", "")
+                .on("click", HostMsg.DismissOverlay())
+                .children("Done", h.span.class("stax-keyhint").children("\u21b5")),
+            ]
+          : [
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-open-activity-from-net", "")
+                .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
+                .children("Activity"),
+              h.button
+                .class("stax-text-btn")
+                .attr("type", "button")
+                .attr("data-close-network-sheet", "")
+                .on("click", HostMsg.DismissOverlay())
+                .children("Done", h.span.class("stax-keyhint").children("esc")),
+              h.button
+                .class("stax-primary-btn")
+                .attr("type", "button")
+                .attr("data-switch-to-testnet", "")
+                .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
+                .children("Use local testnet", h.span.class("stax-keyhint").children("\u21b5")),
+            ],
+      ),
+    )
+}
+
 function renderSaveOrShareSheet(h: H, model: HostModel) {
   if (model.composerSheet === "none") return null
+  if (model.composerSheet === "network") return renderNetworkSheet(h, model)
   const isShare = model.composerSheet === "share-app"
   const cleanSlug = sanitizeAppSlug(model.customAppNameDraft)
 
@@ -641,6 +763,14 @@ export const StaxHostComponent = Html.component({
     ToggleCustomSource: ($, payload) => $.set(updateHostModel($.model, payload)),
     OpenSaveAppSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
     OpenShareAppSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
+    OpenNetworkSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SetNetwork: ($, payload) => $.set(updateHostModel($.model, payload)),
+    RequestTestnetFaucet: ($, payload) =>
+      $.set(updateHostModel($.model, payload)).emit(HostEvent.RequestedTestnetFaucet()),
+    TestnetFaucetApplied: ($, payload) => $.set(updateHostModel($.model, payload)),
+    RequestTestnetReset: ($, payload) =>
+      $.set(updateHostModel($.model, payload)).emit(HostEvent.RequestedTestnetReset()),
+    TestnetResetApplied: ($, payload) => $.set(updateHostModel($.model, payload)),
     UpdateCustomAppNameDraft: ($, payload) => $.set(updateHostModel($.model, payload)),
     SubmitSaveCustomApp: ($, payload) => {
       const slug = sanitizeAppSlug($.model.customAppNameDraft)
@@ -668,7 +798,7 @@ export const StaxHostComponent = Html.component({
       const isTip = payload.isTip === true
       const amountEth = isTip ? $.model.tipAmountEth : $.model.swapAmountEth
       return $.set(updateHostModel($.model, payload)).emit(
-        HostEvent.RequestedSwapPreview({ amountEth, isTip }),
+        HostEvent.RequestedSwapPreview({ amountEth, isTip, network: $.model.network }),
       )
     },
     RequestSignActivePreview: ($, payload) => {
@@ -706,8 +836,26 @@ export const StaxHostComponent = Html.component({
     AppendChat: ($, payload) => $.set(updateHostModel($.model, payload)),
     UpdateComposerDraft: ($, payload) => $.set(updateHostModel($.model, payload)),
     MoveCommandIndex: ($, payload) => $.set(updateHostModel($.model, payload)),
-    SubmitComposer: ($, payload) => $.set(updateHostModel($.model, payload)),
-    ExecuteSlashCommand: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SubmitComposer: ($, payload) => {
+      const trimmed = $.model.composerDraft.trim().toLowerCase()
+      let resolvedCmd = trimmed
+      if ($.model.commandPaletteOpen) {
+        const filtered = getFilteredCommands($.model.commandQuery, $.model.savedApps)
+        const picked = filtered[$.model.commandIndex] ?? filtered[0]
+        if (picked) resolvedCmd = picked.command.toLowerCase()
+      }
+      const next = $.set(updateHostModel($.model, payload))
+      if (resolvedCmd === "/faucet") return next.emit(HostEvent.RequestedTestnetFaucet())
+      if (resolvedCmd === "/reset") return next.emit(HostEvent.RequestedTestnetReset())
+      return next
+    },
+    ExecuteSlashCommand: ($, payload) => {
+      const cmd = payload.command.trim().toLowerCase()
+      const next = $.set(updateHostModel($.model, payload))
+      if (cmd === "/faucet") return next.emit(HostEvent.RequestedTestnetFaucet())
+      if (cmd === "/reset") return next.emit(HostEvent.RequestedTestnetReset())
+      return next
+    },
     SetCommandPalette: ($, payload) => $.set(updateHostModel($.model, payload)),
     ToggleMcpSheet: ($, payload) => $.set(updateHostModel($.model, payload)),
     UpdateGreenfield: ($, payload) => $.set(updateHostModel($.model, payload)),
@@ -753,8 +901,12 @@ export const StaxHostComponent = Html.component({
                   .class("stax-top-chip")
                   .attr("type", "button")
                   .attr("data-wallet-chip", "")
-                  .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
-                  .children(model.walletLabel),
+                  .attr("data-network-chip", model.network)
+                  .on("click", HostMsg.OpenNetworkSheet())
+                  .children(
+                    ...(model.network === "local-testnet" ? [h.span.class("stax-agent-dot")] : []),
+                    h.span.children(model.walletLabel),
+                  ),
               ]
             : []),
         ),
@@ -786,7 +938,7 @@ export const StaxHostComponent = Html.component({
               ? h.section.class("stax-opening").children(
                   h.h1.class("stax-title").children("Ethereum apps that run on your computer."),
                   h.p.class("stax-lead").children(
-                    "You see what a transaction will do before you agree to it.",
+                    "Try anything safely on a built-in local testnet before touching real funds.",
                   ),
                   ...(rec
                     ? [

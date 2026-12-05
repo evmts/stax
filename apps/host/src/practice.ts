@@ -94,6 +94,13 @@ export interface RealSwapExecution {
   readonly nextPool: PracticePoolState
   readonly ethDisplay: string
   readonly usdcDisplay: string
+  readonly blockNumber: bigint
+}
+
+export interface LocalTestnetMutationResult {
+  readonly nextEthWei: bigint
+  readonly blockNumber: bigint
+  readonly epoch: number
 }
 
 function encodeSwapCalldata(amountInWei: bigint, minOutMicro: bigint): HexString {
@@ -129,7 +136,7 @@ export function runPracticeSwapPreview(
     )
     if (amountInWei > snapshot.balanceWei) {
       return yield* Effect.fail({
-        message: `You have ${formatWeiToEth(snapshot.balanceWei)} ETH in the practice wallet.`,
+        message: `You have ${formatWeiToEth(snapshot.balanceWei)} ETH on your local testnet. Run /faucet or open Local testnet to mint +1 test ETH.`,
       })
     }
 
@@ -208,6 +215,7 @@ export function executePracticeSwap(
     yield* node.setBalance(account, nextEthWei).pipe(
       Effect.mapError((e) => ({ message: e.reason })),
     )
+    const nextEpoch = yield* node.epoch()
 
     const isSwap = preview.tx.to.toLowerCase() === PRACTICE_SWAP_CONTRACT.toLowerCase()
     const actualOutUsdcMicro = isSwap ? quoteEthForUsdcMicro(preview.amountInWei, pool) : 0n
@@ -231,6 +239,53 @@ export function executePracticeSwap(
       nextPool,
       ethDisplay: formatWeiToEth(preview.amountInWei),
       usdcDisplay: formatMicroToUsdc(actualOutUsdcMicro),
+      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
+    }
+  })
+}
+
+/** Mints test ETH directly on the live local Tevm StaxNode account and advances its block epoch. */
+export function mintLocalTestnetEth(
+  amountWei: bigint = WEI_PER_ETH,
+): Effect.Effect<LocalTestnetMutationResult, { readonly message: string }, HostServices> {
+  return Effect.gen(function* () {
+    const node = yield* StaxNode
+    const wallet = yield* WalletService
+    const account = yield* wallet.getAccount()
+    const before = yield* node.getAccount(account).pipe(
+      Effect.mapError((e) => ({ message: e.reason })),
+    )
+    const nextEthWei = before.balanceWei + amountWei
+    yield* node.setBalance(account, nextEthWei).pipe(
+      Effect.mapError((e) => ({ message: e.reason })),
+    )
+    const nextEpoch = yield* node.epoch()
+    return {
+      nextEthWei,
+      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
+      epoch: nextEpoch,
+    }
+  })
+}
+
+/** Resets the live local Tevm StaxNode fork back to a fresh 1 ETH genesis snapshot. */
+export function resetLocalTestnet(): Effect.Effect<
+  LocalTestnetMutationResult,
+  { readonly message: string },
+  HostServices
+> {
+  return Effect.gen(function* () {
+    const node = yield* StaxNode
+    const wallet = yield* WalletService
+    const account = yield* wallet.getAccount()
+    const nextEpoch = yield* node.resetFork()
+    const fresh = yield* node.getAccount(account).pipe(
+      Effect.mapError((e) => ({ message: e.reason })),
+    )
+    return {
+      nextEthWei: fresh.balanceWei,
+      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
+      epoch: nextEpoch,
     }
   })
 }

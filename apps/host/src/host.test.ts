@@ -15,8 +15,10 @@ import {
   initialHostModel,
   makeHostLayers,
   makeWebHostLayers,
+  mintLocalTestnetEth,
   parseEthToWei,
   renderHostModelToHtml,
+  resetLocalTestnet,
   resolveInput,
   runPracticeSwapPreview,
   sanitizeAppSlug,
@@ -64,7 +66,7 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     }
     expect(html).not.toContain('data-verified-chain="true"')
     expect(textOnly).toContain("Ethereum apps that run on your computer.")
-    expect(textOnly).toContain("Ask to swap with practice money.")
+    expect(textOnly).toContain("Try a swap on your local testnet.")
 
     m = updateHostModel(m, { _tag: "ShowToastIfSlow", elapsedMs: 120, message: "Fast op" })
     expect(m.toastMessage).toBe("")
@@ -178,38 +180,46 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(withPublished.frames.find((f) => f.id === "swap-main")?.verifiedFromChain).toBe(true)
   })
 
-  it("executes a real local StaxNode simulation + WalletService HMAC-verified swap with 'Same as the preview.'", async () => {
+  it("executes a real local StaxNode simulation + WalletService HMAC-verified swap, faucet mint, and fork reset", async () => {
     const layers = makeWebHostLayers(ALICE)
     const amountWei = parseEthToWei("0.1")!
     expect(amountWei).toBe(100_000_000_000_000_000n)
 
-    const preview = await Effect.runPromise(
-      runPracticeSwapPreview(amountWei, INITIAL_PRACTICE_POOL).pipe(Effect.provide(layers)),
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const preview = yield* runPracticeSwapPreview(amountWei, INITIAL_PRACTICE_POOL)
+        const agentAttempt = yield* executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "agent").pipe(
+          Effect.match({
+            onFailure: (error) => ({ ok: false as const, error }),
+            onSuccess: (value) => ({ ok: true as const, value }),
+          }),
+        )
+        const executed = yield* executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "user")
+        const minted = yield* mintLocalTestnetEth()
+        const reset = yield* resetLocalTestnet()
+        return { preview, agentAttempt, executed, minted, reset }
+      }).pipe(Effect.provide(layers)),
     )
-    expect(preview.receipt.succeeded).toBe(true)
-    expect(preview.receipt.executionKind).toBe("fork_execution")
-    expect(preview.receipt.attestation.startsWith("0x")).toBe(true)
-    expect(Number(preview.usdcDisplay)).toBeGreaterThan(280)
 
-    // Agent trigger is unconditionally refused by real WalletService
-    const agentAttempt = await Effect.runPromise(
-      executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "agent").pipe(
-        Effect.provide(layers),
-        Effect.match({
-          onFailure: (error) => ({ ok: false as const, error }),
-          onSuccess: (value) => ({ ok: true as const, value }),
-        }),
-      ),
-    )
-    expect(agentAttempt.ok).toBe(false)
+    expect(result.preview.receipt.succeeded).toBe(true)
+    expect(result.preview.receipt.executionKind).toBe("fork_execution")
+    expect(result.preview.receipt.attestation.startsWith("0x")).toBe(true)
+    expect(Number(result.preview.usdcDisplay)).toBeGreaterThan(280)
+    expect(result.agentAttempt.ok).toBe(false)
 
     // User trigger verifies HMAC attestation + 12-field canonical envelope digest and mutates StaxNode balance
-    const executed = await Effect.runPromise(
-      executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "user").pipe(Effect.provide(layers)),
-    )
-    expect(executed.matchedPreview).toBe(true)
-    expect(executed.nextEthWei).toBe(900_000_000_000_000_000n)
-    expect(executed.signed.receiptId).toBe(preview.receipt.receiptId)
+    expect(result.executed.matchedPreview).toBe(true)
+    expect(result.executed.nextEthWei).toBe(900_000_000_000_000_000n)
+    expect(result.executed.blockNumber).toBe(25_000_001n)
+    expect(result.executed.signed.receiptId).toBe(result.preview.receipt.receiptId)
+
+    // Real local testnet faucet mints +1 ETH directly onto the SAME StaxNode instance and advances block height
+    expect(result.minted.nextEthWei).toBe(1_900_000_000_000_000_000n)
+    expect(result.minted.blockNumber).toBe(25_000_002n)
+
+    // Real local testnet reset calls StaxNode.resetFork() and restores fresh 1 ETH snapshot
+    expect(result.reset.nextEthWei).toBe(1_000_000_000_000_000_000n)
+    expect(result.reset.blockNumber).toBe(25_000_003n)
   })
 
   it("enforces personOnly maximize/minimize (zero remount), 600ms risky-approval arm delay, and single-live-view collapse", async () => {

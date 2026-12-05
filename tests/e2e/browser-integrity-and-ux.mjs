@@ -303,8 +303,40 @@ try {
       await page.keyboard.press("Enter")
       await page.locator(".stax-wallet-drawer").waitFor({ state: "detached" })
       await page.locator("text=Same as the preview.").waitFor()
-      assert.equal(await page.locator("[data-wallet-chip]").innerText(), "Practice")
+      assert.equal(await page.locator("[data-wallet-chip]").innerText(), "Local testnet")
       assert.equal(await page.locator("[data-eth-balance]").innerText(), "0.75 available")
+
+      // Local testnet controls: open network sheet from top bar -> mint +1 test ETH -> switch to Base & back -> reset!
+      await page.locator("[data-network-chip]").click()
+      await page.locator('[data-composer-sheet="network"]').waitFor()
+      assert.equal(await page.locator(".stax-primary-btn").count(), 1, "exactly 1 primary button on network sheet")
+      if (shotDir) await page.screenshot({ path: join(shotDir, "v4-local-testnet-sheet.png") })
+
+      await page.locator("[data-testnet-faucet]").click()
+      await page.waitForFunction(
+        () => document.querySelector("[data-testnet-balance]")?.textContent?.trim() === "1.75 ETH",
+        null,
+        { timeout: 5000 },
+      )
+      assert.equal(await page.locator("[data-eth-balance]").innerText(), "1.75 available")
+
+      // Switch to Base -> verify real-funds protection, then switch back to Local testnet
+      await page.locator('[data-select-network="base"]').click()
+      assert.equal(await page.locator("[data-wallet-chip]").innerText(), "Base")
+      await page.locator("[data-switch-to-testnet]").click()
+      assert.equal(await page.locator("[data-wallet-chip]").innerText(), "Local testnet")
+
+      // Reset local testnet -> restores fresh 1 ETH and 0.00 USDC via real StaxNode.resetFork()
+      await page.locator("[data-testnet-reset]").click()
+      await page.waitForFunction(
+        () => document.querySelector("[data-testnet-balance]")?.textContent?.trim() === "1 ETH",
+        null,
+        { timeout: 5000 },
+      )
+      assert.equal(await page.locator("[data-eth-balance]").innerText(), "1 available")
+      assert.equal(await page.locator("[data-usdc-balance]").innerText(), "0.00 available")
+      await page.locator("[data-close-network-sheet]").click()
+      await page.locator('[data-composer-sheet="network"]').waitFor({ state: "detached" })
 
       // Beat 4: Save & name custom JIT app via composer-slot Save sheet
       await page.locator('[data-rec-action="save"]').click()

@@ -33,6 +33,9 @@ export const PaperThemeTokens = {
 export const HostModeSchema = Schema.Literals(["normal", "creator"])
 export type HostMode = typeof HostModeSchema.Type
 
+export const NetworkModeSchema = Schema.Literals(["local-testnet", "base"])
+export type NetworkMode = typeof NetworkModeSchema.Type
+
 export const ThemeModeSchema = Schema.Literals(["paper-light", "paper-dark"])
 export type ThemeMode = typeof ThemeModeSchema.Type
 
@@ -153,11 +156,12 @@ export const ActivityEntrySchema = Schema.Struct({
 })
 export type ActivityEntry = typeof ActivityEntrySchema.Type
 
-export const ComposerSheetModeSchema = Schema.Literals(["none", "save-app", "share-app"])
+export const ComposerSheetModeSchema = Schema.Literals(["none", "save-app", "share-app", "network"])
 export type ComposerSheetMode = typeof ComposerSheetModeSchema.Type
 
 export const HostModelSchema = Schema.Struct({
   mode: HostModeSchema,
+  network: NetworkModeSchema,
   theme: ThemeModeSchema,
   firstRun: FirstRunStepSchema,
   addressBar: Schema.String,
@@ -210,8 +214,11 @@ export type HostModel = typeof HostModelSchema.Type
 
 export const SLASH_COMMANDS = [
   { command: "/swap", description: "Ask to swap ETH for USDC (install or build custom)" },
+  { command: "/testnet", description: "Manage your local testnet (+1 ETH faucet, reset, switch network)" },
+  { command: "/faucet", description: "Mint +1 test ETH on your local testnet" },
+  { command: "/reset", description: "Reset your local testnet back to a fresh 1 ETH state" },
   { command: "/build", description: "Connect your coding agent to build apps" },
-  { command: "/new tip-jar", description: "Build a custom local tip jar right here" },
+  { command: "/new tip-jar", description: "Build a custom tip jar on your local testnet" },
   { command: "/activity", description: "See your transactions from this session" },
   { command: "/refuse", description: "Preview a risky permission you should refuse" },
   { command: "/browser", description: "Return to the browser conversation" },
@@ -220,7 +227,11 @@ export const SLASH_COMMANDS = [
 ] as const
 
 export const HostEvent = UiSchema.TaggedEnum({
-  RequestedSwapPreview: { amountEth: Schema.String, isTip: Schema.Boolean },
+  RequestedSwapPreview: {
+    amountEth: Schema.String,
+    isTip: Schema.Boolean,
+    network: NetworkModeSchema,
+  },
   RequestedSignActivePreview: { trigger: Schema.Literals(["user", "agent"]) },
   RequestedInstallPublishedSwap: {},
   RequestedSaveCustomApp: {
@@ -229,6 +240,8 @@ export const HostEvent = UiSchema.TaggedEnum({
     defaultAmountEth: Schema.String,
     makeShareable: Schema.Boolean,
   },
+  RequestedTestnetFaucet: {},
+  RequestedTestnetReset: {},
   RequestedCopyText: { text: Schema.String, kind: Schema.Literals(["mcp", "share"]) },
   RequestedHostReverify: {},
 })
@@ -254,6 +267,12 @@ export const HostMsg = UiSchema.TaggedEnum({
   ToggleCustomSource: { frameId: Schema.String },
   OpenSaveAppSheet: {},
   OpenShareAppSheet: {},
+  OpenNetworkSheet: {},
+  SetNetwork: { network: NetworkModeSchema },
+  RequestTestnetFaucet: {},
+  TestnetFaucetApplied: { nextEthWeiStr: Schema.String, blockNumber: Schema.String },
+  RequestTestnetReset: {},
+  TestnetResetApplied: { nextEthWeiStr: Schema.String, blockNumber: Schema.String },
   UpdateCustomAppNameDraft: { value: Schema.String },
   SubmitSaveCustomApp: { makeShareable: Schema.optional(Schema.Boolean) },
   CustomAppSealed: {
@@ -307,6 +326,7 @@ export const HostMsg = UiSchema.TaggedEnum({
     nextPoolUsdcMicroStr: Schema.String,
     isTip: Schema.optional(Schema.Boolean),
     tipAddedWeiStr: Schema.optional(Schema.String),
+    blockNumber: Schema.optional(Schema.String),
   },
   ReplayActivityTx: { index: Schema.Number },
   SelectMcpClient: { client: McpClientSchema },
@@ -346,7 +366,7 @@ export function deriveRecommendation(model: HostModel): Recommendation | null {
   if (model.mode === "normal") {
     if (model.firstRun === "fresh") {
       return {
-        leadText: "Ask to swap with practice money.",
+        leadText: "Try a swap on your local testnet.",
         buttonLabel: "Ask to swap",
         command: "/swap",
         kind: "ask-swap",
@@ -480,6 +500,7 @@ export function formatMcpCommand(client: McpClient, endpoint: string): string {
 export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): HostModel {
   return {
     mode: "normal",
+    network: "local-testnet",
     theme: "paper-light",
     firstRun: "fresh",
     addressBar: "swap.stax.eth",
@@ -488,7 +509,7 @@ export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): Host
     integrityBlockReason: "",
     explorerHeadBlock: "25000000",
     walletActive: false,
-    walletLabel: "Practice",
+    walletLabel: "Local testnet",
     ethBalanceWeiStr: "1000000000000000000",
     usdcBalanceMicroStr: "0",
     poolEthReserveWeiStr: INITIAL_PRACTICE_POOL.ethReserveWei.toString(),
@@ -588,6 +609,15 @@ function runCommand(model: HostModel, rawCommand: string): HostModel {
   }
   if (cmd === "/swap" || cmd === "/practice") {
     return updateHostModel(base, { _tag: "AskToSwap" })
+  }
+  if (cmd === "/testnet" || cmd === "/network") {
+    return updateHostModel(base, { _tag: "OpenNetworkSheet" })
+  }
+  if (cmd === "/faucet") {
+    return updateHostModel(base, { _tag: "RequestTestnetFaucet" })
+  }
+  if (cmd === "/reset") {
+    return updateHostModel(base, { _tag: "RequestTestnetReset" })
   }
   if (cmd.startsWith("/open ")) {
     const slug = sanitizeAppSlug(trimmed.slice(6))
@@ -722,6 +752,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       const withUser: HostModel = {
         ...model,
         mode: "normal",
+        walletActive: true,
         firstRun: model.firstRun === "fresh" ? "asked-swap" : model.firstRun,
         composerDraft: "",
         commandPaletteOpen: false,
@@ -731,7 +762,9 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
       return appendSystemLine(
         withUser,
-        "You do not have a swap app installed yet. You can install the published Swap app, or build a custom one right now.",
+        model.network === "local-testnet"
+          ? "You do not have a swap app installed yet. You can install the published Swap app, or build a custom one right now. Everything runs on your local testnet until you switch to Base."
+          : "You do not have a swap app installed yet. You can install the published Swap app, or build a custom one right now. Switch to Local testnet anytime to try it without real funds.",
         { offerSwapChoice: true },
       )
     }
@@ -767,7 +800,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
       return appendSystemLine(
         nextBase,
-        `Installed Swap 1.4.0 (${msg.verifiedFiles} files verified). Practice wallet ready with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH.`,
+        `Installed Swap 1.4.0 (${msg.verifiedFiles} files verified). ${model.network === "local-testnet" ? `Local testnet ready with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} test ETH.` : "Connected to Base."}`,
         { cardFrameId: "swap-main" },
       )
     }
@@ -801,7 +834,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       if (hasCard) return nextBase
       return appendSystemLine(
         nextBase,
-        `Built a custom swap app just in time with quick ETH presets and a ${(model.customSlippageBps / 100).toFixed(1)}% slippage guard. Practice wallet holds ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH locally.`,
+        `Built a custom swap app just in time with quick ETH presets and a ${(model.customSlippageBps / 100).toFixed(1)}% slippage guard. ${model.network === "local-testnet" ? `Running on your local testnet with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} test ETH.` : "Running against Base."}`,
         { cardFrameId: "custom-swap-main" },
       )
     }
@@ -839,6 +872,94 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         customAppNameDraft: model.customAppSavedSlug || model.customAppNameDraft || "my-swap",
         lastPolicyError: "",
       }
+
+    case "OpenNetworkSheet":
+      return {
+        ...model,
+        walletActive: true,
+        composerSheet: "network",
+        walletDrawerOpen: false,
+        commandPaletteOpen: false,
+        lastPolicyError: "",
+      }
+
+    case "SetNetwork": {
+      const label = msg.network === "local-testnet" ? "Local testnet" : "Base"
+      const next: HostModel = {
+        ...model,
+        network: msg.network,
+        walletActive: true,
+        walletLabel: label,
+        walletDrawerOpen: false,
+        pendingSimulation: null,
+        lastPolicyError: "",
+      }
+      if (model.network === msg.network) return next
+      return appendSystemLine(
+        next,
+        msg.network === "local-testnet"
+          ? `Switched to Local testnet (${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} test ETH, block #${Number(model.explorerHeadBlock).toLocaleString("en-US")}). Zero real funds at risk.`
+          : "Switched to Base (real funds mode). Transactions require Cmd+Enter confirmation. Switch back to Local testnet anytime.",
+      )
+    }
+
+    case "RequestTestnetFaucet":
+      return {
+        ...model,
+        network: "local-testnet",
+        walletActive: true,
+        walletLabel: "Local testnet",
+        lastPolicyError: "",
+      }
+
+    case "TestnetFaucetApplied": {
+      const next: HostModel = {
+        ...model,
+        network: "local-testnet",
+        walletActive: true,
+        walletLabel: "Local testnet",
+        ethBalanceWeiStr: msg.nextEthWeiStr,
+        explorerHeadBlock: msg.blockNumber,
+        lastPolicyError: "",
+      }
+      return appendSystemLine(
+        next,
+        `Minted +1 test ETH on your local testnet (now ${formatWeiToEth(BigInt(msg.nextEthWeiStr))} ETH · block #${Number(msg.blockNumber).toLocaleString("en-US")}).`,
+      )
+    }
+
+    case "RequestTestnetReset":
+      return {
+        ...model,
+        network: "local-testnet",
+        walletActive: true,
+        walletLabel: "Local testnet",
+        walletDrawerOpen: false,
+        pendingSimulation: null,
+        lastPolicyError: "",
+      }
+
+    case "TestnetResetApplied": {
+      const next: HostModel = {
+        ...model,
+        network: "local-testnet",
+        walletActive: true,
+        walletLabel: "Local testnet",
+        ethBalanceWeiStr: msg.nextEthWeiStr,
+        usdcBalanceMicroStr: "0",
+        poolEthReserveWeiStr: INITIAL_PRACTICE_POOL.ethReserveWei.toString(),
+        poolUsdcReserveMicroStr: INITIAL_PRACTICE_POOL.usdcReserveMicro.toString(),
+        tipTotalEthWeiStr: "0",
+        explorerHeadBlock: msg.blockNumber,
+        walletDrawerOpen: false,
+        pendingSimulation: null,
+        lastPolicyError: "",
+      }
+      return appendSystemLine(
+        next,
+        `Reset local testnet to a fresh ${formatWeiToEth(BigInt(msg.nextEthWeiStr))} ETH snapshot (block #${Number(msg.blockNumber).toLocaleString("en-US")}).`,
+      )
+    }
 
     case "UpdateCustomAppNameDraft":
       return { ...model, customAppNameDraft: msg.value, lastPolicyError: "" }
@@ -1142,7 +1263,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
             ...baseApproved,
             greenfield: { ...baseApproved.greenfield, phase: "verified", completedSteps: 4 },
           },
-          `Prepared ${baseApproved.projectName || "tip-jar"} 0.1.0 for Base publication (local practice mode).`,
+          `Prepared ${baseApproved.projectName || "tip-jar"} 0.1.0 for Base publication (local testnet).`,
         )
       }
       return baseApproved
@@ -1187,6 +1308,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         poolEthReserveWeiStr: msg.nextPoolEthWeiStr,
         poolUsdcReserveMicroStr: msg.nextPoolUsdcMicroStr,
         tipTotalEthWeiStr: nextTipTotal,
+        explorerHeadBlock: msg.blockNumber ?? model.explorerHeadBlock,
         firstRun: nextFirstRun,
         activity: [nextActivity, ...model.activity],
         frames: nextFrames,
@@ -1239,7 +1361,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
       return appendSystemLine(
         nextBase,
-        "Created tip-jar locally against your practice wallet. Try sending a practice tip, or expand with Cmd+E.",
+        "Created tip-jar on your local testnet. Try sending a test tip, or expand with Cmd+E.",
         { cardFrameId: "tip-jar-main" },
       )
     }

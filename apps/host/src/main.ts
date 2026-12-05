@@ -1,5 +1,5 @@
 import { BrowserHost } from "@effect/ui/html"
-import { Effect, Scope } from "effect"
+import { Effect, Layer, Scope } from "effect"
 import type { IntegrityHash } from "@stax/core"
 import { sealAndVerifyAppBundle, sanitizeAppSlug } from "./jit.ts"
 import { HostPlatform, makeWebHostLayers } from "./layers.ts"
@@ -17,7 +17,9 @@ import {
   PRACTICE_SWAP_CONTRACT,
   PRACTICE_TIP_CONTRACT,
   executePracticeSwap,
+  mintLocalTestnetEth,
   parseEthToWei,
+  resetLocalTestnet,
   runPracticeSwapPreview,
   type PracticePoolState,
   type RealSwapPreview,
@@ -184,13 +186,16 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   if (!rootElement) return () => {}
   const origin = typeof window !== "undefined" ? window.location.origin : "https://stack.tevm.sh"
 
-  // Build and KEEP the live pure-DI HostServices layer (StaxNode, WalletService, VfsService, ExplorerService, ...)
-  const hostLayer = makeWebHostLayers(PRACTICE_ACCOUNT, origin)
-  const platform = await Effect.runPromise(
-    Effect.gen(function* () {
-      return yield* HostPlatform
-    }).pipe(Effect.provide(hostLayer)),
+  // Build ONCE inside a session Scope so StaxNode, WalletService, VfsService, and ExplorerService
+  // persist real mutable state across swaps, faucet mints, resets, and sealed JIT apps!
+  const scope = Scope.makeUnsafe()
+  const hostServices = await Effect.runPromise(
+    Layer.buildWithScope(makeWebHostLayers(PRACTICE_ACCOUNT, origin), scope),
   )
+  const runHost = <A, E>(eff: Effect.Effect<A, E, import("./layers.ts").HostServices>) =>
+    Effect.runPromise(eff.pipe(Effect.provide(hostServices)))
+
+  const platform = await runHost(HostPlatform)
 
   const persistedApps = loadSavedAppsFromStorage()
   const seed: HostModel = {
@@ -223,7 +228,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedInstallPublishedSwap") {
-      void Effect.runPromise(
+      void runHost(
         sealAndVerifyAppBundle({
           slug: "swap",
           version: "1.4.0",
@@ -233,7 +238,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             quickPresets: ["0.1"],
             defaultAmountEth: "0.1",
           },
-        }).pipe(Effect.provide(hostLayer)),
+        }),
       )
         .then((sealed) => {
           send(
@@ -257,7 +262,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedSaveCustomApp") {
-      void Effect.runPromise(
+      void runHost(
         sealAndVerifyAppBundle({
           slug: event.slug,
           version: "0.1.0",
@@ -267,7 +272,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             quickPresets: QUICK_PRESETS,
             defaultAmountEth: event.defaultAmountEth,
           },
-        }).pipe(Effect.provide(hostLayer)),
+        }),
       )
         .then((sealed) => {
           const record: SavedCustomApp = {
@@ -310,6 +315,60 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
+    if (event._tag === "RequestedTestnetFaucet") {
+      void runHost(mintLocalTestnetEth())
+        .then((res) => {
+          send(
+            HostMsg.TestnetFaucetApplied({
+              nextEthWeiStr: res.nextEthWei.toString(),
+              blockNumber: res.blockNumber.toString(),
+            }),
+          )
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(
+            HostMsg.AppendChat({
+              entry: {
+                id: `faucet-err-${Date.now()}`,
+                role: "system",
+                text: `Couldn't mint test ETH. ${reason}`,
+                tone: "danger",
+              },
+            }),
+          )
+        })
+      return
+    }
+
+    if (event._tag === "RequestedTestnetReset") {
+      void runHost(resetLocalTestnet())
+        .then((res) => {
+          pool = INITIAL_PRACTICE_POOL
+          activePreview = null
+          send(
+            HostMsg.TestnetResetApplied({
+              nextEthWeiStr: res.nextEthWei.toString(),
+              blockNumber: res.blockNumber.toString(),
+            }),
+          )
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(
+            HostMsg.AppendChat({
+              entry: {
+                id: `reset-err-${Date.now()}`,
+                role: "system",
+                text: `Couldn't reset local testnet. ${reason}`,
+                tone: "danger",
+              },
+            }),
+          )
+        })
+      return
+    }
+
     if (event._tag === "RequestedSwapPreview") {
       const wei = parseEthToWei(event.amountEth)
       if (!wei) {
@@ -326,9 +385,8 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         return
       }
       const target = event.isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
-      void Effect.runPromise(
-        runPracticeSwapPreview(wei, pool, target).pipe(Effect.provide(hostLayer)),
-      )
+      const isRealFunds = event.network === "base"
+      void runHost(runPracticeSwapPreview(wei, pool, target))
         .then((preview) => {
           activePreview = { preview, isTip: event.isTip }
           send(
@@ -339,14 +397,17 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
                 valueEth: preview.ethDisplay,
                 gasUsed: preview.gasUsedDisplay,
                 succeeded: preview.receipt.succeeded,
-                funds: "practice",
+                funds: isRealFunds ? "real" : "practice",
                 kind: event.isTip ? "tip" : "swap",
                 payLabel: `${preview.ethDisplay} ETH`,
                 ...(event.isTip ? {} : { receiveLabel: `${preview.usdcDisplay} USDC` }),
                 feeLabel: "less than $0.01",
-                provenanceLine: `Ran on this computer against Base as of ${preview.simulatedAtTime}.`,
+                provenanceLine: isRealFunds
+                  ? `Simulated on this computer against Base as of ${preview.simulatedAtTime}. Real funds mode.`
+                  : `Ran on your local testnet against Base as of ${preview.simulatedAtTime}.`,
                 envelopeDigest: preview.receipt.envelopeDigest,
                 blockHash: preview.receipt.blockHash,
+                ...(isRealFunds ? { armedAtMs: Date.now() } : {}),
               },
             }),
           )
@@ -370,9 +431,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     if (event._tag === "RequestedSignActivePreview") {
       const current = activePreview
       if (!current) return
-      void Effect.runPromise(
-        executePracticeSwap(current.preview, pool, event.trigger).pipe(Effect.provide(hostLayer)),
-      )
+      void runHost(executePracticeSwap(current.preview, pool, event.trigger))
         .then((executed) => {
           pool = executed.nextPool
           activePreview = null
@@ -390,6 +449,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               nextPoolEthWeiStr: executed.nextPool.ethReserveWei.toString(),
               nextPoolUsdcMicroStr: executed.nextPool.usdcReserveMicro.toString(),
               isTip: current.isTip,
+              blockNumber: executed.blockNumber.toString(),
               ...(current.isTip ? { tipAddedWeiStr: current.preview.amountInWei.toString() } : {}),
             }),
           )
@@ -410,7 +470,6 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
   }
 
-  const scope = Scope.makeUnsafe()
   const mounted = await Effect.runPromise(
     Scope.provide(scope)(
       BrowserHost.mountEffect(StaxHostComponent, seed, rootElement, { onEmit: handleEvent }),
@@ -445,7 +504,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     const defaultAmountEth = params.get("amount") || saved?.defaultAmountEth || "0.1"
 
     if (rawIntegrity && rawIntegrity.startsWith("sha384-")) {
-      void Effect.runPromise(
+      void runHost(
         sealAndVerifyAppBundle({
           slug,
           version: "0.1.0",
@@ -456,7 +515,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             defaultAmountEth,
           },
           expectedIntegrity: rawIntegrity as IntegrityHash,
-        }).pipe(Effect.provide(hostLayer)),
+        }),
       )
         .then((sealed) => {
           saveAppRecordToStorage({
@@ -550,6 +609,21 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
+    // Keyboard handling inside Network / Local testnet sheet
+    const networkSheet = rootElement.querySelector<HTMLElement>(".stax-network-sheet")
+    if (networkSheet) {
+      if (key === "Enter" && !event.shiftKey && target?.tagName !== "BUTTON") {
+        event.preventDefault()
+        if (networkSheet.querySelector("[data-switch-to-testnet]")) {
+          mounted.send(HostMsg.SetNetwork({ network: "local-testnet" }))
+        } else {
+          mounted.send(HostMsg.DismissOverlay())
+        }
+        queueMicrotask(focusComposer)
+      }
+      return
+    }
+
     // Keyboard handling inside Save / Share composer sheet
     const saveSheet = rootElement.querySelector<HTMLElement>(".stax-save-sheet")
     if (saveSheet) {
@@ -565,10 +639,15 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     // Keyboard handling inside the composer-slot Approval Sheet
     const sheet = rootElement.querySelector<HTMLElement>(".stax-wallet-drawer")
     if (sheet) {
-      const isRisky = sheet.querySelector("[data-risk-warning]") !== null || sheet.textContent?.includes("permanent publish")
+      const isRisky =
+        sheet.querySelector("[data-risk-warning]") !== null ||
+        sheet.querySelector("[data-approval-use-testnet]") !== null ||
+        sheet.textContent?.includes("permanent publish")
       if (mod && key === "Enter") {
         event.preventDefault()
-        if (isRisky) {
+        if (activePreview) {
+          mounted.send(HostMsg.RequestSignActivePreview({ trigger: "user" }))
+        } else if (isRisky) {
           mounted.send(HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }))
         } else {
           mounted.send(HostMsg.RequestSignActivePreview({ trigger: "user" }))
