@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import { Effect, Layer } from "effect"
 import {
   parseStaxUri,
@@ -19,34 +19,45 @@ import { WalletService, makeMemoryWalletService } from "@stax/services"
 export const LOOPBACK_HOST = "127.0.0.1"
 export const INSTANCE_TOKEN_HEADER = "x-stax-instance-token"
 
+const BASE_SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+} as const
+
 export function generateInstanceToken(): string {
   const bytes = new Uint8Array(32)
   crypto.getRandomValues(bytes)
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
+/**
+ * Constant-time token verification hashing both inputs to 32-byte SHA-256 digests
+ * so neither token bytes nor token length can leak through timing.
+ */
 export function verifyInstanceToken(expected: string, provided: string | null): boolean {
-  if (!provided) return false
-  const a = Buffer.from(expected, "utf8")
-  const b = Buffer.from(provided, "utf8")
-  if (a.length !== b.length) return false
-  return timingSafeEqual(a, b)
+  if (!provided || !expected) return false
+  const digestA = createHash("sha256").update(expected, "utf8").digest()
+  const digestB = createHash("sha256").update(provided, "utf8").digest()
+  return timingSafeEqual(digestA, digestB)
 }
 
 /**
  * OS Keychain-isolated WalletService layer for Electrobun.
- * Secret key handle never crosses IPC into webview renderers; signing still requires
- * a verified local ZEVM SimulationReceipt and `trigger === "user"`.
+ * Uses a process-private cryptographic random secret handle (never derived from public strings)
+ * that never crosses IPC into webview renderers.
  */
 export function makeOsKeychainWalletLayer(options: {
   readonly account: EthAddress
   readonly keychainSlotId: string
+  readonly keychainSecret?: string
 }): Layer.Layer<WalletService> {
+  const ephemeralSecret = options.keychainSecret ?? randomBytes(32).toString("hex")
   return Layer.succeed(
     WalletService,
     makeMemoryWalletService({
       account: options.account,
-      secretSeed: `os-keychain-slot:${options.keychainSlotId}:${options.account}`,
+      secretSeed: `${options.keychainSlotId}:${ephemeralSecret}`,
     }),
   )
 }
@@ -98,9 +109,30 @@ export interface StaxSchemeVerificationResult {
   readonly errorMessage?: string
 }
 
+const MIME_BY_EXT: ReadonlyArray<readonly [string, string]> = [
+  [".html", "text/html; charset=utf-8"],
+  [".js", "application/javascript; charset=utf-8"],
+  [".mjs", "application/javascript; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
+  [".json", "application/json; charset=utf-8"],
+  [".svg", "image/svg+xml"],
+  [".wasm", "application/wasm"],
+]
+
+function resolveContentType(resourcePath: string): string {
+  const lower = resourcePath.toLowerCase()
+  for (const [ext, mime] of MIME_BY_EXT) {
+    if (lower.endsWith(ext)) return mime
+  }
+  return "application/octet-stream"
+}
+
 /**
  * Custom `stax://` protocol handler delegating strictly to `@stax/integrity`.
- * Hard-fails with HTTP 403 on any digest mismatch, unlisted resource, or self-claim mismatch.
+ * - Always verifies against the authoritative release pin (`bundle.manifestIntegrity`).
+ * - If the URI supplies `?integrity=...`, requires exact equality (never supersedes).
+ * - Binds creator, appName, and appVersion against the selected release identity.
+ * - Hard-fails with HTTP 403 on any mismatch or unlisted resource.
  */
 export async function resolveStaxSchemeUri(
   uri: string,
@@ -119,6 +151,17 @@ export async function resolveStaxSchemeUri(
     }
   }
 
+  if (parsed.path.includes("..") || parsed.path.includes("\\") || parsed.path.includes("//")) {
+    return {
+      ok: false,
+      status: 400,
+      contentType: "text/plain; charset=utf-8",
+      body: enc.encode("Non-canonical stax:// resource path"),
+      errorTag: "InvalidPath",
+      errorMessage: `Rejected non-canonical path ${parsed.path}`,
+    }
+  }
+
   const bundle = bundles.get(parsed.appId)
   if (!bundle) {
     return {
@@ -131,9 +174,37 @@ export async function resolveStaxSchemeUri(
     }
   }
 
-  const expectedIntegrity = parsed.expectedIntegrity ?? bundle.manifestIntegrity
+  // Authoritative release pin MUST always hold; a URI pin can never override it.
+  if (parsed.expectedIntegrity && parsed.expectedIntegrity !== bundle.manifestIntegrity) {
+    return {
+      ok: false,
+      status: 403,
+      contentType: "text/plain; charset=utf-8",
+      body: enc.encode("Hard-fail integrity error: URI pin disagrees with authoritative release pin"),
+      errorTag: "IntegrityMismatchError",
+      errorMessage: `URI integrity ${parsed.expectedIntegrity} != authoritative ${bundle.manifestIntegrity}`,
+    }
+  }
+
+  // Bind full release identity (creator, appName, appVersion) before trusting manifest contents.
+  if (
+    bundle.manifest.appName !== parsed.appName ||
+    bundle.manifest.appVersion !== parsed.appVersion ||
+    (bundle.manifest.creator &&
+      bundle.manifest.creator.toLowerCase() !== parsed.creator.toLowerCase())
+  ) {
+    return {
+      ok: false,
+      status: 403,
+      contentType: "text/plain; charset=utf-8",
+      body: enc.encode("Hard-fail integrity error: SelfClaimMismatchError"),
+      errorTag: "SelfClaimMismatchError",
+      errorMessage: `Release identity mismatch for ${parsed.appId}`,
+    }
+  }
+
   const manifestVerified = await Effect.runPromise(
-    verifyManifest(bundle.manifest, parsed.appName, expectedIntegrity).pipe(
+    verifyManifest(bundle.manifest, parsed.appName, bundle.manifestIntegrity).pipe(
       Effect.match({
         onFailure: (error) => ({ ok: false as const, error }),
         onSuccess: (value) => ({ ok: true as const, value }),
@@ -184,20 +255,10 @@ export async function resolveStaxSchemeUri(
     }
   }
 
-  const contentType = parsed.path.endsWith(".html")
-    ? "text/html; charset=utf-8"
-    : parsed.path.endsWith(".js")
-      ? "application/javascript; charset=utf-8"
-      : parsed.path.endsWith(".css")
-        ? "text/css; charset=utf-8"
-        : parsed.path.endsWith(".wasm")
-          ? "application/wasm"
-          : "application/octet-stream"
-
   return {
     ok: true,
     status: 200,
-    contentType,
+    contentType: resolveContentType(parsed.path),
     body: verifiedBytes.value,
   }
 }
@@ -213,6 +274,7 @@ export interface DesktopServerConfig {
  * Pure Fetch handler for the Electrobun loopback daemon.
  * - Rejects any non-127.0.0.1 bind host at construction time.
  * - Requires the single-instance `x-stax-instance-token` header on every request.
+ * - Attaches strict `X-Content-Type-Options: nosniff` and `Content-Security-Policy` headers.
  */
 export function createDesktopLoopbackHandler(config: DesktopServerConfig) {
   const host = config.host ?? LOOPBACK_HOST
@@ -224,7 +286,7 @@ export function createDesktopLoopbackHandler(config: DesktopServerConfig) {
     if (!verifyInstanceToken(config.instanceToken, request.headers.get(INSTANCE_TOKEN_HEADER))) {
       return new Response(JSON.stringify({ error: "Unauthorized: invalid single-instance token" }), {
         status: 401,
-        headers: { "content-type": "application/json" },
+        headers: { ...BASE_SECURITY_HEADERS, "content-type": "application/json" },
       })
     }
 
@@ -232,7 +294,7 @@ export function createDesktopLoopbackHandler(config: DesktopServerConfig) {
     if (url.pathname === "/health") {
       return new Response(JSON.stringify({ ok: true, host: LOOPBACK_HOST, runtime: "electrobun" }), {
         status: 200,
-        headers: { "content-type": "application/json" },
+        headers: { ...BASE_SECURITY_HEADERS, "content-type": "application/json" },
       })
     }
 
@@ -244,7 +306,9 @@ export function createDesktopLoopbackHandler(config: DesktopServerConfig) {
       return new Response(bodyCopy.buffer, {
         status: res.status,
         headers: {
+          ...BASE_SECURITY_HEADERS,
           "content-type": res.contentType,
+          "content-security-policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'",
           "x-stax-verified": res.ok ? "true" : "false",
         },
       })
@@ -253,7 +317,11 @@ export function createDesktopLoopbackHandler(config: DesktopServerConfig) {
     const html = await renderHostModelToHtml(initialHostModel(`http://${LOOPBACK_HOST}:${config.port}`))
     return new Response(`<!doctype html><html><body>${html}</body></html>`, {
       status: 200,
-      headers: { "content-type": "text/html; charset=utf-8" },
+      headers: {
+        ...BASE_SECURITY_HEADERS,
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'",
+      },
     })
   }
 }

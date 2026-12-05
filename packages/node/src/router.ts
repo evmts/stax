@@ -23,6 +23,18 @@ export type NodeReadTarget =
   | "minimal_indexer"
 
 /**
+ * Canonical persistent immutable cache key namespaced by `(chainId, blockNumber, address)`
+ * so entries across chains, fork blocks, and addresses never collide.
+ */
+export function formatImmutableCacheKey(
+  chainId: number,
+  blockNumber: bigint,
+  address: EthAddress,
+): string {
+  return `${chainId}:${blockNumber.toString(10)}:${address.toLowerCase()}`
+}
+
+/**
  * Pure local-first read router aligned with Explorer.NodeRead formal invariants:
  * - Address history routes to minimal_indexer (never raw block scans).
  * - In `trusted_fork` mode, mutable accounts and blocks above `forkBlockNumber` NEVER leak
@@ -79,8 +91,10 @@ export function routeNodeRead(
 
 /**
  * Epoch-partitioned cache:
- * - Immutable finalized bytecode & historical blocks survive epoch invalidation.
- * - Mutable balances/nonces/fork-tip blocks reset cleanly whenever `advanceEpoch()` runs.
+ * - Immutable finalized bytecode & historical blocks survive epoch invalidation, keyed by
+ *   `${chainId}:${blockNumber}:${address}`.
+ * - Mutable balances/nonces/fork-local bytecode/fork-tip blocks reset cleanly whenever
+ *   `advanceEpoch()` or `resetFork()` runs.
  */
 export class EpochStateCache {
   private _epoch = 0
@@ -113,5 +127,9 @@ export class EpochStateCache {
     this._epoch += 1
     this.mutableEntries.clear()
     return this._epoch
+  }
+
+  resetFork(): number {
+    return this.advanceEpoch()
   }
 }

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Data, Effect } from "effect"
 import {
   IntegrityHashPattern,
   IntegrityMismatchError,
@@ -11,6 +11,22 @@ import {
 } from "@stax/core"
 
 export type SriAlgorithm = "sha384" | "sha256" | "sha512"
+
+export class InvalidResourcePathError extends Data.TaggedError("InvalidResourcePathError")<{
+  readonly path: string
+  readonly reason: string
+}> {}
+
+export class DuplicateCanonicalPathError extends Data.TaggedError("DuplicateCanonicalPathError")<{
+  readonly canonicalPath: string
+  readonly firstRawPath: string
+  readonly secondRawPath: string
+}> {}
+
+export interface VerifyManifestOptions {
+  readonly expectedCreator?: EthAddress
+  readonly expectedAppVersion?: string
+}
 
 const WEB_CRYPTO_ALG: Record<SriAlgorithm, string> = {
   sha256: "SHA-256",
@@ -35,6 +51,77 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength)
   copy.set(bytes)
   return copy.buffer
+}
+
+/**
+ * Normalizes a resource path to its strict canonical `/...` form.
+ * Rejects path traversal (`..`, `.`), empty/double slashes (`//`), backslashes (`\`),
+ * percent-encoded separators/nulls (`%2f`, `%5c`, `%00`), query/fragment suffixes (`?`, `#`),
+ * and control/null bytes.
+ */
+export function normalizeCanonicalResourcePath(rawPath: string): string {
+  if (typeof rawPath !== "string" || rawPath.length === 0) {
+    throw new InvalidResourcePathError({
+      path: String(rawPath ?? ""),
+      reason: "Resource path must be a non-empty string",
+    })
+  }
+  if (/[\u0000-\u001f\u007f]/.test(rawPath)) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must not contain null bytes or control characters",
+    })
+  }
+  if (rawPath.includes("\\")) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must not contain backslashes",
+    })
+  }
+  if (/%2f/i.test(rawPath) || /%5c/i.test(rawPath) || /%00/i.test(rawPath)) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must not contain percent-encoded slashes, backslashes, or null bytes",
+    })
+  }
+  if (rawPath.includes("?") || rawPath.includes("#")) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must not contain query strings or fragments",
+    })
+  }
+  if (rawPath.includes("//")) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must not contain empty/double slashes ('//')",
+    })
+  }
+
+  const withLeadingSlash = rawPath.startsWith("/") ? rawPath : `/${rawPath}`
+  if (withLeadingSlash === "/" || withLeadingSlash.endsWith("/")) {
+    throw new InvalidResourcePathError({
+      path: rawPath,
+      reason: "Resource path must reference a concrete file, not a root or trailing slash",
+    })
+  }
+
+  const segments = withLeadingSlash.slice(1).split("/")
+  for (const segment of segments) {
+    if (
+      segment.length === 0 ||
+      segment === "." ||
+      segment === ".." ||
+      /^%2e$/i.test(segment) ||
+      /^%2e%2e$/i.test(segment)
+    ) {
+      throw new InvalidResourcePathError({
+        path: rawPath,
+        reason: `Resource path contains forbidden segment "${segment}"`,
+      })
+    }
+  }
+
+  return withLeadingSlash
 }
 
 export function parseSriAlgorithm(sri: string): SriAlgorithm | undefined {
@@ -97,21 +184,33 @@ export interface SealedManifestResult {
 /**
  * Compute SRI digests for every resource in `files` and emit a deterministic sealed `AppManifest`
  * plus its canonical `manifestIntegrity` digest.
+ * Rejects non-canonical paths (`InvalidResourcePathError`) and duplicate canonical paths
+ * (`DuplicateCanonicalPathError`, e.g. `"app.js"` colliding with `"/app.js"`).
  */
 export async function sealManifest(
   files: ReadonlyMap<string, Uint8Array> | Readonly<Record<string, Uint8Array | string>>,
   options: SealManifestOptions,
 ): Promise<SealedManifestResult> {
   const alg = options.algorithm ?? "sha384"
-  const entrypoint = options.entrypoint ?? "/index.html"
+  const entrypoint = normalizeCanonicalResourcePath(options.entrypoint ?? "/index.html")
   const entries: Array<[string, Uint8Array | string]> =
     files instanceof Map ? [...files.entries()] : Object.entries(files)
 
   entries.sort(([a], [b]) => a.localeCompare(b))
 
+  const seenRawPaths = new Map<string, string>()
   const resources: Record<string, IntegrityHash> = {}
   for (const [rawPath, content] of entries) {
-    const normalized = rawPath.startsWith("/") ? rawPath : `/${rawPath}`
+    const normalized = normalizeCanonicalResourcePath(rawPath)
+    const firstRawPath = seenRawPaths.get(normalized)
+    if (firstRawPath !== undefined) {
+      throw new DuplicateCanonicalPathError({
+        canonicalPath: normalized,
+        firstRawPath,
+        secondRawPath: rawPath,
+      })
+    }
+    seenRawPaths.set(normalized, rawPath)
     resources[normalized] = await computeSri(content, alg)
   }
 
@@ -138,14 +237,19 @@ export async function sealManifest(
 }
 
 /**
- * Hard-fail verification of a manifest against its on-chain / URI expected appName and manifestIntegrity.
+ * Hard-fail verification of a manifest against its on-chain / URI expected appName,
+ * manifestIntegrity, and optional expectedCreator / expectedAppVersion identity pins.
  * Never provides any soft-fail or bypass mode.
  */
 export function verifyManifest(
   manifest: AppManifest,
   expectedAppName: string,
   expectedIntegrity: IntegrityHash,
-): Effect.Effect<AppManifest, SelfClaimMismatchError | IntegrityMismatchError | UnlistedResourceError> {
+  options?: VerifyManifestOptions,
+): Effect.Effect<
+  AppManifest,
+  SelfClaimMismatchError | IntegrityMismatchError | UnlistedResourceError | InvalidResourcePathError
+> {
   return Effect.gen(function* () {
     if (manifest.appName !== expectedAppName) {
       return yield* Effect.fail(
@@ -154,6 +258,32 @@ export function verifyManifest(
           actualAppName: manifest.appName,
         }),
       )
+    }
+
+    if (
+      options?.expectedAppVersion !== undefined &&
+      manifest.appVersion !== options.expectedAppVersion
+    ) {
+      return yield* Effect.fail(
+        new SelfClaimMismatchError({
+          expectedAppName,
+          actualAppName: `${manifest.appName}@${manifest.appVersion}`,
+        }),
+      )
+    }
+
+    if (options?.expectedCreator !== undefined) {
+      if (
+        manifest.creator === undefined ||
+        manifest.creator.toLowerCase() !== options.expectedCreator.toLowerCase()
+      ) {
+        return yield* Effect.fail(
+          new SelfClaimMismatchError({
+            expectedAppName: `${options.expectedCreator.toLowerCase()}/${expectedAppName}`,
+            actualAppName: `${(manifest.creator ?? "<missing>").toLowerCase()}/${manifest.appName}`,
+          }),
+        )
+      }
     }
 
     const alg = parseSriAlgorithm(expectedIntegrity)
@@ -180,6 +310,35 @@ export function verifyManifest(
       )
     }
 
+    // Validate canonical resource paths & entrypoint strictly
+    yield* Effect.try({
+      try: () => {
+        const canonicalEntrypoint = normalizeCanonicalResourcePath(manifest.entrypoint)
+        if (canonicalEntrypoint !== manifest.entrypoint) {
+          throw new InvalidResourcePathError({
+            path: manifest.entrypoint,
+            reason: "Manifest entrypoint must already be canonical",
+          })
+        }
+        for (const resourceKey of Object.keys(manifest.resources)) {
+          const canonicalKey = normalizeCanonicalResourcePath(resourceKey)
+          if (canonicalKey !== resourceKey) {
+            throw new InvalidResourcePathError({
+              path: resourceKey,
+              reason: "Manifest resource key must already be canonical",
+            })
+          }
+        }
+      },
+      catch: (err) =>
+        err instanceof InvalidResourcePathError
+          ? err
+          : new InvalidResourcePathError({
+              path: manifest.entrypoint,
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+    })
+
     if (!Object.prototype.hasOwnProperty.call(manifest.resources, manifest.entrypoint)) {
       return yield* Effect.fail(
         new UnlistedResourceError({
@@ -195,16 +354,29 @@ export function verifyManifest(
 
 /**
  * Hard-fail verification of fetched or cached resource bytes against the closed `manifest.resources` map.
- * Rejects any unlisted path (`UnlistedResourceError`) and any byte mismatch (`IntegrityMismatchError`).
- * Zero bypass or soft-fail paths exist.
+ * Rejects non-canonical/traversal paths (`InvalidResourcePathError`), unlisted paths (`UnlistedResourceError`),
+ * and any byte mismatch (`IntegrityMismatchError`). Zero bypass or soft-fail paths exist.
  */
 export function verifyResourceBytes(
   manifest: AppManifest,
   path: string,
   bytes: Uint8Array,
-): Effect.Effect<Uint8Array, UnlistedResourceError | IntegrityMismatchError> {
+): Effect.Effect<
+  Uint8Array,
+  InvalidResourcePathError | UnlistedResourceError | IntegrityMismatchError
+> {
   return Effect.gen(function* () {
-    const normalized = path.startsWith("/") ? path : `/${path}`
+    const normalized = yield* Effect.try({
+      try: () => normalizeCanonicalResourcePath(path),
+      catch: (err) =>
+        err instanceof InvalidResourcePathError
+          ? err
+          : new InvalidResourcePathError({
+              path,
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+    })
+
     if (!Object.prototype.hasOwnProperty.call(manifest.resources, normalized)) {
       return yield* Effect.fail(
         new UnlistedResourceError({

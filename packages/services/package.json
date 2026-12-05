@@ -10,7 +10,10 @@
     "./explorer": "./src/explorer.ts",
     "./vfs": "./src/vfs.ts",
     "./sync": "./src/sync.ts",
-    "./channel": "./src/channel.ts"
+    "./channel": "./src/channel.ts",
+    "./ssrf": "./src/ssrf.ts",
+    "./broker": "./src/broker.ts",
+    "./sqlite-sync": "./src/sqlite-sync.ts"
   },
   "scripts": {
     "typecheck": "vibelang -p tsconfig.json --noEmit",

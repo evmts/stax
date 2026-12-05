@@ -1,7 +1,13 @@
 import { describe, expect, it } from "bun:test"
-import { resolve } from "node:path"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { sealManifest } from "@stax/integrity"
-import { createStaxMcpServer, MAX_SCRIPT_BYTES } from "./index.ts"
+import {
+  MAX_SCRIPT_BYTES,
+  MAX_WIKI_FILE_BYTES,
+  createStaxMcpServer,
+} from "./index.ts"
 
 const ROOT = resolve(import.meta.dir, "../../..")
 
@@ -43,8 +49,11 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
     expect(badTool?.error?.code).toBe(-32602)
   })
 
-  it("executes multi-flow Code-Mode scripts via run tool and HTTP handler", async () => {
-    const server = createStaxMcpServer({ workspaceRoot: ROOT })
+  it("executes multi-flow Code-Mode scripts via run tool and local-dev HTTP handler", async () => {
+    const server = createStaxMcpServer({
+      workspaceRoot: ROOT,
+      allowUnauthenticatedLocalDev: true,
+    })
     const sealed = await sealManifest(
       { "/index.html": "<!doctype html><h1>Stax</h1>" },
       { appName: "demo-app", appVersion: "1.0.0", capabilities: ["node:read"] },
@@ -93,6 +102,7 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
       target: "fork_engine",
       epics: 5,
     })
+    await server.close()
   })
 
   it("security: unconditionally refuses ALL personOnly flows for agent triggers", async () => {
@@ -121,27 +131,180 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
       const allowed = await server.callFlow(flow, { frameId: "f1" }, "user")
       expect((allowed as { ok: boolean }).ok).toBe(true)
     }
+    await server.close()
   })
 
-  it("security: enforces script size limit, call budget, timeout, and sandbox isolation", async () => {
-    const server = createStaxMcpServer({ workspaceRoot: ROOT, maxCallsPerRun: 3, timeoutMs: 250 })
+  it("security (C1/H2/M12): blocks constructor/process escapes, prototype pollution, toJSON hijacks, and terminates all loop/hang patterns", async () => {
+    const server = createStaxMcpServer({ workspaceRoot: ROOT, maxCallsPerRun: 3, timeoutMs: 200 })
 
     // Oversized script rejected
     await expect(server.runCode(" ".repeat(MAX_SCRIPT_BYTES + 10))).rejects.toThrow(/byte limit/i)
 
-    // Call budget enforced
+    // Call budget enforced (even if guest wraps ctx.call in try/catch!)
     await expect(
       server.runCode(`
-        for (let i = 0; i < 5; i++) await ctx.call("wiki/index", {});
+        for (let i = 0; i < 6; i++) {
+          try { await ctx.call("wiki/index", {}); } catch {}
+        }
         return done(true);
       `),
     ).rejects.toThrow(/call budget/i)
 
-    // Host globals (process) unavailable inside vm sandbox
-    const noHost = await server.runCode(`return done(typeof process === "undefined");`)
-    expect(noHost).toBe(true)
+    // Dangerous host globals unavailable inside disposable worker sandbox
+    const globalsCheck = (await server.runCode(`
+      return done({
+        process: typeof process,
+        Bun: typeof Bun,
+        require: typeof require,
+        fetch: typeof fetch,
+        WebSocket: typeof WebSocket,
+        XMLHttpRequest: typeof XMLHttpRequest,
+        importScripts: typeof importScripts,
+        Worker: typeof Worker,
+        SharedArrayBuffer: typeof SharedArrayBuffer,
+      });
+    `)) as Record<string, string>
+    expect(globalsCheck).toEqual({
+      process: "undefined",
+      Bun: "undefined",
+      require: "undefined",
+      fetch: "undefined",
+      WebSocket: "undefined",
+      XMLHttpRequest: "undefined",
+      importScripts: "undefined",
+      Worker: "undefined",
+      SharedArrayBuffer: "undefined",
+    })
 
-    // Infinite loop interrupted by VM timeout
-    await expect(server.runCode(`while (true) {} return done(1);`)).rejects.toThrow()
+    // C1 regression: done.constructor("return process.pid")() MUST FAIL safely without leaking process.pid
+    const hostPid = String(process.pid)
+    let doneEscapeErr = ""
+    try {
+      await server.runCode(`return done(done.constructor("return process.pid")());`)
+    } catch (err) {
+      doneEscapeErr = err instanceof Error ? err.message : String(err)
+    }
+    expect(doneEscapeErr.length).toBeGreaterThan(0)
+    expect(doneEscapeErr).not.toContain(hostPid)
+
+    // ctx.call.constructor and AsyncFunction.constructor escapes also fail safely
+    let ctxEscapeErr = ""
+    try {
+      await server.runCode(`return done(ctx.call.constructor("return process.pid")());`)
+    } catch (err) {
+      ctxEscapeErr = err instanceof Error ? err.message : String(err)
+    }
+    expect(ctxEscapeErr.length).toBeGreaterThan(0)
+    expect(ctxEscapeErr).not.toContain(hostPid)
+
+    let asyncEscapeErr = ""
+    try {
+      await server.runCode(`return done((async () => {}).constructor("return globalThis.Bun || globalThis.process")());`)
+    } catch (err) {
+      asyncEscapeErr = err instanceof Error ? err.message : String(err)
+    }
+    expect(asyncEscapeErr.length).toBeGreaterThan(0)
+    expect(asyncEscapeErr).not.toContain(hostPid)
+
+    // Dynamic import() blocked inside isolated sandbox
+    await expect(server.runCode(`const fs = await import("node:fs"); return done(Boolean(fs));`)).rejects.toThrow()
+
+    // C1/H2 regression: Object.prototype pollution inside guest MUST NOT pollute host OR next run
+    const pollRes = await server.runCode(`
+      Object.prototype.staxPolluted = true;
+      Object.prototype.toJSON = () => "HIJACKED";
+      return done({ clean: 42 });
+    `)
+    expect(pollRes).toEqual({ clean: 42 })
+    expect(({} as { staxPolluted?: unknown }).staxPolluted).toBeUndefined()
+    expect(({} as { toJSON?: unknown }).toJSON).toBeUndefined()
+    // Verify subsequent run gets a brand-new disposable worker with clean Object.prototype
+    const nextRunClean = await server.runCode(`return done({ polluted: ({}).staxPolluted === true });`)
+    expect(nextRunClean).toEqual({ polluted: false })
+
+    // Cross-realm error serialization preserves message cleanly (never "Unknown execution error")
+    await expect(server.runCode(`throw new Error("custom-guest-failure-123");`)).rejects.toThrow(
+      "custom-guest-failure-123",
+    )
+    await expect(server.runCode(`throw "raw-string-guest-failure";`)).rejects.toThrow(
+      "raw-string-guest-failure",
+    )
+
+    // H2/M12 regression: sync infinite loop, async infinite loop, AND stalled promise ALL terminate cleanly on timeout
+    await expect(server.runCode(`while (true) {} return done(1);`)).rejects.toThrow(/timed out/i)
+    await expect(server.runCode(`await null; for (;;) {} return done(1);`)).rejects.toThrow(/timed out/i)
+    await expect(server.runCode(`await new Promise(() => {}); return done(1);`)).rejects.toThrow(/timed out/i)
+
+    await server.close()
+  })
+
+  it("security (M4): wiki/read refuses symlinks, non-files, escapes, and oversized files (>512 KiB)", async () => {
+    const tempRoot = mkdtempSync(join(tmpdir(), "stax-mcp-wiki-test-"))
+    try {
+      const wikiPath = join(tempRoot, "wiki")
+      mkdirSync(wikiPath, { recursive: true })
+
+      // Valid page inside wiki/
+      writeFileSync(join(wikiPath, "ok.md"), "# Valid Wiki\nHello Stax", "utf8")
+
+      // External secret file outside wiki/
+      const outsideSecret = join(tempRoot, "secret.md")
+      writeFileSync(outsideSecret, "TOP_SECRET_DATA", "utf8")
+
+      // Symlink inside wiki/ pointing outside wiki/
+      symlinkSync(outsideSecret, join(wikiPath, "escape-link.md"))
+
+      // Symlink inside wiki/ pointing to valid file inside wiki/ (still must be refused!)
+      symlinkSync(join(wikiPath, "ok.md"), join(wikiPath, "internal-link.md"))
+
+      // Directory with .md suffix inside wiki/
+      mkdirSync(join(wikiPath, "subdir.md"), { recursive: true })
+
+      // Oversized file > 512 KiB inside wiki/
+      writeFileSync(join(wikiPath, "huge.md"), "x".repeat(MAX_WIKI_FILE_BYTES + 1), "utf8")
+
+      const server = createStaxMcpServer({ workspaceRoot: tempRoot })
+
+      // Valid file succeeds
+      const ok = (await server.callFlow("wiki/read", { page: "ok.md" }, "agent")) as {
+        page: string
+        content: string
+      }
+      expect(ok.page).toBe("ok.md")
+      expect(ok.content).toContain("Hello Stax")
+
+      // Symlink outside wiki/ refused
+      await expect(
+        server.callFlow("wiki/read", { page: "escape-link.md" }, "agent"),
+      ).rejects.toThrow(/symbolic link/i)
+
+      // Internal symlink also refused
+      await expect(
+        server.callFlow("wiki/read", { page: "internal-link.md" }, "agent"),
+      ).rejects.toThrow(/symbolic link/i)
+
+      // Directory named *.md refused
+      await expect(
+        server.callFlow("wiki/read", { page: "subdir.md" }, "agent"),
+      ).rejects.toThrow(/regular file/i)
+
+      // Oversized file (>512 KiB) refused before reading
+      await expect(
+        server.callFlow("wiki/read", { page: "huge.md" }, "agent"),
+      ).rejects.toThrow(/byte limit/i)
+
+      // Traversal refused
+      await expect(
+        server.callFlow("wiki/read", { page: "../secret.md" }, "agent"),
+      ).rejects.toThrow(/plain \.md filename/i)
+
+      // wiki/index excludes symlinks and directories
+      const idx = (await server.callFlow("wiki/index", {}, "agent")) as { pages: Array<string> }
+      expect(idx.pages).toEqual(["huge.md", "ok.md"])
+
+      await server.close()
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true })
+    }
   })
 })

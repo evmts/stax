@@ -58,8 +58,13 @@ export class ServiceRegistry extends Context.Service<ServiceRegistry, ServiceReg
   "@stax/services/ServiceRegistry",
 ) {}
 
+interface RegisteredEntry {
+  readonly regId: symbol
+  readonly service: AnnouncedService
+}
+
 export function makeInMemoryServiceRegistry(): ServiceRegistryShape {
-  const services = new Map<string, AnnouncedService>()
+  const services = new Map<string, RegisteredEntry>()
   const listeners = new Set<RegistryListener>()
 
   const notify = (event: RegistryEvent) => {
@@ -71,15 +76,18 @@ export function makeInMemoryServiceRegistry(): ServiceRegistryShape {
   return {
     announce: <T>(descriptor: ServiceDescriptor, provider: T) =>
       Effect.sync(() => {
+        const regId = Symbol(descriptor.info.uuid)
         const entry: AnnouncedService<T> = { descriptor, provider }
-        services.set(descriptor.info.uuid, entry)
+        services.set(descriptor.info.uuid, { regId, service: entry })
         notify({ _tag: "Announced", service: entry })
 
         let disposed = false
         return () => {
           if (disposed) return
           disposed = true
-          if (services.delete(descriptor.info.uuid)) {
+          const current = services.get(descriptor.info.uuid)
+          if (current !== undefined && current.regId === regId) {
+            services.delete(descriptor.info.uuid)
             notify({
               _tag: "Revoked",
               uuid: descriptor.info.uuid,
@@ -91,22 +99,22 @@ export function makeInMemoryServiceRegistry(): ServiceRegistryShape {
 
     findByRdns: <T = unknown>(rdns: string) =>
       Effect.sync(() => {
-        for (const entry of services.values()) {
-          if (entry.descriptor.info.rdns === rdns) {
-            return entry as AnnouncedService<T>
+        for (const record of services.values()) {
+          if (record.service.descriptor.info.rdns === rdns) {
+            return record.service as AnnouncedService<T>
           }
         }
         return undefined
       }),
 
-    list: () => Effect.sync(() => [...services.values()]),
+    list: () => Effect.sync(() => [...services.values()].map((record) => record.service)),
 
     subscribe: (listener: RegistryListener) =>
       Effect.sync(() => {
         listeners.add(listener)
         // Replay existing announcements deterministically on subscribe (EIP-6963 pattern)
-        for (const service of services.values()) {
-          listener({ _tag: "Announced", service })
+        for (const record of services.values()) {
+          listener({ _tag: "Announced", service: record.service })
         }
         let unsubscribed = false
         return () => {

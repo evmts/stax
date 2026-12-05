@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Semaphore } from "effect"
 import { SyncFencingError } from "@stax/core"
 
 export interface SyncEvent<TPayload = unknown> {
@@ -28,8 +28,9 @@ export interface SyncTransport {
 
 /**
  * Pure event-sourced step with strict `(cursor, generation)` fencing:
+ * - Rejects non-safe-integer cursor/generation values
  * - Rejects stale generation (< current generation)
- * - Allows epoch fence advancement (generation > current) only when cursor resets or advances
+ * - Allows epoch fence advancement (generation > current) only when cursor advances monotonically
  * - Within the same generation, requires strictly monotonic next cursor (`event.cursor === state.cursor + 1`)
  */
 export function applyFencedEvent<TProjection, TPayload>(
@@ -37,6 +38,18 @@ export function applyFencedEvent<TProjection, TPayload>(
   event: SyncEvent<TPayload>,
   projector: SyncProjector<TProjection, TPayload>,
 ): Effect.Effect<SyncState<TProjection>, SyncFencingError> {
+  if (!Number.isSafeInteger(event.generation) || !Number.isSafeInteger(event.cursor)) {
+    return Effect.fail(
+      new SyncFencingError({
+        expectedGeneration: state.generation,
+        actualGeneration: event.generation,
+        expectedCursor: state.cursor + 1,
+        actualCursor: event.cursor,
+        reason: "Generation and cursor must be safe integers",
+      }),
+    )
+  }
+
   if (event.generation < state.generation) {
     return Effect.fail(
       new SyncFencingError({
@@ -101,6 +114,7 @@ const kvProjector: SyncProjector<
 > = (acc, event) => ({ ...acc, ...event.payload })
 
 export function makeInMemorySyncService(transport?: SyncTransport): SyncServiceShape {
+  const semaphore = Semaphore.makeUnsafe(1)
   let current: SyncState<Readonly<Record<string, unknown>>> = {
     generation: 1,
     cursor: 0,
@@ -109,23 +123,27 @@ export function makeInMemorySyncService(transport?: SyncTransport): SyncServiceS
   }
 
   return {
-    state: () => Effect.succeed(current),
+    state: () => Effect.sync(() => current),
 
     append: (event) =>
-      Effect.gen(function* () {
-        const next = yield* applyFencedEvent(current, event, kvProjector)
-        if (transport) {
-          yield* transport.publish(event)
-        }
-        current = next
-        return current
-      }),
+      semaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const next = yield* applyFencedEvent(current, event, kvProjector)
+          if (transport) {
+            yield* transport.publish(event)
+          }
+          current = next
+          return current
+        }),
+      ),
 
     advanceGeneration: () =>
-      Effect.sync(() => {
-        current = { ...current, generation: current.generation + 1 }
-        return current.generation
-      }),
+      semaphore.withPermits(1)(
+        Effect.sync(() => {
+          current = { ...current, generation: current.generation + 1 }
+          return current.generation
+        }),
+      ),
   }
 }
 

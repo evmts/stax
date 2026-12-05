@@ -1,7 +1,14 @@
 import { definePackage, unit } from "../../factory/smithers.ts"
 
 export const units = [
-  unit({ id: "@stax/mcp/server", owner: "agent-protocol", owns: ["src/server.ts"], tier: "fable" }),
+  unit({ id: "@stax/mcp/auth", owner: "agent-protocol", owns: ["src/auth.ts", "src/auth.test.ts"], tier: "fable" }),
+  unit({
+    id: "@stax/mcp/server",
+    owner: "agent-protocol",
+    owns: ["src/server.ts"],
+    deps: ["@stax/mcp/auth"],
+    tier: "fable",
+  }),
   unit({
     id: "@stax/mcp/stdio",
     owner: "agent-protocol",
@@ -13,7 +20,7 @@ export const units = [
     id: "@stax/mcp/index",
     owner: "agent-protocol",
     owns: ["src/index.ts", "src/mcp.test.ts"],
-    deps: ["@stax/mcp/server", "@stax/mcp/stdio"],
+    deps: ["@stax/mcp/auth", "@stax/mcp/server", "@stax/mcp/stdio"],
     tier: "sol",
   }),
 ]

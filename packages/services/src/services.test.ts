@@ -1,22 +1,36 @@
 import { describe, expect, it } from "bun:test"
-import { Effect, Exit } from "effect"
-import { ALL_CAPABILITIES, type Capability } from "@stax/core"
+import { Cause, Effect, Exit } from "effect"
+import { ALL_CAPABILITIES, SyncFencingError, type Capability } from "@stax/core"
 import {
+  ApprovalExpiredError,
+  EnvelopeMismatchError,
   JournalStore,
   JournalStoreMemory,
+  OpaqueRawSignRefusedError,
   ServiceRegistry,
   ServiceRegistryMemory,
   SettlementAdapter,
   SettlementAdapterReference,
   SyncService,
   SyncServiceMemory,
+  UnsupportedTxTypeError,
   VfsService,
   VfsServiceMemory,
   WalletService,
   WalletServiceMemory,
+  computeCanonicalEnvelopeDigest,
   computeTxDigest,
+  createSimulationAttestation,
+  envelopeToTransactionRequest,
   intersectCapabilities,
+  makeInMemorySyncService,
+  makeMemoryWalletService,
+  normalizeTransactionEnvelope,
   requireCapability,
+  verifySimulationAttestation,
+  type SimulationReceipt,
+  type SimulationReceiptUnsigned,
+  type UnsignedTransactionEnvelope,
 } from "./index.ts"
 
 const ALICE = "0x1111111111111111111111111111111111111111"
@@ -24,6 +38,14 @@ const BOB = "0x2222222222222222222222222222222222222222"
 const OPENING_HASH = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const STATE_HASH_1 = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 const STATE_HASH_2 = "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+async function makeAttestedReceipt(
+  unsigned: SimulationReceiptUnsigned,
+  secret?: string,
+): Promise<SimulationReceipt> {
+  const attestation = await createSimulationAttestation(unsigned, secret)
+  return { ...unsigned, attestation }
+}
 
 describe("@stax/services", () => {
   it("ServiceRegistry announces, replays on subscribe, finds by RDNS, and cleans up on unsubscribe", async () => {
@@ -53,6 +75,42 @@ describe("@stax/services", () => {
     expect(events).toEqual(["Announced:sh.tevm.stax.wallet"])
   })
 
+  it("ServiceRegistry ignores stale disposers after UUID re-registration (Astra M8)", async () => {
+    const events: Array<string> = []
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const reg = yield* ServiceRegistry
+        const unsub = yield* reg.subscribe((ev) => {
+          events.push(
+            ev._tag === "Announced"
+              ? `Announced:${(ev.service.provider as { ver: number }).ver}`
+              : `Revoked:${ev.uuid}`,
+          )
+        })
+
+        const desc = {
+          info: { uuid: "u-shared", name: "Wallet", icon: "data:image/svg+xml;base64,AA==", rdns: "sh.tevm.stax.wallet" },
+          version: "1.0.0",
+          capabilities: ["wallet:read"] as ReadonlyArray<Capability>,
+        }
+        const revokeV1 = yield* reg.announce(desc, { ver: 1 })
+        const revokeV2 = yield* reg.announce({ ...desc, version: "2.0.0" }, { ver: 2 })
+
+        // Calling stale disposer from v1 MUST NOT delete v2 or emit a spurious Revoked event
+        revokeV1()
+        const active = yield* reg.findByRdns<{ ver: number }>("sh.tevm.stax.wallet")
+        expect(active?.provider.ver).toBe(2)
+        expect(events).toEqual(["Announced:1", "Announced:2"])
+
+        // Only active disposer revokes v2
+        revokeV2()
+        expect(yield* reg.findByRdns("sh.tevm.stax.wallet")).toBeUndefined()
+        expect(events).toEqual(["Announced:1", "Announced:2", "Revoked:u-shared"])
+        unsub()
+      }).pipe(Effect.provide(ServiceRegistryMemory)),
+    )
+  })
+
   it("property: capability intersection is strictly a subset of manifest ∩ userGrant", async () => {
     let seed = 0xdeadbeef
     const next = () => {
@@ -78,7 +136,9 @@ describe("@stax/services", () => {
     }
   })
 
-  it("WalletService enforces SimulationReceipt + personOnly and never exposes key material", async () => {
+  it("WalletService enforces SimulationReceipt + personOnly + sender match + attestation + safe ints and never exposes key material", async () => {
+    const now = 1_765_000_000_000
+    const expiresAt = now + 60_000
     const tx = {
       chainId: 8453,
       from: ALICE,
@@ -89,8 +149,9 @@ describe("@stax/services", () => {
       gasLimit: 21_000n,
     }
     const txDigest = await computeTxDigest(tx)
-    const now = 1_765_000_000_000
-    const validReceipt = {
+    const canonicalEnvelope = normalizeTransactionEnvelope(tx, STATE_HASH_1, expiresAt)
+    const envelopeDigest = await computeCanonicalEnvelopeDigest(canonicalEnvelope)
+    const validReceipt = await makeAttestedReceipt({
       receiptId: "sim-001",
       txDigest,
       chainId: 8453,
@@ -99,9 +160,17 @@ describe("@stax/services", () => {
       succeeded: true,
       assetDeltas: [{ asset: "ETH", deltaWei: -tx.valueWei }],
       simulatedAtMs: now - 1000,
-      expiresAtMs: now + 60_000,
+      expiresAtMs: expiresAt,
+      expiresAt,
       verifierTag: "zevm-local-fork" as const,
-    }
+      executionKind: "fork_execution" as const,
+      blockHash: STATE_HASH_1,
+      simulationBlockHash: STATE_HASH_1,
+      envelopeDigest,
+      canonicalEnvelopeDigest: envelopeDigest,
+    })
+
+    expect(await verifySimulationAttestation(validReceipt)).toBe(true)
 
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -112,6 +181,20 @@ describe("@stax/services", () => {
         )
         expect(Exit.isFailure(missing)).toBe(true)
 
+        // H4: Mismatched tx.from rejected with EnvelopeMismatchError BEFORE simulation verification
+        const mismatchedFrom = yield* Effect.exit(
+          wallet.signTransaction({
+            tx: { ...tx, from: BOB },
+            simulation: undefined,
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(mismatchedFrom)).toBe(true)
+        if (Exit.isFailure(mismatchedFrom)) {
+          expect(Cause.squash(mismatchedFrom.cause)).toBeInstanceOf(EnvelopeMismatchError)
+        }
+
         // Agent trigger -> personOnly rejected even with valid simulation
         const agent = yield* Effect.exit(
           wallet.signTransaction({ tx, simulation: validReceipt, trigger: "agent", nowMs: now }),
@@ -119,15 +202,95 @@ describe("@stax/services", () => {
         expect(Exit.isFailure(agent)).toBe(true)
 
         // Reverted simulation -> rejected
+        const revertedReceipt = yield* Effect.promise(() =>
+          makeAttestedReceipt({ ...validReceipt, succeeded: false }),
+        )
         const reverted = yield* Effect.exit(
           wallet.signTransaction({
             tx,
-            simulation: { ...validReceipt, succeeded: false },
+            simulation: revertedReceipt,
             trigger: "user",
             nowMs: now,
           }),
         )
         expect(Exit.isFailure(reverted)).toBe(true)
+
+        // H3: estimator_only receipt unconditionally rejected even with valid attestation!
+        const estimatorOnly = yield* Effect.promise(() =>
+          makeAttestedReceipt({ ...validReceipt, executionKind: "estimator_only" }),
+        )
+        const estimatorExit = yield* Effect.exit(
+          wallet.signTransaction({ tx, simulation: estimatorOnly, trigger: "user", nowMs: now }),
+        )
+        expect(Exit.isFailure(estimatorExit)).toBe(true)
+
+        // H3: Forged attestation rejected!
+        const forgedAttestation = yield* Effect.exit(
+          wallet.signTransaction({
+            tx,
+            simulation: {
+              ...validReceipt,
+              attestation: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            },
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(forgedAttestation)).toBe(true)
+
+        // H3: Missing/empty blockHash or zero blockHash rejected!
+        const emptyBlockHash = yield* Effect.exit(
+          wallet.signTransaction({
+            tx,
+            simulation: { ...validReceipt, blockHash: "" },
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(emptyBlockHash)).toBe(true)
+
+        // M7: NaN / Infinity rejected on chainId, nonce, expiresAt, nowMs!
+        for (const badNum of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1.5]) {
+          const badChain = yield* Effect.exit(
+            wallet.signTransaction({
+              tx: { ...tx, chainId: badNum },
+              simulation: validReceipt,
+              trigger: "user",
+              nowMs: now,
+            }),
+          )
+          expect(Exit.isFailure(badChain)).toBe(true)
+
+          const badNonce = yield* Effect.exit(
+            wallet.signTransaction({
+              tx: { ...tx, nonce: badNum },
+              simulation: validReceipt,
+              trigger: "user",
+              nowMs: now,
+            }),
+          )
+          expect(Exit.isFailure(badNonce)).toBe(true)
+
+          const badExp = yield* Effect.exit(
+            wallet.signTransaction({
+              tx: { ...tx, expiresAt: badNum },
+              simulation: validReceipt,
+              trigger: "user",
+              nowMs: now,
+            }),
+          )
+          expect(Exit.isFailure(badExp)).toBe(true)
+
+          const badNow = yield* Effect.exit(
+            wallet.signTransaction({
+              tx,
+              simulation: validReceipt,
+              trigger: "user",
+              nowMs: badNum,
+            }),
+          )
+          expect(Exit.isFailure(badNow)).toBe(true)
+        }
 
         // Expired simulation -> rejected
         const expired = yield* Effect.exit(
@@ -144,7 +307,250 @@ describe("@stax/services", () => {
         })
         expect(signed.signer).toBe(ALICE)
         expect(signed.txDigest).toBe(txDigest)
+        expect(signed.canonicalEnvelopeDigest).toBe(envelopeDigest)
         expect(signed.signature.startsWith("0x")).toBe(true)
+      }).pipe(Effect.provide(WalletServiceMemory(ALICE))),
+    )
+
+    // M7: computeTxDigest & computeCanonicalEnvelopeDigest reject NaN/Infinity directly (no JSON null collision!)
+    await expect(computeTxDigest({ ...tx, nonce: Number.NaN })).rejects.toThrow()
+    await expect(computeTxDigest({ ...tx, chainId: Number.POSITIVE_INFINITY })).rejects.toThrow()
+    await expect(
+      computeCanonicalEnvelopeDigest({ ...canonicalEnvelope, expiresAt: Number.NaN }),
+    ).rejects.toThrow()
+    await expect(
+      computeCanonicalEnvelopeDigest({ ...canonicalEnvelope, expiresAt: Number.POSITIVE_INFINITY }),
+    ).rejects.toThrow()
+
+    // Explicit attestation secret mismatch rejected
+    const customWallet = makeMemoryWalletService({
+      account: ALICE,
+      simulationAttestationSecret: "host-only-secret-xyz",
+    })
+    const wrongKeyExit = await Effect.runPromiseExit(
+      customWallet.signTransaction({ tx, simulation: validReceipt, trigger: "user", nowMs: now }),
+    )
+    expect(Exit.isFailure(wrongKeyExit)).toBe(true)
+  })
+
+  it("WalletService canonical envelope binding rejects opaque raw signing, unknown txTypes, expired approvals, estimator_only/forged receipts, and ALL 256 single-field mutations", async () => {
+    const now = 1_765_000_000_000
+    const baseEnvelope: UnsignedTransactionEnvelope = {
+      account: ALICE,
+      chainId: 8453,
+      txType: "eip1559",
+      nonce: 7,
+      to: BOB,
+      value: 250_000_000_000_000_000n,
+      calldata: "0xa9059cbb0000000000000000000000002222222222222222222222222222222222222222",
+      gasLimit: 65_000n,
+      maxFeePerGas: 2_000_000_000n,
+      maxPriorityFeePerGas: 150_000_000n,
+      simulationBlockHash: STATE_HASH_1,
+      expiresAt: now + 30_000,
+    }
+    const baseDigest = await computeCanonicalEnvelopeDigest(baseEnvelope)
+    const txDigest = await computeTxDigest(envelopeToTransactionRequest(baseEnvelope))
+    const receipt = await makeAttestedReceipt({
+      receiptId: "sim-env-001",
+      txDigest,
+      envelopeDigest: baseDigest,
+      canonicalEnvelopeDigest: baseDigest,
+      blockHash: STATE_HASH_1,
+      simulationBlockHash: STATE_HASH_1,
+      chainId: 8453,
+      forkBlockNumber: 25_000_001n,
+      gasUsed: 48_000n,
+      succeeded: true,
+      assetDeltas: [{ asset: "ETH", deltaWei: -baseEnvelope.value }],
+      simulatedAtMs: now - 500,
+      expiresAtMs: now + 60_000,
+      expiresAt: now + 30_000,
+      verifierTag: "zevm-local-fork" as const,
+      executionKind: "fork_execution" as const,
+    })
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const wallet = yield* WalletService
+
+        // 1. Opaque raw signing unconditionally refused
+        const rawExit = yield* Effect.exit(wallet.opaqueRawSign(STATE_HASH_1))
+        expect(Exit.isFailure(rawExit)).toBe(true)
+        if (Exit.isFailure(rawExit)) {
+          expect(Cause.squash(rawExit.cause)).toBeInstanceOf(OpaqueRawSignRefusedError)
+        }
+
+        // 2. Unknown txType rejected
+        const badTypeExit = yield* Effect.exit(
+          wallet.approveEnvelope({
+            envelope: { ...baseEnvelope, txType: "legacy-opaque-0xff" },
+            simulation: receipt,
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(badTypeExit)).toBe(true)
+        if (Exit.isFailure(badTypeExit)) {
+          expect(Cause.squash(badTypeExit.cause)).toBeInstanceOf(UnsupportedTxTypeError)
+        }
+
+        // 2b. estimator_only and forged attestation rejected in approveEnvelope
+        const estReceipt = yield* Effect.promise(() =>
+          makeAttestedReceipt({ ...receipt, executionKind: "estimator_only" }),
+        )
+        const estApprove = yield* Effect.exit(
+          wallet.approveEnvelope({
+            envelope: baseEnvelope,
+            simulation: estReceipt,
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(estApprove)).toBe(true)
+
+        const forgedApprove = yield* Effect.exit(
+          wallet.approveEnvelope({
+            envelope: baseEnvelope,
+            simulation: { ...receipt, attestation: "0x" + "aa".repeat(32) },
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(forgedApprove)).toBe(true)
+
+        // 2c. NaN / Infinity expiresAt rejected in approveEnvelope
+        const nanApprove = yield* Effect.exit(
+          wallet.approveEnvelope({
+            envelope: { ...baseEnvelope, expiresAt: Number.NaN },
+            simulation: receipt,
+            trigger: "user",
+            nowMs: now,
+          }),
+        )
+        expect(Exit.isFailure(nanApprove)).toBe(true)
+
+        // 3. Approve canonical envelope
+        const approval = yield* wallet.approveEnvelope({
+          envelope: baseEnvelope,
+          simulation: receipt,
+          trigger: "user",
+          nowMs: now,
+        })
+        expect(approval.canonicalEnvelopeDigest).toBe(baseDigest)
+
+        // 3b. signApprovedEnvelope rejects forged or estimator_only override simulation
+        const badSignSim = yield* Effect.exit(
+          wallet.signApprovedEnvelope({
+            envelope: baseEnvelope,
+            approval,
+            simulation: estReceipt,
+            trigger: "user",
+            nowMs: now + 100,
+          }),
+        )
+        expect(Exit.isFailure(badSignSim)).toBe(true)
+
+        // 4. Exact unmodified broadcast envelope signs cleanly
+        const okSigned = yield* wallet.signApprovedEnvelope({
+          envelope: baseEnvelope,
+          approval,
+          trigger: "user",
+          nowMs: now + 1_000,
+        })
+        expect(okSigned.canonicalEnvelopeDigest).toBe(baseDigest)
+        expect(okSigned.approvalId).toBe(approval.approvalId)
+
+        // 5. Expired approval rejected
+        const expiredExit = yield* Effect.exit(
+          wallet.signApprovedEnvelope({
+            envelope: baseEnvelope,
+            approval,
+            trigger: "user",
+            nowMs: baseEnvelope.expiresAt + 1,
+          }),
+        )
+        expect(Exit.isFailure(expiredExit)).toBe(true)
+        if (Exit.isFailure(expiredExit)) {
+          expect(Cause.squash(expiredExit.cause)).toBeInstanceOf(ApprovalExpiredError)
+        }
+
+        // 6. 256-iteration single-field mutation fuzz campaign across ALL 12 envelope fields
+        let seed = 0x9e3779b9
+        const next = () => {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+          return seed
+        }
+        const altTxTypes = ["eip2930", "eip4844", "eip7702"] as const
+
+        for (let i = 0; i < 256; i++) {
+          const fieldIdx = i % 12
+          const delta = (next() % 1000) + 1
+          let mutated: UnsignedTransactionEnvelope = { ...baseEnvelope }
+          switch (fieldIdx) {
+            case 0:
+              mutated = { ...baseEnvelope, account: BOB }
+              break
+            case 1:
+              mutated = { ...baseEnvelope, chainId: baseEnvelope.chainId + delta }
+              break
+            case 2:
+              mutated = { ...baseEnvelope, txType: altTxTypes[delta % altTxTypes.length]! }
+              break
+            case 3:
+              mutated = { ...baseEnvelope, nonce: baseEnvelope.nonce + delta }
+              break
+            case 4:
+              mutated = {
+                ...baseEnvelope,
+                to: `0x${delta.toString(16).padStart(40, "3")}`,
+              }
+              break
+            case 5:
+              mutated = { ...baseEnvelope, value: baseEnvelope.value + BigInt(delta) }
+              break
+            case 6:
+              mutated = {
+                ...baseEnvelope,
+                calldata: `${baseEnvelope.calldata}${delta.toString(16).padStart(4, "0")}`,
+              }
+              break
+            case 7:
+              mutated = { ...baseEnvelope, gasLimit: baseEnvelope.gasLimit + BigInt(delta) }
+              break
+            case 8:
+              mutated = { ...baseEnvelope, maxFeePerGas: baseEnvelope.maxFeePerGas + BigInt(delta) }
+              break
+            case 9:
+              mutated = {
+                ...baseEnvelope,
+                maxPriorityFeePerGas: baseEnvelope.maxPriorityFeePerGas + BigInt(delta),
+              }
+              break
+            case 10:
+              mutated = {
+                ...baseEnvelope,
+                simulationBlockHash: `0x${delta.toString(16).padStart(64, "c")}`,
+              }
+              break
+            case 11:
+              mutated = { ...baseEnvelope, expiresAt: baseEnvelope.expiresAt + delta }
+              break
+          }
+
+          const exit = yield* Effect.exit(
+            wallet.signApprovedEnvelope({
+              envelope: mutated,
+              approval,
+              trigger: "user",
+              nowMs: now + 500,
+            }),
+          )
+          expect(Exit.isFailure(exit)).toBe(true)
+          if (Exit.isFailure(exit)) {
+            expect(Cause.squash(exit.cause)).toBeInstanceOf(EnvelopeMismatchError)
+          }
+        }
       }).pipe(Effect.provide(WalletServiceMemory(ALICE))),
     )
   })
@@ -173,7 +579,7 @@ describe("@stax/services", () => {
     )
   })
 
-  it("SyncService enforces (cursor, generation) fencing tokens", async () => {
+  it("SyncService enforces (cursor, generation) fencing tokens and serializes concurrent async appends (Astra M7)", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const sync = yield* SyncService
@@ -198,6 +604,59 @@ describe("@stax/services", () => {
         expect(s2.projection).toEqual({ a: 1, b: 2 })
       }).pipe(Effect.provide(SyncServiceMemory)),
     )
+
+    // Astra M7: concurrent async appends with delayed transport MUST serialize via semaphore
+    const published: Array<number> = []
+    const asyncSync = makeInMemorySyncService({
+      publish: (ev) =>
+        Effect.promise(async () => {
+          // Reverse delay so cursor 1 takes longer than cursor 2; without semaphore, cursor 1 would clobber cursor 2!
+          const delayMs = ev.cursor === 1 ? 25 : 5
+          await new Promise((r) => setTimeout(r, delayMs))
+          published.push(ev.cursor)
+        }),
+      pullSince: () => Effect.succeed([]),
+    })
+
+    // 1. Two racing appends for the SAME cursor: first wins, second fails with SyncFencingError (zero lost events!)
+    const [raceA, raceB] = await Effect.runPromise(
+      Effect.all(
+        [
+          Effect.exit(
+            asyncSync.append({ cursor: 1, generation: 1, actor: ALICE, payload: { winner: "A" }, timestampMs: 1 }),
+          ),
+          Effect.exit(
+            asyncSync.append({ cursor: 1, generation: 1, actor: BOB, payload: { winner: "B" }, timestampMs: 2 }),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    )
+    expect(Exit.isSuccess(raceA)).toBe(true)
+    expect(Exit.isFailure(raceB)).toBe(true)
+    if (Exit.isFailure(raceB)) {
+      expect(Cause.squash(raceB.cause)).toBeInstanceOf(SyncFencingError)
+    }
+
+    // 2. Concurrent append(cursor 2) + advanceGeneration() never loses generation bump
+    const [appendRes, bumpedGen] = await Effect.runPromise(
+      Effect.all(
+        [
+          asyncSync.append({ cursor: 2, generation: 1, actor: ALICE, payload: { k2: true }, timestampMs: 3 }),
+          asyncSync.advanceGeneration(),
+        ],
+        { concurrency: "unbounded" },
+      ),
+    )
+    expect(appendRes.cursor).toBe(2)
+    expect(bumpedGen).toBe(2)
+
+    const finalState = await Effect.runPromise(asyncSync.state())
+    expect(finalState.cursor).toBe(2)
+    expect(finalState.generation).toBe(2)
+    expect(finalState.events).toHaveLength(2)
+    expect(finalState.projection).toEqual({ winner: "A", k2: true })
+    expect(published).toEqual([1, 2])
   })
 
   it("JournalStore verifies EIP-712 hash-chain integrity and SettlementAdapter handles v1 + v1.1 modes", async () => {
