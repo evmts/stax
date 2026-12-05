@@ -1,0 +1,32 @@
+{
+  "name": "@stax/host",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model.ts",
+    "./view": "./src/view.ts",
+    "./layers": "./src/layers.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
+    "@stax/core": "workspace:*",
+    "@stax/integrity": "workspace:*",
+    "@stax/mcp": "workspace:*",
+    "@stax/node": "workspace:*",
+    "@stax/services": "workspace:*",
+    "effect": "4.1.6",
+    "vibelang-runtime": "0.0.15"
+  },
+  "devDependencies": {
+    "vibelang-vite": "0.0.15",
+    "vite": "8.3.5"
+  }
+}

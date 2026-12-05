@@ -1,0 +1,58 @@
+/* Stax Paper Theme Tokens — warm paper light / deep slate-ink dark */
+:root,
+[data-theme="paper-light"] {
+  --stax-bg: #f7f4ee;
+  --stax-surface: #ffffff;
+  --stax-surface-muted: #efeae0;
+  --stax-ink: #0d1514;
+  --stax-ink-muted: #4b5a58;
+  --stax-border: #dcd4c5;
+  --stax-accent: #0f766e;
+  --stax-accent-strong: #115e59;
+  --stax-danger: #b91c1c;
+  --stax-font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --stax-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --stax-toast-threshold-ms: 300ms;
+}
+
+[data-theme="paper-dark"] {
+  --stax-bg: #0d1514;
+  --stax-surface: #13201e;
+  --stax-surface-muted: #192927;
+  --stax-ink: #f7f4ee;
+  --stax-ink-muted: #9eb3af;
+  --stax-border: #253b38;
+  --stax-accent: #45c4b2;
+  --stax-accent-strong: #2ea897;
+  --stax-danger: #f87171;
+}
+
+body {
+  margin: 0;
+  background: var(--stax-bg);
+  color: var(--stax-ink);
+  font-family: var(--stax-font-sans);
+}
+
+.stax-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.stax-mono {
+  font-family: var(--stax-font-mono);
+}
+
+.stax-frame-slot[data-maximized="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--stax-surface);
+}
+
+.stax-integrity-block {
+  border: 2px solid var(--stax-danger);
+  background: var(--stax-surface);
+  padding: 24px;
+}

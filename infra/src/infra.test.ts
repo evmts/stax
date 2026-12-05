@@ -1,0 +1,87 @@
+import { describe, expect, it } from "bun:test"
+import { Effect, Option, Redacted } from "effect"
+import {
+  DeploymentConfig,
+  makeDeploymentConfigLayer,
+} from "./config.ts"
+import {
+  STAX_SECURITY_HEADERS,
+  SyncRoom,
+  handleStaxEdgeRequest,
+} from "./worker.ts"
+
+describe("@stax/infra Alchemy-Effect IaC & StaxEdge runtime", () => {
+  it("isolates private deployment identifiers via Redacted DeploymentConfig Effect Service", async () => {
+    const privateLayer = makeDeploymentConfigLayer({
+      environment: "production",
+      publicHostname: "stack.tevm.sh",
+      accountId: Option.some(Redacted.make("cf-private-acct-example")),
+      zoneId: Option.some(Redacted.make("cf-private-zone-example")),
+    })
+
+    const cfg = await Effect.runPromise(DeploymentConfig.pipe(Effect.provide(privateLayer)))
+    expect(cfg.publicHostname).toBe("stack.tevm.sh")
+    expect(Option.isSome(cfg.accountId)).toBe(true)
+    // Redacted string never prints raw secret in string coercion
+    expect(String(Option.getOrThrow(cfg.accountId))).toBe("<redacted>")
+    expect(Redacted.value(Option.getOrThrow(cfg.accountId))).toBe("cf-private-acct-example")
+  })
+
+  it("StaxEdge attaches strict CSP frame-ancestors and nosniff security headers", async () => {
+    const res = await handleStaxEdgeRequest(new Request("https://stack.tevm.sh/health"), {
+      PUBLIC_HOSTNAME: "stack.tevm.sh",
+      STAX_ENV: "production",
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-security-policy")).toBe(
+      STAX_SECURITY_HEADERS["content-security-policy"]!,
+    )
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff")
+    expect(await res.json()).toEqual({
+      ok: true,
+      service: "StaxEdge",
+      hostname: "stack.tevm.sh",
+      environment: "production",
+    })
+  })
+
+  it("SyncRoom Durable Object enforces (cursor, generation) fencing with HTTP 409 on stale writes", async () => {
+    const room = new SyncRoom()
+
+    const r1 = await room.fetch(
+      new Request("https://sync.internal/append", {
+        method: "POST",
+        body: JSON.stringify({ cursor: 1, generation: 1, actor: "alice", payload: { x: 1 }, timestampMs: 1 }),
+      }),
+    )
+    expect(r1.status).toBe(200)
+
+    const bump = await room.fetch(
+      new Request("https://sync.internal/advance-generation", { method: "POST" }),
+    )
+    expect(await bump.json()).toEqual({ generation: 2 })
+
+    // Stale generation write returns 409 Conflict
+    const stale = await room.fetch(
+      new Request("https://sync.internal/append", {
+        method: "POST",
+        body: JSON.stringify({ cursor: 2, generation: 1, actor: "bob", payload: { x: 99 }, timestampMs: 2 }),
+      }),
+    )
+    expect(stale.status).toBe(409)
+
+    // Current generation succeeds
+    const r2 = await room.fetch(
+      new Request("https://sync.internal/append", {
+        method: "POST",
+        body: JSON.stringify({ cursor: 2, generation: 2, actor: "alice", payload: { y: 2 }, timestampMs: 3 }),
+      }),
+    )
+    expect(r2.status).toBe(200)
+    const stateRes = await room.fetch(new Request("https://sync.internal/state"))
+    const state = (await stateRes.json()) as { projection: Record<string, unknown>; cursor: number; generation: number }
+    expect(state.projection).toEqual({ x: 1, y: 2 })
+    expect(state.cursor).toBe(2)
+    expect(state.generation).toBe(2)
+  })
+})

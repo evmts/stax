@@ -1,0 +1,22 @@
+{
+  "name": "@stax/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/server.ts",
+    "./stdio": "./src/stdio.ts"
+  },
+  "scripts": {
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@stax/core": "workspace:*",
+    "@stax/integrity": "workspace:*",
+    "@stax/node": "workspace:*",
+    "@stax/services": "workspace:*",
+    "effect": "4.1.6"
+  }
+}

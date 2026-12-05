@@ -1,0 +1,22 @@
+{
+  "name": "@stax/node",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./router": "./src/router.ts",
+    "./node": "./src/node.ts"
+  },
+  "scripts": {
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@stax/core": "workspace:*",
+    "@stax/services": "workspace:*",
+    "@tevm/effect": "file:../../.packages/tevm-effect-0.1.0.tgz",
+    "effect": "4.1.6",
+    "voltaire-effect": "file:../../.packages/voltaire-effect-2.0.0.tgz"
+  }
+}

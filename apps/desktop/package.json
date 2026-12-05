@@ -1,0 +1,21 @@
+{
+  "name": "@stax/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/bun/main.ts"
+  },
+  "scripts": {
+    "typecheck": "vibelang -p tsconfig.json --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@stax/core": "workspace:*",
+    "@stax/host": "workspace:*",
+    "@stax/integrity": "workspace:*",
+    "@stax/node": "workspace:*",
+    "@stax/services": "workspace:*",
+    "effect": "4.1.6"
+  }
+}
