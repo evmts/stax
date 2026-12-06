@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "mode": "verified",
-  "generatedAt": "2026-12-06T07:00:10.007Z",
+  "generatedAt": "2026-12-06T07:08:40.102Z",
   "budgets": {
     "hostInitialJsBrotliMaxBytes": 81920,
     "hostInitialJsGzipMaxBytes": 92160,
@@ -43,10 +43,10 @@
       ],
       "entryCss": [
         {
-          "path": "assets/style-CRSFUqM0.css",
-          "rawBytes": 61814,
-          "gzipBytes": 11220,
-          "brotliBytes": 9892
+          "path": "assets/style-BahrlQQR.css",
+          "rawBytes": 61976,
+          "gzipBytes": 11249,
+          "brotliBytes": 9923
         }
       ],
       "lazyJs": [
@@ -66,29 +66,29 @@
       "initialJsRawBytes": 298301,
       "initialJsGzipBytes": 91345,
       "initialJsBrotliBytes": 81078,
-      "initialCssGzipBytes": 11220,
+      "initialCssGzipBytes": 11249,
       "lazyJsGzipBytes": 45023,
       "chunkCount": 4
     },
     "load": {
       "runs": 3,
-      "fcpMs": 84,
-      "lcpMs": 132,
+      "fcpMs": 44,
+      "lcpMs": 76,
       "cls": 0,
       "tbtMs": 0,
-      "readyMs": 663.73,
-      "firstLoadTransferBytes": 101518,
+      "readyMs": 609.68,
+      "firstLoadTransferBytes": 101556,
       "firstLoadRequests": 6
     },
     "inp": {
-      "askToSwapMs": 9,
-      "buildCustomSwapMs": 12.7,
+      "askToSwapMs": 13.6,
+      "buildCustomSwapMs": 15.1,
       "selectPresetMs": 8.4,
-      "previewStaxNodeMs": 50.6,
-      "approveWalletSignMs": 17.1,
-      "expandZeroRemountMs": 8.3
+      "previewStaxNodeMs": 33.5,
+      "approveWalletSignMs": 11,
+      "expandZeroRemountMs": 7.7
     },
-    "maxInpMs": 50.6
+    "maxInpMs": 33.5
   },
   "site": {
     "chunks": {
@@ -118,20 +118,20 @@
     },
     "load": {
       "runs": 3,
-      "fcpMs": 32,
+      "fcpMs": 36,
       "lcpMs": 116,
       "cls": 0,
       "tbtMs": 0,
-      "readyMs": 612.67,
+      "readyMs": 606.69,
       "firstLoadTransferBytes": 115865,
       "firstLoadRequests": 7
     },
     "inp": {
-      "themeToggleMs": 8.4,
-      "switchReelMs": 4.6,
-      "tamperSha384Ms": 8.6,
-      "contactFilterMs": 8.3
+      "themeToggleMs": 5.2,
+      "switchReelMs": 18.9,
+      "tamperSha384Ms": 9.6,
+      "contactFilterMs": 7.8
     },
-    "maxInpMs": 8.6
+    "maxInpMs": 18.9
   }
 }

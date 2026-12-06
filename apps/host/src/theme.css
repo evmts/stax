@@ -3968,6 +3968,18 @@ button {
     grid-template-columns: 40px minmax(0, 1fr) 56px;
     padding: 0 12px;
   }
+  .stax-wf-row[data-no-fx] .stax-wf-call {
+    grid-column: auto;
+  }
+  .stax-flame-name {
+    display: none;
+  }
+  .stax-trace-tabbar {
+    padding: 0 12px 0 4px;
+  }
+  .stax-trace-tab-btn {
+    padding: 9px 7px;
+  }
   .stax-wf-detail {
     padding-left: 16px;
   }
