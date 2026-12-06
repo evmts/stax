@@ -32,7 +32,8 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Build Lean proofs and the native oracle
-        run: lake --dir formal build
+        working-directory: formal
+        run: lake build
 
       - uses: pnpm/action-setup@v4
 

@@ -58,7 +58,8 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
       - name: Build every Lean module and the native oracle (warnings are errors)
-        run: lake --dir formal build
+        working-directory: formal
+        run: lake build
 
       - name: Reject sorry
         run: "! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean formal/Main.lean"
