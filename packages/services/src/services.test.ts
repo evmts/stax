@@ -37,6 +37,7 @@ import {
   resolveIndexedContract,
   resolveIndexedToken,
   verifySimulationAttestation,
+  checkSimulationAttestation,
   type SimulationReceipt,
   type SimulationReceiptUnsigned,
   type UnsignedTransactionEnvelope,
@@ -826,14 +827,14 @@ describe("@stax/services simulation trust tiers and signing scope", () => {
   it("assigns exactly one trust tier to each execution kind, and T0 to any override", () => {
     expect(trustTierFor("local_evm", false)).toBe("T0")
     expect(trustTierFor("local_fork_lazy", false)).toBe("T1")
-    expect(trustTierFor("witness_reexecution", false)).toBe("T2")
+    expect(trustTierFor("witness_reexecution", false)).toBe("T1")
     expect(trustTierFor("proven", false)).toBe("T2")
     for (const kind of SIMULATION_EXECUTION_KINDS) expect(trustTierFor(kind, true)).toBe("T0")
   })
 
   it("canonical scope admits only unmodified canonical state", () => {
     expect(signingRefusalReason(receipt("local_fork_lazy", "T1", false), "canonical")).toBeUndefined()
-    expect(signingRefusalReason(receipt("witness_reexecution", "T2", false), "canonical")).toBeUndefined()
+    expect(signingRefusalReason(receipt("witness_reexecution", "T1", false), "canonical")).toBeUndefined()
     expect(signingRefusalReason(receipt("proven", "T2", false), "canonical")).toBeUndefined()
     expect(signingRefusalReason(receipt("local_evm", "T0", false), "canonical")).toContain("local development chain")
     for (const kind of SIMULATION_EXECUTION_KINDS) {
@@ -858,5 +859,77 @@ describe("@stax/services simulation trust tiers and signing scope", () => {
       expect(signingRefusalReason(receipt("local_fork_lazy", "T1", true), scope)).toContain("does not match")
       expect(signingRefusalReason(receipt("local_fork_lazy", "T1", undefined), scope)).toContain("does not state")
     }
+  })
+})
+
+describe("checkSimulationAttestation", () => {
+  const now = 1_765_000_000_000
+  const SECRET = "attestation-check-secret"
+  const tx = { chainId: 8453, from: ALICE, to: BOB, data: "0x", valueWei: 0n, nonce: 0, gasLimit: 21_000n }
+
+  async function goodReceipt(): Promise<SimulationReceipt> {
+    const envelopeDigest = await computeCanonicalEnvelopeDigest(normalizeTransactionEnvelope(tx, STATE_HASH_1, now + 60_000))
+    return makeAttestedReceipt(
+      {
+        receiptId: "sim-check",
+        txDigest: await computeTxDigest(tx),
+        chainId: 8453,
+        forkBlockNumber: 1n,
+        gasUsed: 21_000n,
+        succeeded: true,
+        assetDeltas: [],
+        simulatedAtMs: now,
+        expiresAtMs: now + 60_000,
+        expiresAt: now + 60_000,
+        verifierTag: "zevm-local-fork",
+        executionKind: "witness_reexecution",
+        trustTier: "T1",
+        stateOverridden: false,
+        blockHash: STATE_HASH_1,
+        simulationBlockHash: STATE_HASH_1,
+        envelopeDigest,
+        canonicalEnvelopeDigest: envelopeDigest,
+      },
+      SECRET,
+    )
+  }
+
+  it("returns a typed verdict with the reason a receipt fails, instead of swallowing it", async () => {
+    const receipt = await goodReceipt()
+    expect(await checkSimulationAttestation(receipt, SECRET)).toEqual({ valid: true })
+    expect(await verifySimulationAttestation(receipt, SECRET)).toBe(true)
+
+    const cases: ReadonlyArray<[SimulationReceipt, string]> = [
+      [{ ...receipt, attestation: "0x1234" }, "attestation is not"],
+      [{ ...receipt, chainId: Number.NaN }, "chainId"],
+      [{ ...receipt, expiresAtMs: 1.5 }, "expiresAtMs"],
+      [{ ...receipt, forkBlockNumber: undefined as unknown as bigint }, "forkBlockNumber"],
+      [{ ...receipt, gasUsed: -1n }, "gasUsed"],
+      [{ ...receipt, blockHash: `0x${"00".repeat(32)}` }, "blockHash"],
+      [{ ...receipt, txDigest: "0x12" }, "txDigest"],
+      [{ ...receipt, assetDeltas: [{ asset: "ETH", deltaWei: 1 as unknown as bigint }] }, "assetDeltas"],
+      [{ ...receipt, gasUsed: receipt.gasUsed + 1n }, "does not match"],
+    ]
+    for (const [bad, needle] of cases) {
+      const verdict = await checkSimulationAttestation(bad, SECRET)
+      expect(verdict.valid).toBe(false)
+      if (verdict.valid) continue
+      expect(verdict.reason).toContain(needle)
+      expect(await verifySimulationAttestation(bad, SECRET)).toBe(false)
+    }
+  })
+
+  it("puts the attestation failure reason into the wallet's SimulationRequiredError", async () => {
+    const receipt = await goodReceipt()
+    const wallet = makeMemoryWalletService({ account: ALICE, simulationAttestationSecret: SECRET })
+    const exit = await Effect.runPromise(
+      Effect.exit(
+        wallet.signTransaction({ tx, simulation: { ...receipt, receiptId: "renamed" }, trigger: "user", nowMs: now }),
+      ),
+    )
+    expect(Exit.isFailure(exit)).toBe(true)
+    const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined
+    expect(String((error as { reason?: string }).reason)).toContain("HMAC-SHA256 attestation verification failed")
+    expect(String((error as { reason?: string }).reason)).toContain("does not match")
   })
 })

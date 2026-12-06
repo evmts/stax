@@ -157,10 +157,10 @@ function refEnvelopeDigest(e) {
 }
 
 // trustTierFor, restated from its documented rule: any override or local chain is T0,
-// a pinned upstream fork is T1, witness or proof backed execution is T2.
+// a pinned upstream fork or a replayed witness is T1, proof backed execution is T2.
 function refTrustTier(kind, overridden) {
   if (overridden || kind === "local_evm") return "T0"
-  return kind === "local_fork_lazy" ? "T1" : "T2"
+  return kind === "proven" ? "T2" : "T1"
 }
 
 function refAttestation(r) {

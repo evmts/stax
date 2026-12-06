@@ -92,7 +92,7 @@ TS_OPS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
     # Calls to (and declarations of) the authorization and verification primitives.
     ("authz", re.compile(
         r"(?<![\w.$])(?:requireCapability|intersectCapabilities|sanitizeMcpScopes|verifyManifest|verifyResourceBytes"
-        r"|verifySimulationAttestation|validateSimulation|assertSafeOutboundUrl|assertSafeResolvedIp|assertSafeIp"
+        r"|verifySimulationAttestation|checkSimulationAttestation|validateSimulation|assertSafeOutboundUrl|assertSafeResolvedIp|assertSafeIp"
         r"|assertNotRedirectResponse|assertNoExecutableSink|isRevokedInChain|constantTimeHexEqual|applyFencedEvent"
         r"|routeNodeRead|verifyInstanceToken|timingSafeTokenEquals)\(|\.verifyBearer\(")),
     # personOnly enforcement sites: comparisons of the invocation trigger against a literal.

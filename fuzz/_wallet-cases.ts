@@ -132,8 +132,8 @@ export function receiptFaultsFor(scope: SigningScope): ReadonlyArray<ReceiptFaul
 export function referenceTier(kind: SimulationExecutionKind, overridden: boolean): "T0" | "T1" | "T2" {
   if (overridden) return "T0"
   if (kind === "local_evm") return "T0"
-  if (kind === "local_fork_lazy") return "T1"
-  return "T2"
+  if (kind === "proven") return "T2"
+  return "T1"
 }
 
 /** Reference for `signingRefusalReason(receipt, scope) === undefined`. */
@@ -850,7 +850,7 @@ export class WalletSession {
               : {
                   ...honest,
                   executionKind: honest.executionKind === "proven" ? "witness_reexecution" : "proven",
-                  trustTier: "T2",
+                  trustTier: honest.executionKind === "proven" ? "T1" : "T2",
                 }
       supplied = { receipt: tampered, faults: new Set<ReceiptFault>(["forgedAttestation"]) }
     } else if (signFaults.has("tamperedReceipt")) {

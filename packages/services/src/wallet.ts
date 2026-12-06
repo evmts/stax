@@ -16,7 +16,9 @@ export type SupportedTxType = (typeof SUPPORTED_TX_TYPES)[number]
  *
  * - `local_evm`: a local development chain. Its state exists only on this machine.
  * - `local_fork_lazy`: an upstream chain pinned at one block hash, fetched lazily over RPC.
- * - `witness_reexecution`: state proven against a verified block header.
+ * - `witness_reexecution`: execution replayed locally over a witness of every account and
+ *   slot it read, with the server's result digest matched. The witness is not proven
+ *   against the block's state root.
  * - `proven`: execution covered by a validity proof.
  */
 export const SIMULATION_EXECUTION_KINDS = [
@@ -31,8 +33,9 @@ export type SimulationExecutionKind = (typeof SIMULATION_EXECUTION_KINDS)[number
  * How far a simulation result can be trusted to predict the canonical chain.
  *
  * - `T0`: no claim about the canonical chain. Local development state, or any state override.
- * - `T1`: canonical state at a pinned block hash, as reported by an upstream RPC.
- * - `T2`: canonical state verified by witness or proof.
+ * - `T1`: canonical state at a pinned block hash, as reported by an upstream: lazy RPC reads,
+ *   or a witness bundle whose replay reproduced the server's result digest.
+ * - `T2`: canonical state verified by proof.
  */
 export const SIMULATION_TRUST_TIERS = ["T0", "T1", "T2"] as const
 export type SimulationTrustTier = (typeof SIMULATION_TRUST_TIERS)[number]
@@ -51,7 +54,7 @@ export function trustTierFor(
   stateOverridden: boolean,
 ): SimulationTrustTier {
   if (stateOverridden || executionKind === "local_evm") return "T0"
-  return executionKind === "local_fork_lazy" ? "T1" : "T2"
+  return executionKind === "proven" ? "T2" : "T1"
 }
 
 /**
@@ -421,31 +424,42 @@ export function normalizeTransactionEnvelope(
   }
 }
 
-function canonicalAttestationPayload(receipt: SimulationReceiptUnsigned): string {
-  if (!isValidSafePositiveInt(receipt.chainId)) {
-    throw new Error(`Invalid receipt chainId: ${String(receipt.chainId)}`)
-  }
+/**
+ * Why `receipt` cannot be attested, or `undefined` when every attested field is well formed.
+ * Checks the runtime types the payload encoder dereferences, because receipts arrive from
+ * outside the type system. Trust fields are attested as given; `signingRefusalReason`
+ * judges them.
+ */
+function attestationPayloadProblem(receipt: SimulationReceiptUnsigned): string | undefined {
+  if (!isValidSafePositiveInt(receipt.chainId)) return `Invalid receipt chainId: ${String(receipt.chainId)}`
   if (!isValidSafeNonNegativeInt(receipt.simulatedAtMs)) {
-    throw new Error(`Invalid receipt simulatedAtMs: ${String(receipt.simulatedAtMs)}`)
+    return `Invalid receipt simulatedAtMs: ${String(receipt.simulatedAtMs)}`
   }
-  if (!isValidSafeNonNegativeInt(receipt.expiresAtMs)) {
-    throw new Error(`Invalid receipt expiresAtMs: ${String(receipt.expiresAtMs)}`)
+  if (!isValidSafeNonNegativeInt(receipt.expiresAtMs)) return `Invalid receipt expiresAtMs: ${String(receipt.expiresAtMs)}`
+  if (!isValidSafeNonNegativeInt(receipt.expiresAt)) return `Invalid receipt expiresAt: ${String(receipt.expiresAt)}`
+  if (typeof receipt.forkBlockNumber !== "bigint" || receipt.forkBlockNumber < 0n) {
+    return `Invalid receipt forkBlockNumber: expected a non-negative bigint, got ${String(receipt.forkBlockNumber)}`
   }
-  if (!isValidSafeNonNegativeInt(receipt.expiresAt)) {
-    throw new Error(`Invalid receipt expiresAt: ${String(receipt.expiresAt)}`)
+  if (typeof receipt.gasUsed !== "bigint" || receipt.gasUsed < 0n) {
+    return `Invalid receipt gasUsed: expected a non-negative bigint, got ${String(receipt.gasUsed)}`
   }
-  if (receipt.forkBlockNumber < 0n || receipt.gasUsed < 0n) {
-    throw new Error("Receipt forkBlockNumber and gasUsed must be non-negative bigints")
+  if (!isValidNonZeroBytes32(receipt.blockHash)) return `Invalid receipt blockHash: ${String(receipt.blockHash)}`
+  if (!isValidBytes32(receipt.envelopeDigest)) return `Invalid receipt envelopeDigest: ${String(receipt.envelopeDigest)}`
+  if (!isValidBytes32(receipt.txDigest)) return `Invalid receipt txDigest: ${String(receipt.txDigest)}`
+  if (
+    !Array.isArray(receipt.assetDeltas) ||
+    !receipt.assetDeltas.every(
+      (d) => typeof d === "object" && d !== null && typeof d.asset === "string" && typeof d.deltaWei === "bigint",
+    )
+  ) {
+    return "Invalid receipt assetDeltas: expected an array of { asset: string, deltaWei: bigint }"
   }
-  if (!isValidNonZeroBytes32(receipt.blockHash)) {
-    throw new Error(`Invalid receipt blockHash: ${String(receipt.blockHash)}`)
-  }
-  if (!isValidBytes32(receipt.envelopeDigest)) {
-    throw new Error(`Invalid receipt envelopeDigest: ${String(receipt.envelopeDigest)}`)
-  }
-  if (!isValidBytes32(receipt.txDigest)) {
-    throw new Error(`Invalid receipt txDigest: ${String(receipt.txDigest)}`)
-  }
+  return undefined
+}
+
+function canonicalAttestationPayload(receipt: SimulationReceiptUnsigned): string {
+  const problem = attestationPayloadProblem(receipt)
+  if (problem !== undefined) throw new Error(problem)
   return JSON.stringify([
     "stax:simulation-receipt-attestation:v2",
     receipt.receiptId,
@@ -491,22 +505,37 @@ export async function createSimulationAttestation(
   return toHex(new Uint8Array(mac))
 }
 
+/** Outcome of checking a receipt's attestation. `reason` says why a receipt is refused. */
+export type SimulationAttestationVerdict =
+  | { readonly valid: true }
+  | { readonly valid: false; readonly reason: string }
+
 /**
- * Verifies the Web Crypto HMAC-SHA256 attestation over a SimulationReceipt in constant time.
+ * Checks the Web Crypto HMAC-SHA256 attestation over a SimulationReceipt in constant time.
+ * A malformed attestation or receipt field is a refusal with its reason, not an exception.
+ * A Web Crypto failure rejects the promise; it is never reported as a verdict.
  */
+export async function checkSimulationAttestation(
+  receipt: SimulationReceipt,
+  secret?: string,
+): Promise<SimulationAttestationVerdict> {
+  if (typeof receipt.attestation !== "string" || !HEX_ATTESTATION_RE.test(receipt.attestation)) {
+    return { valid: false, reason: "attestation is not 0x followed by 64 hex characters" }
+  }
+  const problem = attestationPayloadProblem(receipt)
+  if (problem !== undefined) return { valid: false, reason: problem }
+  const expected = await createSimulationAttestation(receipt, secret)
+  return constantTimeHexEqual(expected, receipt.attestation)
+    ? { valid: true }
+    : { valid: false, reason: "attestation does not match the receipt fields under this key" }
+}
+
+/** `checkSimulationAttestation(receipt, secret).valid`. */
 export async function verifySimulationAttestation(
   receipt: SimulationReceipt,
   secret?: string,
 ): Promise<boolean> {
-  if (typeof receipt.attestation !== "string" || !HEX_ATTESTATION_RE.test(receipt.attestation)) {
-    return false
-  }
-  try {
-    const expected = await createSimulationAttestation(receipt, secret)
-    return constantTimeHexEqual(expected, receipt.attestation)
-  } catch {
-    return false
-  }
+  return (await checkSimulationAttestation(receipt, secret)).valid
 }
 
 interface RecordedApprovalEntry {
@@ -659,13 +688,17 @@ export function makeMemoryWalletService(options: {
         )
       }
 
-      const attestationOk = yield* Effect.promise(() =>
-        verifySimulationAttestation(simulation, options.simulationAttestationSecret),
-      )
-      if (!attestationOk) {
+      const attestation = yield* Effect.tryPromise({
+        try: () => checkSimulationAttestation(simulation, options.simulationAttestationSecret),
+        catch: (err) =>
+          new SimulationRequiredError({
+            reason: `SimulationReceipt HMAC-SHA256 attestation verification failed: ${err instanceof Error ? err.message : String(err)}`,
+          }),
+      })
+      if (!attestation.valid) {
         return yield* Effect.fail(
           new SimulationRequiredError({
-            reason: "SimulationReceipt HMAC-SHA256 attestation verification failed",
+            reason: `SimulationReceipt HMAC-SHA256 attestation verification failed: ${attestation.reason}`,
           }),
         )
       }

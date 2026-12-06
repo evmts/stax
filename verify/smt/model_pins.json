@@ -83,8 +83,8 @@
     "wallet.makeMemoryWalletService": {
       "file": "packages/services/src/wallet.ts",
       "symbol": "makeMemoryWalletService",
-      "lines": "567",
-      "sha256": "0ede86f2376460ab58c7b301a7b84009ef2b40fa69f352d736bc3103ddd0e82d"
+      "lines": "571",
+      "sha256": "cc5d3d43668608ed03948e1ac35ffbea2ed87baad5a765fdd132d85e588c1f9d"
     },
     "wallet.signingRefusalReason": {
       "file": "packages/services/src/wallet.ts",
@@ -96,7 +96,7 @@
       "file": "packages/services/src/wallet.ts",
       "symbol": "trustTierFor",
       "lines": "7",
-      "sha256": "a3695b6de96306ae927f874209416c6673b34ffcd2da2b4d38a1300575ea5e1e"
+      "sha256": "8e415d741f80f883e8b9857c0947fdfa135254bdf51a18633c35a008aaa01ebd"
     }
   },
   "proofs": {
@@ -115,7 +115,7 @@
     "vault_settle_replay_path_independence.smt2": "0a03bb69ad8378fb09c77f15efbe4b6ded51324a8a691eb8d5a973cc57a9e524",
     "vault_withdraw_and_fee_claim_solvency.smt2": "376581784c060af914a726b54a8b538f9b45857992710adcbb1970e3fa3c5739",
     "wallet_signature_bounded_by_simulation_expiry.smt2": "c4f9a85b52d19ba4bbf79d96c2203faf26de4dd06e7c5d688bfe0b7922bcba58",
-    "wallet_signing_scope_admissibility.smt2": "1bb5d275b2531ba67d2213d7a545b9eff2455cdcbe1c4552d5226711b8f8b092"
+    "wallet_signing_scope_admissibility.smt2": "66afd0c0ae71a58289af8899e67ea0fade4b3c2c7d44f5c2d170f82600739c82"
   },
   "theorems": {
     "vault_open_reservation_conservation": [

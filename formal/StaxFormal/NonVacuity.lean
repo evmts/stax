@@ -118,13 +118,18 @@ theorem wallet_scope_decides_local_receipts :
     Wallet.approveVerdict localDevWallet goodEnvelope (some goodReceipt) Wallet.Trigger.user
       true 100 = some Wallet.WalletError.simulationRequired := by decide
 
-/-- `witness_reexecution` and `proven` receipts at tier `T2` are signable by a canonical
-    wallet. -/
+/-- `witness_reexecution` receipts at tier `T1` and `proven` receipts at tier `T2` are
+    signable by a canonical wallet, and a `witness_reexecution` receipt claiming `T2` is not. -/
 theorem wallet_t2_kinds_reachable :
     Wallet.approveVerdict canonicalWallet goodEnvelope
       (some { goodReceipt with
         executionKind := some Wallet.ExecutionKind.witnessReexecution
-        trustTier := some Wallet.TrustTier.t2 }) Wallet.Trigger.user true 100 = none ∧
+        trustTier := some Wallet.TrustTier.t1 }) Wallet.Trigger.user true 100 = none ∧
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with
+        executionKind := some Wallet.ExecutionKind.witnessReexecution
+        trustTier := some Wallet.TrustTier.t2 }) Wallet.Trigger.user true 100 =
+      some Wallet.WalletError.simulationRequired ∧
     Wallet.approveVerdict canonicalWallet goodEnvelope
       (some { goodReceipt with
         executionKind := some Wallet.ExecutionKind.proven

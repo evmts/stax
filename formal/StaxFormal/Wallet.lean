@@ -70,7 +70,7 @@ def trustTierFor : ExecutionKind → Bool → TrustTier
   | _, true => TrustTier.t0
   | ExecutionKind.localEvm, false => TrustTier.t0
   | ExecutionKind.localForkLazy, false => TrustTier.t1
-  | ExecutionKind.witnessReexecution, false => TrustTier.t2
+  | ExecutionKind.witnessReexecution, false => TrustTier.t1
   | ExecutionKind.proven, false => TrustTier.t2
 
 /-- The refusal reasons of `signingRefusalReason`, one per `return` in source order. -/

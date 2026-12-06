@@ -26,13 +26,14 @@
 
 (define-fun LOCAL_EVM () Int 0)
 (define-fun LOCAL_FORK_LAZY () Int 2)
+(define-fun PROVEN () Int 3)
 (define-fun CANONICAL () Int 0)
 (define-fun LOCAL_DEV () Int 1)
 (define-fun T0 () Int 0)
 
 ; trustTierFor(kind, stateOverridden)
 (define-fun tierFor ((k Int) (o Bool)) Int
-  (ite o 0 (ite (= k LOCAL_EVM) 0 (ite (= k LOCAL_FORK_LAZY) 1 2))))
+  (ite o 0 (ite (= k LOCAL_EVM) 0 (ite (= k PROVEN) 2 1))))
 
 (define-fun knownKind () Bool (and (<= 0 kind) (<= kind 3)))
 (define-fun overridden () Bool (= ov 1))

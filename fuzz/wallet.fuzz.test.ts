@@ -315,7 +315,7 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
       }
     }
     // Exactly four combinations are admissible per round: local_evm/T0 under local_dev, and
-    // local_fork_lazy/T1, witness_reexecution/T2, proven/T2 under canonical.
+    // local_fork_lazy/T1, witness_reexecution/T1, proven/T2 under canonical.
     expect(admitted).toBe(4 * rounds)
     expect(combos).toBe(kinds.length * tiers.length * overrides.length * rounds)
   })

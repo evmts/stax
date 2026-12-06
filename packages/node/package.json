@@ -13,7 +13,8 @@
     "./execution-engine": "./src/execution-engine.ts",
     "./engine-local": "./src/execution-engine-local.ts",
     "./engine-web": "./src/execution-engine-web.ts",
-    "./dev-chain": "./src/dev-chain.ts"
+    "./dev-chain": "./src/dev-chain.ts",
+    "./witness-verifier": "./src/witness-verifier.ts"
   },
   "scripts": {
     "typecheck": "vibelang -p tsconfig.json --noEmit",

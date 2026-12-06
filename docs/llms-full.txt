@@ -462,7 +462,7 @@ Every receipt states how its state was obtained and how far the result can be tr
 | --- | --- | --- |
 | `local_evm` | Local development chain | `T0` |
 | `local_fork_lazy` | Upstream chain pinned at one block hash, read lazily over RPC | `T1` |
-| `witness_reexecution` | State proven against a verified block header | `T2` |
+| `witness_reexecution` | A Tevm Cloud witness bundle replayed in `zevm-call.wasm` against its own prestate only, with the server's `resultDigest` reproduced byte-for-byte. The witness is not proven against the block's state root. | `T1` |
 | `proven` | Execution covered by a validity proof | `T2` |
 
 `stateOverridden` is `true` when the simulated state differs from the chain state at `blockHash`: a what-if balance, bytecode, storage, or block override, or any local write on a fork. An overridden receipt always has tier `T0`.
@@ -473,6 +473,17 @@ Every receipt states how its state was obtained and how far the result can be tr
 | `local_dev` | `local_evm` with `stateOverridden === false` | Every other kind, every overridden receipt |
 
 A wallet for a live network therefore never signs from a fork with local edits, a state override, or a local development chain.
+
+### Tevm Cloud witness receipts
+
+`verifyWitnessBundle` from `@stax/node` turns a Tevm Cloud `POST /v1/witness` bundle into a `witness_reexecution` receipt. `fetchAndVerifyWitness({ endpoint, apiKey, spec, tx })` fetches the bundle over https and verifies it in one step.
+
+1. The state reader holds only `bundle.prestate`, `bundle.codes`, and `block.parentHash`. A read of any other account, slot, or block hash fails with `NodeReadError`. Nothing contacts an upstream node.
+2. `bundle.calls[0]` must equal `tx` (chain, sender, target, calldata, value, gas, nonce) and runs in `zevm-call.wasm`.
+3. The local outcome is hashed as `tevm-cloud:run-result:v1`, byte-identical to `computeResultDigest` in `@tevm-cloud/core`. A digest that differs from `bundle.resultDigest` fails with `NodeReadError` and mints no receipt.
+4. A match mints a receipt with `blockHash: bundle.block.hash`, tier `T1`. A bundle with `stateOverrides` mints `stateOverridden: true` at tier `T0`, which every wallet refuses.
+
+Bundles with more than one call or with `blockOverrides` are refused. A bundle whose prestate omits an account the call reads, such as one built from `prestateTracer` in diffMode, fails closed.
 
 ```ts
 import { Effect } from "effect"

@@ -1,0 +1,486 @@
+{
+  "upstreamDiffModePrestate": {
+    "schemaVersion": 1,
+    "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
+    "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+    "chainId": 31337,
+    "block": {
+      "number": "0x0",
+      "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "timestamp": "0x0",
+      "baseFeePerGas": "0x3b9aca00",
+      "gasLimit": "0x1c9c380",
+      "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+    },
+    "calls": [
+      {
+        "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "to": "0x2222222222222222222222222222222222222222",
+        "data": "0x",
+        "gas": "0x186a0"
+      }
+    ],
+    "prestate": {
+      "0x1111111111111111111111111111111111111111": {
+        "balance": "0x0",
+        "codeHash": "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845",
+        "code": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+        "storage": {
+          "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0000000000000000000000000000000000000000000000000000000000000029"
+        }
+      },
+      "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
+        "balance": "0xde0b6b3a7640000"
+      }
+    },
+    "codes": {
+      "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3"
+    },
+    "claimedResult": {
+      "schemaVersion": 1,
+      "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
+      "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+      "chainId": 31337,
+      "block": {
+        "number": "0x0",
+        "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+        "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": "0x0",
+        "baseFeePerGas": "0x3b9aca00",
+        "gasLimit": "0x1c9c380",
+        "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+      },
+      "venue": "native_zevm",
+      "trustTier": "T0",
+      "engineBuild": "zevm/0.2.0",
+      "mode": "atomic",
+      "succeeded": true,
+      "totalGasUsed": "0x76da",
+      "outcomes": [
+        {
+          "callIndex": 0,
+          "disposition": "success",
+          "gasUsed": "0x76da",
+          "returnData": "0x",
+          "logs": [
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x",
+              "position": "0x1"
+            },
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "topics": [
+                "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
+              "position": "0x0"
+            }
+          ],
+          "callTrace": {
+            "type": "CALL",
+            "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "gas": "0x186a0",
+            "gasUsed": "0x76da",
+            "to": "0x2222222222222222222222222222222222222222",
+            "input": "0x",
+            "value": "0x0",
+            "logs": [
+              {
+                "address": "0x2222222222222222222222222222222222222222",
+                "topics": [
+                  "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "data": "0x",
+                "position": "0x1"
+              }
+            ],
+            "calls": [
+              {
+                "type": "CALL",
+                "from": "0x2222222222222222222222222222222222222222",
+                "gas": "0x125b3",
+                "gasUsed": "0x179d",
+                "to": "0x1111111111111111111111111111111111111111",
+                "input": "0x",
+                "output": "0x000000000000000000000000000000000000000000000000000000000000002a",
+                "value": "0x0",
+                "logs": [
+                  {
+                    "address": "0x1111111111111111111111111111111111111111",
+                    "topics": [
+                      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    ],
+                    "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
+                    "position": "0x0"
+                  }
+                ]
+              }
+            ]
+          },
+          "stateDiffs": [
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "balanceBefore": "0x0",
+              "codeChanged": false,
+              "storageDiffs": [
+                {
+                  "slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                  "before": "0x0000000000000000000000000000000000000000000000000000000000000029",
+                  "after": "0x000000000000000000000000000000000000000000000000000000000000002a"
+                }
+              ]
+            },
+            {
+              "address": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+              "balanceBefore": "0xde0b6b3a7640000",
+              "nonceAfter": 1,
+              "codeChanged": false,
+              "storageDiffs": []
+            }
+          ],
+          "assetDeltas": []
+        }
+      ],
+      "isHistorical": false,
+      "archiveReadsUsed": 0,
+      "elapsedMs": 46
+    },
+    "trustTier": "T0"
+  },
+  "plain": {
+    "schemaVersion": 1,
+    "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
+    "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+    "chainId": 31337,
+    "block": {
+      "number": "0x0",
+      "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "timestamp": "0x0",
+      "baseFeePerGas": "0x3b9aca00",
+      "gasLimit": "0x1c9c380",
+      "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+    },
+    "calls": [
+      {
+        "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "to": "0x2222222222222222222222222222222222222222",
+        "data": "0x",
+        "gas": "0x186a0"
+      }
+    ],
+    "prestate": {
+      "0x1111111111111111111111111111111111111111": {
+        "balance": "0x0",
+        "codeHash": "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845",
+        "code": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+        "storage": {
+          "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0000000000000000000000000000000000000000000000000000000000000029"
+        }
+      },
+      "0x2222222222222222222222222222222222222222": {
+        "balance": "0x0",
+        "codeHash": "0x85eee772691d05cd83191730f44cbf51a05effd0edf57e647a36e3f78b03b4ba",
+        "code": "0x600060006000600060007311111111111111111111111111111111111111115af1507fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb60006000a100"
+      },
+      "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
+        "balance": "0xde0b6b3a7640000"
+      }
+    },
+    "codes": {
+      "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+      "0x85eee772691d05cd83191730f44cbf51a05effd0edf57e647a36e3f78b03b4ba": "0x600060006000600060007311111111111111111111111111111111111111115af1507fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb60006000a100"
+    },
+    "claimedResult": {
+      "schemaVersion": 1,
+      "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
+      "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+      "chainId": 31337,
+      "block": {
+        "number": "0x0",
+        "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+        "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": "0x0",
+        "baseFeePerGas": "0x3b9aca00",
+        "gasLimit": "0x1c9c380",
+        "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+      },
+      "venue": "native_zevm",
+      "trustTier": "T0",
+      "engineBuild": "zevm/0.2.0",
+      "mode": "atomic",
+      "succeeded": true,
+      "totalGasUsed": "0x76da",
+      "outcomes": [
+        {
+          "callIndex": 0,
+          "disposition": "success",
+          "gasUsed": "0x76da",
+          "returnData": "0x",
+          "logs": [
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x",
+              "position": "0x1"
+            },
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "topics": [
+                "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              ],
+              "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
+              "position": "0x0"
+            }
+          ],
+          "callTrace": {
+            "type": "CALL",
+            "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "gas": "0x186a0",
+            "gasUsed": "0x76da",
+            "to": "0x2222222222222222222222222222222222222222",
+            "input": "0x",
+            "value": "0x0",
+            "logs": [
+              {
+                "address": "0x2222222222222222222222222222222222222222",
+                "topics": [
+                  "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "data": "0x",
+                "position": "0x1"
+              }
+            ],
+            "calls": [
+              {
+                "type": "CALL",
+                "from": "0x2222222222222222222222222222222222222222",
+                "gas": "0x125b3",
+                "gasUsed": "0x179d",
+                "to": "0x1111111111111111111111111111111111111111",
+                "input": "0x",
+                "output": "0x000000000000000000000000000000000000000000000000000000000000002a",
+                "value": "0x0",
+                "logs": [
+                  {
+                    "address": "0x1111111111111111111111111111111111111111",
+                    "topics": [
+                      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    ],
+                    "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
+                    "position": "0x0"
+                  }
+                ]
+              }
+            ]
+          },
+          "stateDiffs": [
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "balanceBefore": "0x0",
+              "codeChanged": false,
+              "storageDiffs": [
+                {
+                  "slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                  "before": "0x0000000000000000000000000000000000000000000000000000000000000029",
+                  "after": "0x000000000000000000000000000000000000000000000000000000000000002a"
+                }
+              ]
+            },
+            {
+              "address": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+              "balanceBefore": "0xde0b6b3a7640000",
+              "nonceAfter": 1,
+              "codeChanged": false,
+              "storageDiffs": []
+            }
+          ],
+          "assetDeltas": []
+        }
+      ],
+      "isHistorical": false,
+      "archiveReadsUsed": 0,
+      "elapsedMs": 46
+    },
+    "trustTier": "T0"
+  },
+  "overridden": {
+    "schemaVersion": 1,
+    "runDigest": "0xe78ab0932dc8c1ac54348606a8d475245bc5ce2a7cd8ca56fdb51a93de39b2b8",
+    "resultDigest": "0x12078c4cb6458c48d20c299a5d71c8952d9c98d2a2e7ddd86e255ffdee0a3308",
+    "chainId": 31337,
+    "block": {
+      "number": "0x0",
+      "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+      "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "timestamp": "0x0",
+      "baseFeePerGas": "0x3b9aca00",
+      "gasLimit": "0x1c9c380",
+      "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+      "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+    },
+    "calls": [
+      {
+        "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "to": "0x2222222222222222222222222222222222222222",
+        "data": "0x",
+        "gas": "0x186a0"
+      }
+    ],
+    "stateOverrides": {
+      "0x1111111111111111111111111111111111111111": {
+        "stateDiff": {
+          "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0000000000000000000000000000000000000000000000000000000000000064"
+        }
+      }
+    },
+    "prestate": {
+      "0x1111111111111111111111111111111111111111": {
+        "balance": "0x0",
+        "codeHash": "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845",
+        "code": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+        "storage": {
+          "0x0000000000000000000000000000000000000000000000000000000000000000": "0x0000000000000000000000000000000000000000000000000000000000000064"
+        }
+      },
+      "0x2222222222222222222222222222222222222222": {
+        "balance": "0x0",
+        "codeHash": "0x85eee772691d05cd83191730f44cbf51a05effd0edf57e647a36e3f78b03b4ba",
+        "code": "0x600060006000600060007311111111111111111111111111111111111111115af1507fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb60006000a100"
+      },
+      "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266": {
+        "balance": "0xde0b6b3a7640000"
+      }
+    },
+    "codes": {
+      "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+      "0x85eee772691d05cd83191730f44cbf51a05effd0edf57e647a36e3f78b03b4ba": "0x600060006000600060007311111111111111111111111111111111111111115af1507fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb60006000a100"
+    },
+    "claimedResult": {
+      "schemaVersion": 1,
+      "runDigest": "0xe78ab0932dc8c1ac54348606a8d475245bc5ce2a7cd8ca56fdb51a93de39b2b8",
+      "resultDigest": "0x12078c4cb6458c48d20c299a5d71c8952d9c98d2a2e7ddd86e255ffdee0a3308",
+      "chainId": 31337,
+      "block": {
+        "number": "0x0",
+        "hash": "0x8010439f0878991a3718e57493a55489e419f59c165e9d083cde01162bd857f4",
+        "parentHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": "0x0",
+        "baseFeePerGas": "0x3b9aca00",
+        "gasLimit": "0x1c9c380",
+        "coinbase": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+        "stateRoot": "0xf229b072ea37d4d3d3b5257dd7deb470e11b65084a75ccd3cfed89b202bb6c12"
+      },
+      "venue": "native_zevm",
+      "trustTier": "T0",
+      "engineBuild": "zevm/0.2.0",
+      "mode": "atomic",
+      "succeeded": true,
+      "totalGasUsed": "0x76da",
+      "outcomes": [
+        {
+          "callIndex": 0,
+          "disposition": "success",
+          "gasUsed": "0x76da",
+          "returnData": "0x",
+          "logs": [
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x",
+              "position": "0x1"
+            },
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "topics": [
+                "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              ],
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000065",
+              "position": "0x0"
+            }
+          ],
+          "callTrace": {
+            "type": "CALL",
+            "from": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+            "gas": "0x186a0",
+            "gasUsed": "0x76da",
+            "to": "0x2222222222222222222222222222222222222222",
+            "input": "0x",
+            "value": "0x0",
+            "logs": [
+              {
+                "address": "0x2222222222222222222222222222222222222222",
+                "topics": [
+                  "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                ],
+                "data": "0x",
+                "position": "0x1"
+              }
+            ],
+            "calls": [
+              {
+                "type": "CALL",
+                "from": "0x2222222222222222222222222222222222222222",
+                "gas": "0x125b3",
+                "gasUsed": "0x179d",
+                "to": "0x1111111111111111111111111111111111111111",
+                "input": "0x",
+                "output": "0x0000000000000000000000000000000000000000000000000000000000000065",
+                "value": "0x0",
+                "logs": [
+                  {
+                    "address": "0x1111111111111111111111111111111111111111",
+                    "topics": [
+                      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    ],
+                    "data": "0x0000000000000000000000000000000000000000000000000000000000000065",
+                    "position": "0x0"
+                  }
+                ]
+              }
+            ]
+          },
+          "stateDiffs": [
+            {
+              "address": "0x1111111111111111111111111111111111111111",
+              "balanceBefore": "0x0",
+              "codeChanged": false,
+              "storageDiffs": [
+                {
+                  "slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+                  "before": "0x0000000000000000000000000000000000000000000000000000000000000064",
+                  "after": "0x0000000000000000000000000000000000000000000000000000000000000065"
+                }
+              ]
+            },
+            {
+              "address": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+              "balanceBefore": "0xde0b6b3a7640000",
+              "nonceAfter": 1,
+              "codeChanged": false,
+              "storageDiffs": []
+            }
+          ],
+          "assetDeltas": []
+        }
+      ],
+      "isHistorical": false,
+      "archiveReadsUsed": 0,
+      "elapsedMs": 3
+    },
+    "trustTier": "T0"
+  }
+}
