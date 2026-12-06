@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { Html, HtmlServer } from "@effect/ui/html"
-import { sanitizeAppSlug } from "./jit.ts"
+import { sanitizeAppSlug } from "./jit-helpers.ts"
 import {
   HostEvent,
   HostModelSchema,
@@ -19,7 +19,7 @@ import {
   type HostModel,
   type McpClient,
 } from "./model.ts"
-import { formatMicroToUsdc, formatWeiToEth } from "./practice.ts"
+import { formatMicroToUsdc, formatWeiToEth } from "./practice-math.ts"
 
 type H = Html.H<HostMessage>
 

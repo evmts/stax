@@ -40,6 +40,70 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 }
 
+function toAvif(pngPath: string): string {
+  return pngPath.replace(/\.png$/i, ".avif")
+}
+
+function toWebp(pngPath: string): string {
+  return pngPath.replace(/\.png$/i, ".webp")
+}
+
+interface PictureOpts {
+  readonly className?: string
+  readonly picAttr?: string
+  readonly imgAttr?: string
+  readonly width?: number
+  readonly height?: number
+  readonly eager?: boolean
+  readonly highPriority?: boolean
+  readonly crossorigin?: boolean
+}
+
+function renderPicture(pngPath: string, alt: string, opts: PictureOpts = {}): string {
+  const w = opts.width ?? 1680
+  const h = opts.height ?? 1080
+  const loading = opts.eager ? "eager" : "lazy"
+  const decoding = opts.highPriority ? "sync" : "async"
+  const fp = opts.highPriority ? ' fetchpriority="high"' : ""
+  const cors = opts.crossorigin ? ' crossorigin="anonymous"' : ""
+  const cls = opts.className ? ` class="${opts.className}"` : ""
+  const picAttr = opts.picAttr ? ` ${opts.picAttr}` : ""
+  const imgAttr = opts.imgAttr ? ` ${opts.imgAttr}` : ""
+  return `<picture${picAttr}><source type="image/avif" srcset="${toAvif(pngPath)}" /><source type="image/webp" srcset="${toWebp(pngPath)}" /><img${cls}${imgAttr} src="${pngPath}" alt="${escapeHtml(alt)}" width="${w}" height="${h}" loading="${loading}" decoding="${decoding}"${fp}${cors} /></picture>`
+}
+
+function swapPicture(picture: HTMLElement, nextPngPath: string, nextAlt?: string): void {
+  const avifSource = picture.querySelector<HTMLSourceElement>('source[type="image/avif"]')
+  const webpSource = picture.querySelector<HTMLSourceElement>('source[type="image/webp"]')
+  const img = picture.querySelector<HTMLImageElement>("img")
+  if (avifSource) avifSource.srcset = toAvif(nextPngPath)
+  if (webpSource) webpSource.srcset = toWebp(nextPngPath)
+  if (img) {
+    img.src = nextPngPath
+    if (nextAlt !== undefined) img.alt = nextAlt
+  }
+}
+
+const prefetchedUrls = new Set<string>()
+function prefetchImage(pngPath: string): void {
+  const url = toAvif(pngPath)
+  if (prefetchedUrls.has(url) || typeof Image === "undefined") return
+  prefetchedUrls.add(url)
+  const img = new Image()
+  img.decoding = "async"
+  img.src = url
+}
+
+function prefetchDocumentOrAsset(href: string, asType: "document" | "fetch"): void {
+  if (prefetchedUrls.has(href) || typeof document === "undefined") return
+  prefetchedUrls.add(href)
+  const link = document.createElement("link")
+  link.rel = "prefetch"
+  link.as = asType
+  link.href = href
+  document.head.appendChild(link)
+}
+
 function buildTamperPayload(state: {
   readonly slippageMutated: boolean
   readonly routerMutated: boolean
@@ -81,11 +145,12 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   let activeSpecimenIdx = 0
   let activeStoryIdx = 0
   let activeMcpIdx = 0
-  let darkroomMode: "still" | "gif" = "still"
+  let darkroomMode: "still" | "video" = "still"
   let tamperPreviewTab: "integrity" | "risk" = "integrity"
   let contactFilter: "all" | ContactFigure["category"] = "all"
   let lightboxIdx = -1
   let lightboxZoom: "1x" | "2x" = "1x"
+  let theaterLoaded = false
 
   const tamperState = {
     slippageMutated: false,
@@ -98,9 +163,13 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     routerMutated: false,
     scriptMutated: false,
   })
-  const expectedCleanDigest = await sha384Sri(cleanPayload)
+  // Start WebCrypto SHA-384 concurrently without delaying synchronous first paint of the Hero
+  const expectedDigestPromise = sha384Sri(cleanPayload)
+  let expectedCleanDigest = "sha384-computing..."
 
   document.documentElement.setAttribute("data-theme", theme)
+
+  const initialHeroPng = theme === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png"
 
   root.innerHTML = `
     <div class="folio-page" data-theme="${theme}">
@@ -185,24 +254,31 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                   <div class="folio-plate-bar">
                     <span class="folio-plate-bar-left">
                       <span class="folio-dot"></span>
-                      <span data-hero-plate-meta>LIVE HOST · 2240×1440 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}</span>
+                      <span data-hero-plate-meta>LIVE HOST · 1680×1080 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}</span>
                     </span>
                     <span>CLICK TO INSPECT</span>
                   </div>
-                  <button type="button" class="folio-plate-img-btn" data-open-lightbox-src="${theme === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png"}" aria-label="Inspect full-resolution Stax opening screen">
-                    <img
-                      class="folio-plate-img"
-                      data-hero-main-img
-                      src="${theme === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png"}"
-                      alt="Stax local-first Ethereum wallet browser opening screen"
-                    />
+                  <button type="button" class="folio-plate-img-btn" data-open-lightbox-src="${initialHeroPng}" aria-label="Inspect full-resolution Stax opening screen">
+                    ${renderPicture(initialHeroPng, "Stax local-first Ethereum wallet browser opening screen", {
+                      className: "folio-plate-img",
+                      picAttr: "data-hero-main-pic",
+                      imgAttr: "data-hero-main-img",
+                      width: 1680,
+                      height: 1080,
+                      eager: true,
+                      highPriority: true,
+                    })}
                   </button>
                 </div>
 
                 <div class="hero-mobile-inset">
                   <span class="hero-mobile-tag">390PX @2X</span>
                   <button type="button" class="folio-plate-img-btn" data-open-lightbox-src="/media/shot-mobile-390.png" aria-label="Inspect mobile Stax swap capture">
-                    <img src="/media/shot-mobile-390.png" alt="Stax custom JIT swap running cleanly at 390px mobile width" />
+                    ${renderPicture("/media/shot-mobile-390.png", "Stax custom JIT swap running cleanly at 390px mobile width", {
+                      width: 780,
+                      height: 1688,
+                      eager: true,
+                    })}
                   </button>
                 </div>
               </div>
@@ -210,7 +286,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
           </div>
         </section>
 
-        <!-- PLATE 02 · Interactive Specimen Theater (5 Real Animated GIFs) -->
+        <!-- PLATE 02 · Interactive Specimen Theater (5 Hardware-Decoded Live Captures) -->
         <section class="folio-section" id="theater">
           <div class="folio-container">
             <div class="theater-head folio-reveal">
@@ -220,7 +296,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                 </div>
                 <h2 class="folio-h2">Watch the real app run.</h2>
                 <p class="folio-sub">
-                  Five unedited animated GIF captures recorded straight from the live Stax build in Chromium. Press keys 1 through 5 or pick a reel to inspect each workflow.
+                  Five unedited live captures recorded straight from the running Stax build in Chromium. Press keys 1 through 5 or pick a reel to inspect each workflow.
                 </p>
               </div>
               <button type="button" class="folio-btn-secondary sm" data-restart-gif>
@@ -262,11 +338,26 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                     <span data-theater-duration>${escapeHtml(SPECIMENS[0]!.durationLabel)}</span>
                   </div>
                   <div class="theater-gif-wrap">
-                    <img
-                      data-theater-gif
-                      src="${SPECIMENS[0]!.gif}"
-                      alt="${escapeHtml(SPECIMENS[0]!.title)}"
-                    />
+                    ${renderPicture(SPECIMENS[0]!.poster, SPECIMENS[0]!.title, {
+                      className: "theater-poster-bg",
+                      picAttr: "data-theater-poster-pic",
+                      width: 1680,
+                      height: 1080,
+                    })}
+                    <video
+                      class="folio-plate-video"
+                      data-theater-video
+                      loop
+                      muted
+                      playsinline
+                      preload="none"
+                      width="920"
+                      height="590"
+                      aria-label="${escapeHtml(SPECIMENS[0]!.title)}"
+                    >
+                      <source data-theater-webm data-src="${SPECIMENS[0]!.webm}" type="video/webm" />
+                      <source data-theater-mp4 data-src="${SPECIMENS[0]!.mp4}" type="video/mp4" />
+                    </video>
                   </div>
                 </div>
 
@@ -328,7 +419,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                       <span>CLICK TO ZOOM</span>
                     </div>
                     <button type="button" class="folio-plate-img-btn" data-story-zoom-btn data-open-lightbox-src="${APP_STORY[0]!.primaryShot}" aria-label="Zoom chapter primary capture">
-                      <img class="folio-plate-img" data-story-primary-img src="${APP_STORY[0]!.primaryShot}" alt="${escapeHtml(APP_STORY[0]!.title)}" />
+                      ${renderPicture(APP_STORY[0]!.primaryShot, APP_STORY[0]!.title, {
+                        className: "folio-plate-img",
+                        picAttr: "data-story-primary-pic",
+                        imgAttr: "data-story-primary-img",
+                      })}
                     </button>
                   </div>
 
@@ -337,7 +432,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                       <span data-story-inset-label>${escapeHtml(APP_STORY[0]!.secondaryLabel)}</span>
                     </div>
                     <button type="button" class="folio-plate-img-btn" data-story-inset-zoom data-open-lightbox-src="${APP_STORY[0]!.secondaryShot}" aria-label="Zoom chapter detail capture">
-                      <img class="folio-plate-img" data-story-secondary-img src="${APP_STORY[0]!.secondaryShot}" alt="${escapeHtml(APP_STORY[0]!.secondaryLabel)}" />
+                      ${renderPicture(APP_STORY[0]!.secondaryShot, APP_STORY[0]!.secondaryLabel, {
+                        className: "folio-plate-img",
+                        picAttr: "data-story-secondary-pic",
+                        imgAttr: "data-story-secondary-img",
+                      })}
                     </button>
                   </div>
                 </div>
@@ -399,12 +498,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                   </div>
                 </div>
                 <button type="button" class="folio-plate-img-btn" data-tamper-zoom data-open-lightbox-src="/media/shot-published-swap.png" aria-label="Zoom security capture">
-                  <img
-                    class="folio-plate-img"
-                    data-tamper-img
-                    src="/media/shot-published-swap.png"
-                    alt="Verified Stax app with 2px gilded Proof Line"
-                  />
+                  ${renderPicture("/media/shot-published-swap.png", "Verified Stax app with 2px gilded Proof Line", {
+                    className: "folio-plate-img",
+                    picAttr: "data-tamper-pic",
+                    imgAttr: "data-tamper-img",
+                  })}
                 </button>
               </div>
             </div>
@@ -435,7 +533,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                     <span>+1 ETH FAUCET · RESET · BASE TOGGLE</span>
                   </div>
                   <button type="button" class="folio-plate-img-btn" data-open-lightbox-src="/media/shot-local-testnet.png" aria-label="Inspect local testnet control sheet">
-                    <img class="folio-plate-img" src="/media/shot-local-testnet.png" alt="Stax built-in local testnet sheet with balance, block height, +1 test ETH faucet, reset, and Base toggle" />
+                    ${renderPicture(
+                      "/media/shot-local-testnet.png",
+                      "Stax built-in local testnet sheet with balance, block height, +1 test ETH faucet, reset, and Base toggle",
+                      { className: "folio-plate-img" },
+                    )}
                   </button>
                 </div>
 
@@ -498,17 +600,34 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                       <span data-darkroom-label>CREATOR MODE · OBSIDIAN NIGHT · 2X STILL</span>
                     </span>
                     <button type="button" class="folio-btn-secondary sm" data-darkroom-toggle>
-                      Play live GIF
+                      Play live reel
                     </button>
                   </div>
                   <button type="button" class="folio-plate-img-btn" data-darkroom-zoom data-open-lightbox-src="/media/shot-creator-mcp-night.png" aria-label="Inspect Creator Mode MCP screen">
-                    <img
-                      class="folio-plate-img"
-                      data-darkroom-img
-                      src="/media/shot-creator-mcp-night.png"
-                      alt="Stax Creator Mode Connect your agent screen in Obsidian Night"
-                    />
+                    ${renderPicture(
+                      "/media/shot-creator-mcp-night.png",
+                      "Stax Creator Mode Connect your agent screen in Obsidian Night",
+                      {
+                        className: "folio-plate-img",
+                        picAttr: "data-darkroom-pic",
+                        imgAttr: "data-darkroom-img",
+                      },
+                    )}
                   </button>
+                  <video
+                    class="folio-plate-video"
+                    data-darkroom-video
+                    loop
+                    muted
+                    playsinline
+                    preload="none"
+                    width="920"
+                    height="590"
+                    hidden
+                  >
+                    <source data-src="/media/night-expand-byoa.webm" type="video/webm" />
+                    <source data-src="/media/night-expand-byoa.mp4" type="video/mp4" />
+                  </video>
                 </div>
               </div>
 
@@ -571,7 +690,34 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
               </div>
             </div>
 
-            <div class="contact-grid folio-reveal" data-contact-grid></div>
+            <div class="contact-grid folio-reveal" data-contact-grid>
+              ${CONTACT_SHEET.map(
+                (fig) => `
+                <button
+                  type="button"
+                  class="contact-card"
+                  data-figure-id="${fig.id}"
+                  data-category="${fig.category}"
+                  data-sealed="${fig.sealed}"
+                >
+                  <div class="contact-thumb">
+                    ${renderPicture(fig.src, fig.title, {
+                      width: fig.width,
+                      height: fig.height,
+                    })}
+                  </div>
+                  <div class="contact-meta">
+                    <div class="contact-meta-top">
+                      <span>${fig.code}</span>
+                      <span>${fig.resolution}</span>
+                    </div>
+                    <div class="contact-title">${escapeHtml(fig.title)}</div>
+                    <div class="contact-caption">${escapeHtml(fig.caption)}</div>
+                  </div>
+                </button>
+              `,
+              ).join("")}
+            </div>
 
             <div class="closing-card folio-reveal">
               <div>
@@ -623,7 +769,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
           </div>
         </div>
         <div class="lightbox-stage" data-lb-stage data-zoom="1x">
-          <img data-lb-img src="" alt="" />
+          <picture data-lb-pic>
+            <source type="image/avif" srcset="" />
+            <source type="image/webp" srcset="" />
+            <img data-lb-img src="" alt="" decoding="async" />
+          </picture>
         </div>
         <div class="lightbox-caption" data-lb-caption></div>
       </div>
@@ -631,10 +781,10 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   `
 
   // -------------------------------------------------------------------------
-  // 1. Synced Paper / Night Light-Table Switcher
+  // 1. Synced Paper / Night Light-Table Switcher + Hover Image Prefetch
   // -------------------------------------------------------------------------
   const pageEl = root.querySelector<HTMLElement>(".folio-page")!
-  const heroMainImg = root.querySelector<HTMLImageElement>("[data-hero-main-img]")!
+  const heroMainPic = root.querySelector<HTMLElement>("[data-hero-main-pic]")!
   const heroPlateMeta = root.querySelector<HTMLElement>("[data-hero-plate-meta]")!
   const heroZoomBtn = root.querySelector<HTMLElement>("[data-hero-plate] [data-open-lightbox-src]")!
 
@@ -646,32 +796,70 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       btn.setAttribute("aria-pressed", btn.dataset.themePick === theme ? "true" : "false")
     })
     const heroSrc = theme === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png"
-    heroMainImg.src = heroSrc
+    swapPicture(heroMainPic, heroSrc)
     heroZoomBtn.setAttribute("data-open-lightbox-src", heroSrc)
-    heroPlateMeta.textContent = `LIVE HOST · 2240×1440 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}`
+    heroPlateMeta.textContent = `LIVE HOST · 1680×1080 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}`
     renderStoryPlate(activeStoryIdx)
   }
 
   root.querySelectorAll<HTMLButtonElement>("[data-theme-pick]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const target = btn.dataset.themePick as "paper-light" | "paper-dark"
-      applyTheme(target)
-    })
+    const target = btn.dataset.themePick as "paper-light" | "paper-dark"
+    const prefetchTarget = () =>
+      prefetchImage(target === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png")
+    btn.addEventListener("pointerenter", prefetchTarget, { once: true })
+    btn.addEventListener("focus", prefetchTarget, { once: true })
+    btn.addEventListener("click", () => applyTheme(target))
+  })
+
+  // Intent-based prefetch of the live Host app & Reel 01 on CTA hover/focus
+  root.querySelectorAll<HTMLAnchorElement>("[data-launch-app]").forEach((link) => {
+    const warmApp = () => prefetchDocumentOrAsset(appUrl, "document")
+    link.addEventListener("pointerenter", warmApp, { once: true })
+    link.addEventListener("focus", warmApp, { once: true })
+  })
+  root.querySelectorAll<HTMLAnchorElement>('a[href="#theater"]').forEach((link) => {
+    const warmReel0 = () => prefetchDocumentOrAsset(SPECIMENS[0]!.webm, "fetch")
+    link.addEventListener("pointerenter", warmReel0, { once: true })
+    link.addEventListener("focus", warmReel0, { once: true })
   })
 
   // -------------------------------------------------------------------------
-  // 2. Interactive Specimen Theater (5 Real Animated GIFs)
+  // 2. Interactive Specimen Theater (5 Hardware-Decoded WebM/MP4 Captures)
   // -------------------------------------------------------------------------
   const theaterPlate = root.querySelector<HTMLElement>("[data-theater-plate]")!
   const theaterDot = root.querySelector<HTMLElement>("[data-theater-dot]")!
   const theaterMeta = root.querySelector<HTMLElement>("[data-theater-meta]")!
   const theaterDuration = root.querySelector<HTMLElement>("[data-theater-duration]")!
-  const theaterGif = root.querySelector<HTMLImageElement>("[data-theater-gif]")!
+  const theaterVideo = root.querySelector<HTMLVideoElement>("[data-theater-video]")!
+  const theaterPosterPic = root.querySelector<HTMLElement>("[data-theater-poster-pic]")!
   const theaterBeats = root.querySelector<HTMLElement>("[data-theater-beats]")!
 
-  const selectSpecimen = (idx: number, bustCache = false) => {
+  const hydrateVideoSources = (video: HTMLVideoElement, webmSrc?: string, mp4Src?: string, posterUrl?: string) => {
+    const sources = video.querySelectorAll<HTMLSourceElement>("source")
+    let dirty = false
+    sources.forEach((srcEl) => {
+      const next =
+        srcEl.type === "video/webm"
+          ? (webmSrc ?? srcEl.dataset.src ?? "")
+          : (mp4Src ?? srcEl.dataset.src ?? "")
+      if (next && srcEl.getAttribute("src") !== next) {
+        srcEl.src = next
+        dirty = true
+      }
+    })
+    if (posterUrl && video.poster !== posterUrl) {
+      video.poster = posterUrl
+    }
+    if (dirty) {
+      video.preload = "auto"
+      video.load()
+    }
+  }
+
+  const selectSpecimen = (idx: number, restartOnly = false) => {
     const spec = SPECIMENS[idx]
     if (!spec) return
+    const changed = idx !== activeSpecimenIdx
     activeSpecimenIdx = idx
     root.querySelectorAll<HTMLButtonElement>("[data-specimen-idx]").forEach((b) => {
       b.setAttribute("aria-selected", Number(b.dataset.specimenIdx) === idx ? "true" : "false")
@@ -680,22 +868,40 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     theaterDot.className = spec.sealed ? "folio-dot gold" : "folio-dot"
     theaterMeta.textContent = spec.meta
     theaterDuration.textContent = spec.durationLabel
-    theaterGif.src = bustCache ? `${spec.gif}?t=${Date.now()}` : spec.gif
-    theaterGif.alt = spec.title
-    theaterBeats.innerHTML = spec.beats
-      .map(
-        (beat, bi) => `
-      <div class="theater-beat">
-        <span class="theater-beat-idx">BEAT 0${bi + 1}</span>
-        <p class="theater-beat-text">${escapeHtml(beat)}</p>
-      </div>
-    `,
-      )
-      .join("")
+    theaterVideo.setAttribute("aria-label", spec.title)
+    swapPicture(theaterPosterPic, spec.poster, spec.title)
+
+    if (changed || !theaterLoaded) {
+      hydrateVideoSources(theaterVideo, spec.webm, spec.mp4)
+      theaterLoaded = true
+    } else if (restartOnly) {
+      theaterVideo.currentTime = 0
+    }
+    void theaterVideo.play().catch(() => {})
+
+    if (changed) {
+      theaterBeats.innerHTML = spec.beats
+        .map(
+          (beat, bi) => `
+        <div class="theater-beat">
+          <span class="theater-beat-idx">BEAT 0${bi + 1}</span>
+          <p class="theater-beat-text">${escapeHtml(beat)}</p>
+        </div>
+      `,
+        )
+        .join("")
+    }
   }
 
   root.querySelectorAll<HTMLButtonElement>("[data-specimen-idx]").forEach((btn) => {
-    btn.addEventListener("click", () => selectSpecimen(Number(btn.dataset.specimenIdx), true))
+    const idx = Number(btn.dataset.specimenIdx)
+    const warmReel = () => {
+      const spec = SPECIMENS[idx]
+      if (spec) prefetchDocumentOrAsset(spec.webm, "fetch")
+    }
+    btn.addEventListener("pointerenter", warmReel, { once: true })
+    btn.addEventListener("focus", warmReel, { once: true })
+    btn.addEventListener("click", () => selectSpecimen(idx, true))
   })
   root.querySelector("[data-restart-gif]")?.addEventListener("click", () => {
     selectSpecimen(activeSpecimenIdx, true)
@@ -707,9 +913,9 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   const storyPlate = root.querySelector<HTMLElement>("[data-story-plate]")!
   const storyDot = root.querySelector<HTMLElement>("[data-story-dot]")!
   const storyBarLabel = root.querySelector<HTMLElement>("[data-story-bar-label]")!
-  const storyPrimaryImg = root.querySelector<HTMLImageElement>("[data-story-primary-img]")!
+  const storyPrimaryPic = root.querySelector<HTMLElement>("[data-story-primary-pic]")!
   const storyZoomBtn = root.querySelector<HTMLElement>("[data-story-zoom-btn]")!
-  const storySecondaryImg = root.querySelector<HTMLImageElement>("[data-story-secondary-img]")!
+  const storySecondaryPic = root.querySelector<HTMLElement>("[data-story-secondary-pic]")!
   const storyInsetZoom = root.querySelector<HTMLElement>("[data-story-inset-zoom]")!
   const storyInsetLabel = root.querySelector<HTMLElement>("[data-story-inset-label]")!
   const storyCaption = root.querySelector<HTMLElement>("[data-story-caption]")!
@@ -725,24 +931,32 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     storyPlate.setAttribute("data-sealed", String(step.sealed))
     storyDot.className = step.sealed ? "folio-dot gold" : "folio-dot"
     storyBarLabel.textContent = `CHAPTER ${step.index} · REAL 2X CAPTURE`
-    storyPrimaryImg.src = primary
-    storyPrimaryImg.alt = step.title
+    swapPicture(storyPrimaryPic, primary, step.title)
     storyZoomBtn.setAttribute("data-open-lightbox-src", primary)
-    storySecondaryImg.src = step.secondaryShot
-    storySecondaryImg.alt = step.secondaryLabel
+    swapPicture(storySecondaryPic, step.secondaryShot, step.secondaryLabel)
     storyInsetZoom.setAttribute("data-open-lightbox-src", step.secondaryShot)
     storyInsetLabel.textContent = step.secondaryLabel
     storyCaption.textContent = step.caption
   }
 
   root.querySelectorAll<HTMLButtonElement>("[data-story-idx]").forEach((btn) => {
-    btn.addEventListener("click", () => renderStoryPlate(Number(btn.dataset.storyIdx)))
+    const idx = Number(btn.dataset.storyIdx)
+    const warmChapter = () => {
+      const step = APP_STORY[idx]
+      if (!step) return
+      prefetchImage(step.primaryShot)
+      prefetchImage(step.secondaryShot)
+    }
+    btn.addEventListener("pointerenter", warmChapter, { once: true })
+    btn.addEventListener("focus", warmChapter, { once: true })
+    btn.addEventListener("click", () => renderStoryPlate(idx))
   })
 
   // -------------------------------------------------------------------------
   // 4. Live 1-Byte SHA-384 Tamper Lab (Real Browser WebCrypto!)
   // -------------------------------------------------------------------------
   const tamperCodeEl = root.querySelector<HTMLElement>("[data-tamper-code]")!
+  const expectedHashEl = root.querySelector<HTMLElement>("[data-expected-hash]")!
   const computedHashEl = root.querySelector<HTMLElement>("[data-computed-hash]")!
   const tamperBadgeEl = root.querySelector<HTMLElement>("[data-tamper-badge]")!
   const tamperDotEl = root.querySelector<HTMLElement>("[data-tamper-dot]")!
@@ -750,10 +964,12 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   const tamperRestoreBtn = root.querySelector<HTMLButtonElement>("[data-tamper-restore]")!
   const tamperPlateEl = root.querySelector<HTMLElement>("[data-tamper-plate]")!
   const tamperPlateLabel = root.querySelector<HTMLElement>("[data-tamper-plate-label]")!
-  const tamperImg = root.querySelector<HTMLImageElement>("[data-tamper-img]")!
+  const tamperPic = root.querySelector<HTMLElement>("[data-tamper-pic]")!
   const tamperZoom = root.querySelector<HTMLElement>("[data-tamper-zoom]")!
 
   const renderTamperLab = async () => {
+    expectedCleanDigest = await expectedDigestPromise
+    expectedHashEl.textContent = expectedCleanDigest
     const mutated = tamperState.slippageMutated || tamperState.routerMutated || tamperState.scriptMutated
     const routerVal = tamperState.routerMutated
       ? "0xdead00000000000000000000000000000000e481"
@@ -787,39 +1003,38 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       tamperPlateEl.setAttribute("data-sealed", "false")
       tamperPlateEl.setAttribute("data-blocked", "false")
       tamperPlateLabel.textContent = "PERSON-ONLY GUARD · CANCEL IS DEFAULT"
-      tamperImg.src = "/media/shot-risk-refusal.png"
-      tamperImg.alt = "Risky unlimited approval sheet defaulting to Cancel"
+      swapPicture(tamperPic, "/media/shot-risk-refusal.png", "Risky full-balance approval sheet defaulting to Cancel")
       tamperZoom.setAttribute("data-open-lightbox-src", "/media/shot-risk-refusal.png")
     } else if (mismatch) {
       tamperPlateEl.setAttribute("data-sealed", "false")
       tamperPlateEl.setAttribute("data-blocked", "true")
       tamperPlateLabel.textContent = "HARD-FAIL BLOCK · NOTHING RAN · ZERO BYPASS"
-      tamperImg.src = "/media/shot-tamper-blocked.png"
-      tamperImg.alt = "Stax did not open this release. Nothing ran."
+      swapPicture(tamperPic, "/media/shot-tamper-blocked.png", "Stax did not open this release. Nothing ran.")
       tamperZoom.setAttribute("data-open-lightbox-src", "/media/shot-tamper-blocked.png")
     } else {
       tamperPlateEl.setAttribute("data-sealed", "true")
       tamperPlateEl.setAttribute("data-blocked", "false")
       tamperPlateLabel.textContent = "HOST OUTCOME · VERIFIED RELEASE"
-      tamperImg.src = "/media/shot-published-swap.png"
-      tamperImg.alt = "Verified Stax release with 2px gilded Proof Line"
+      swapPicture(tamperPic, "/media/shot-published-swap.png", "Verified Stax release with 2px gilded Proof Line")
       tamperZoom.setAttribute("data-open-lightbox-src", "/media/shot-published-swap.png")
     }
-
-    tamperCodeEl.querySelectorAll<HTMLButtonElement>("[data-mutate]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const key = btn.dataset.mutate
-        tamperPreviewTab = "integrity"
-        root.querySelectorAll<HTMLButtonElement>("[data-tamper-tab]").forEach((t) => {
-          t.setAttribute("aria-pressed", t.dataset.tamperTab === "integrity" ? "true" : "false")
-        })
-        if (key === "slippage") tamperState.slippageMutated = !tamperState.slippageMutated
-        if (key === "router") tamperState.routerMutated = !tamperState.routerMutated
-        if (key === "script") tamperState.scriptMutated = !tamperState.scriptMutated
-        void renderTamperLab()
-      })
-    })
   }
+
+  // Delegated click handler on tamperCodeEl (zero per-render listener churn)
+  tamperCodeEl.addEventListener("pointerenter", () => prefetchImage("/media/shot-tamper-blocked.png"), { once: true })
+  tamperCodeEl.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-mutate]")
+    if (!btn) return
+    const key = btn.dataset.mutate
+    tamperPreviewTab = "integrity"
+    root.querySelectorAll<HTMLButtonElement>("[data-tamper-tab]").forEach((t) => {
+      t.setAttribute("aria-pressed", t.dataset.tamperTab === "integrity" ? "true" : "false")
+    })
+    if (key === "slippage") tamperState.slippageMutated = !tamperState.slippageMutated
+    if (key === "router") tamperState.routerMutated = !tamperState.routerMutated
+    if (key === "script") tamperState.scriptMutated = !tamperState.scriptMutated
+    void renderTamperLab()
+  })
 
   tamperRestoreBtn.addEventListener("click", () => {
     tamperState.slippageMutated = false
@@ -830,6 +1045,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   })
 
   root.querySelectorAll<HTMLButtonElement>("[data-tamper-tab]").forEach((btn) => {
+    btn.addEventListener("pointerenter", () => prefetchImage("/media/shot-risk-refusal.png"), { once: true })
     btn.addEventListener("click", () => {
       tamperPreviewTab = btn.dataset.tamperTab as "integrity" | "risk"
       root.querySelectorAll<HTMLButtonElement>("[data-tamper-tab]").forEach((t) => {
@@ -843,25 +1059,40 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   // -------------------------------------------------------------------------
   // 5. Creator Mode Darkroom & Copyable BYOA MCP Installer
   // -------------------------------------------------------------------------
-  const darkroomImg = root.querySelector<HTMLImageElement>("[data-darkroom-img]")!
   const darkroomLabel = root.querySelector<HTMLElement>("[data-darkroom-label]")!
   const darkroomToggle = root.querySelector<HTMLButtonElement>("[data-darkroom-toggle]")!
   const darkroomZoom = root.querySelector<HTMLElement>("[data-darkroom-zoom]")!
+  const darkroomVideo = root.querySelector<HTMLVideoElement>("[data-darkroom-video]")!
   const mcpCmdEl = root.querySelector<HTMLElement>("[data-mcp-cmd]")!
   const copyMcpBtn = root.querySelector<HTMLButtonElement>("[data-copy-mcp]")!
   const copyMcpLabel = root.querySelector<HTMLElement>("[data-copy-mcp-label]")!
 
+  darkroomToggle.addEventListener(
+    "pointerenter",
+    () => prefetchDocumentOrAsset("/media/night-expand-byoa.webm", "fetch"),
+    { once: true },
+  )
   darkroomToggle.addEventListener("click", () => {
-    darkroomMode = darkroomMode === "still" ? "gif" : "still"
-    if (darkroomMode === "gif") {
-      darkroomImg.src = `/media/night-expand-byoa.gif?t=${Date.now()}`
-      darkroomLabel.textContent = "CREATOR MODE · LIVE CAPTURE GIF (6.8S)"
+    darkroomMode = darkroomMode === "still" ? "video" : "still"
+    if (darkroomMode === "video") {
+      darkroomZoom.hidden = true
+      darkroomVideo.hidden = false
+      hydrateVideoSources(
+        darkroomVideo,
+        "/media/night-expand-byoa.webm",
+        "/media/night-expand-byoa.mp4",
+        "/media/shot-creator-mcp-night.webp",
+      )
+      darkroomVideo.currentTime = 0
+      void darkroomVideo.play().catch(() => {})
+      darkroomLabel.textContent = "CREATOR MODE · LIVE CAPTURE REEL (6.8S)"
       darkroomToggle.textContent = "View 2x still"
-      darkroomZoom.setAttribute("data-open-lightbox-src", "/media/shot-creator-mcp-night.png")
     } else {
-      darkroomImg.src = "/media/shot-creator-mcp-night.png"
+      darkroomVideo.pause()
+      darkroomVideo.hidden = true
+      darkroomZoom.hidden = false
       darkroomLabel.textContent = "CREATOR MODE · OBSIDIAN NIGHT · 2X STILL"
-      darkroomToggle.textContent = "Play live GIF"
+      darkroomToggle.textContent = "Play live reel"
     }
   })
 
@@ -885,14 +1116,15 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   })
 
   // -------------------------------------------------------------------------
-  // 6. Archival Contact Sheet (13 Real 2x Plates) + Lightbox Loupe
+  // 6. Archival Contact Sheet (Zero-Teardown O(1) Filter) + Lightbox Loupe
   // -------------------------------------------------------------------------
   const contactGrid = root.querySelector<HTMLElement>("[data-contact-grid]")!
+  const contactCards = [...contactGrid.querySelectorAll<HTMLButtonElement>(".contact-card")]
   const lbEl = root.querySelector<HTMLElement>("[data-lightbox]")!
   const lbCode = root.querySelector<HTMLElement>("[data-lb-code]")!
   const lbTitle = root.querySelector<HTMLElement>("[data-lb-title]")!
   const lbRes = root.querySelector<HTMLElement>("[data-lb-res]")!
-  const lbImg = root.querySelector<HTMLImageElement>("[data-lb-img]")!
+  const lbPic = root.querySelector<HTMLElement>("[data-lb-pic]")!
   const lbStage = root.querySelector<HTMLElement>("[data-lb-stage]")!
   const lbCaption = root.querySelector<HTMLElement>("[data-lb-caption]")!
   const lbZoomBtn = root.querySelector<HTMLButtonElement>("[data-lb-zoom]")!
@@ -907,8 +1139,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     lbCode.textContent = fig.code
     lbTitle.textContent = fig.title
     lbRes.textContent = fig.resolution
-    lbImg.src = fig.src
-    lbImg.alt = fig.title
+    swapPicture(lbPic, fig.src, fig.title)
     lbCaption.textContent = fig.caption
     lbEl.hidden = false
   }
@@ -918,36 +1149,13 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     lightboxIdx = -1
   }
 
-  const renderContactSheet = () => {
-    const visible =
-      contactFilter === "all" ? CONTACT_SHEET : CONTACT_SHEET.filter((f) => f.category === contactFilter)
-    contactGrid.innerHTML = visible
-      .map(
-        (fig) => `
-      <button type="button" class="contact-card" data-figure-id="${fig.id}" data-sealed="${fig.sealed}">
-        <div class="contact-thumb">
-          <img src="${fig.src}" alt="${escapeHtml(fig.title)}" loading="lazy" />
-        </div>
-        <div class="contact-meta">
-          <div class="contact-meta-top">
-            <span>${fig.code}</span>
-            <span>${fig.resolution}</span>
-          </div>
-          <div class="contact-title">${escapeHtml(fig.title)}</div>
-          <div class="contact-caption">${escapeHtml(fig.caption)}</div>
-        </div>
-      </button>
-    `,
-      )
-      .join("")
-
-    contactGrid.querySelectorAll<HTMLButtonElement>("[data-figure-id]").forEach((card) => {
-      card.addEventListener("click", () => {
-        const idx = CONTACT_SHEET.findIndex((f) => f.id === card.dataset.figureId)
-        if (idx >= 0) openLightboxByIndex(idx)
-      })
-    })
-  }
+  // O(1) delegated click on pre-mounted contact cards (zero DOM teardown on filter!)
+  contactGrid.addEventListener("click", (ev) => {
+    const card = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-figure-id]")
+    if (!card) return
+    const idx = CONTACT_SHEET.findIndex((f) => f.id === card.dataset.figureId)
+    if (idx >= 0) openLightboxByIndex(idx)
+  })
 
   root.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -955,10 +1163,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       root.querySelectorAll<HTMLButtonElement>("[data-filter]").forEach((b) => {
         b.setAttribute("aria-pressed", b.dataset.filter === contactFilter ? "true" : "false")
       })
-      renderContactSheet()
+      for (const card of contactCards) {
+        card.hidden = contactFilter !== "all" && card.dataset.category !== contactFilter
+      }
     })
   })
-  renderContactSheet()
 
   // Any inline plate zoom button opens the matching capture in the Lightbox Loupe
   root.addEventListener("click", (ev) => {
@@ -999,7 +1208,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     }
   })
 
-  // Scroll reveal + sticky story synchronization
+  // Scroll reveal + sticky story sync + viewport-gated video playback
   if (typeof IntersectionObserver !== "undefined") {
     const revealObs = new IntersectionObserver(
       (entries) => {
@@ -1013,6 +1222,28 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       { threshold: 0.08 },
     )
     root.querySelectorAll(".folio-reveal").forEach((el) => revealObs.observe(el))
+
+    const theaterSection = root.querySelector("#theater")
+    if (theaterSection) {
+      const theaterObs = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              if (!theaterLoaded) {
+                const spec = SPECIMENS[activeSpecimenIdx]!
+                hydrateVideoSources(theaterVideo, spec.webm, spec.mp4)
+                theaterLoaded = true
+              }
+              void theaterVideo.play().catch(() => {})
+            } else if (theaterLoaded) {
+              theaterVideo.pause()
+            }
+          }
+        },
+        { rootMargin: "0px 0px -120px 0px", threshold: 0.15 },
+      )
+      theaterObs.observe(theaterSection)
+    }
 
     const storyObs = new IntersectionObserver(
       (entries) => {

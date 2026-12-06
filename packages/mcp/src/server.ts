@@ -35,7 +35,7 @@ export const MAX_IPC_PAYLOAD_BYTES = 256 * 1024
 export const MAX_HTTP_BODY_BYTES = 256 * 1024
 export const MAX_WIKI_FILE_BYTES = 512 * 1024
 
-const WARM_WORKER_POOL_SIZE = 3
+const WARM_WORKER_POOL_SIZE = 4
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
 const TIER_RANK: Record<McpTrustTier, number> = {
@@ -982,7 +982,18 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
   // replenishes a brand-new standby Worker in the background, and ALWAYS terminates the used
   // Worker immediately after execution so ZERO cross-request state or prototype pollution exists.
   const standbyPool: Array<StandbyWorker> = []
+  const terminatingWorkers = new Set<Promise<number>>()
   let closed = false
+
+  function retireWorkerAsync(worker: Worker): void {
+    worker.removeAllListeners()
+    worker.unref()
+    const p = worker.terminate().catch(() => 0)
+    terminatingWorkers.add(p)
+    void p.finally(() => {
+      terminatingWorkers.delete(p)
+    })
+  }
 
   function refillPool(): void {
     if (closed) return
@@ -1012,7 +1023,10 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
   async function close(): Promise<void> {
     closed = true
     const entries = standbyPool.splice(0, standbyPool.length)
-    await Promise.all(entries.map((entry) => entry.worker.terminate().catch(() => {})))
+    await Promise.all([
+      ...entries.map((entry) => entry.worker.terminate().catch(() => {})),
+      ...terminatingWorkers,
+    ])
   }
 
   const runTool = {
@@ -1259,11 +1273,13 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
     let doneValue: unknown = undefined
     const maxIpcMessages = maxCallsPerRun + 16
 
+    let cleanEnd = false
     try {
-      return await new Promise<unknown>((resolveRun, rejectRun) => {
+      const result = await new Promise<unknown>((resolveRun, rejectRun) => {
         const settleOk = (val: unknown) => {
           if (settled) return
           settled = true
+          cleanEnd = true
           resolveRun(val)
         }
         const settleErr = (err: Error) => {
@@ -1480,11 +1496,16 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
           }),
         )
       })
+      return result
     } finally {
       if (timer !== undefined) {
         clearTimeout(timer)
       }
-      await worker.terminate().catch(() => {})
+      if (cleanEnd) {
+        retireWorkerAsync(worker)
+      } else {
+        await worker.terminate().catch(() => {})
+      }
     }
   }
 

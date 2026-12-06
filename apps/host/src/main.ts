@@ -1,8 +1,7 @@
 import { BrowserHost } from "@effect/ui/html"
-import { Effect, Layer, Scope } from "effect"
+import { Effect, Scope } from "effect"
 import type { IntegrityHash } from "@stax/core"
-import { sealAndVerifyAppBundle, sanitizeAppSlug } from "./jit.ts"
-import { HostPlatform, makeWebHostLayers } from "./layers.ts"
+import { sanitizeAppSlug } from "./jit-helpers.ts"
 import {
   HostMsg,
   initialHostModel,
@@ -11,19 +10,8 @@ import {
   type HostModel,
   type SavedCustomApp,
 } from "./model.ts"
-import {
-  INITIAL_PRACTICE_POOL,
-  PRACTICE_ACCOUNT,
-  PRACTICE_SWAP_CONTRACT,
-  PRACTICE_TIP_CONTRACT,
-  executePracticeSwap,
-  mintLocalTestnetEth,
-  parseEthToWei,
-  resetLocalTestnet,
-  runPracticeSwapPreview,
-  type PracticePoolState,
-  type RealSwapPreview,
-} from "./practice.ts"
+import { PRACTICE_ACCOUNT, parseEthToWei } from "./practice-math.ts"
+import type { LazyHostRuntime } from "./runtime.ts"
 import { StaxHostComponent } from "./view.ts"
 
 const SAVED_APPS_STORAGE_KEY = "stax.savedApps.v1"
@@ -186,27 +174,77 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   if (!rootElement) return () => {}
   const origin = typeof window !== "undefined" ? window.location.origin : "https://stack.tevm.sh"
 
-  // Build ONCE inside a session Scope so StaxNode, WalletService, VfsService, and ExplorerService
-  // persist real mutable state across swaps, faucet mints, resets, and sealed JIT apps!
-  const scope = Scope.makeUnsafe()
-  const hostServices = await Effect.runPromise(
-    Layer.buildWithScope(makeWebHostLayers(PRACTICE_ACCOUNT, origin), scope),
-  )
-  const runHost = <A, E>(eff: Effect.Effect<A, E, import("./layers.ts").HostServices>) =>
-    Effect.runPromise(eff.pipe(Effect.provide(hostServices)))
+  // Lazy code-split runtime housing StaxNode, WalletService, VfsService, and SHA-384 sealing.
+  // Keeps Second 0 boot bundle lean while intent + post-load idle prefetch warms it off the paint path.
+  let runtimeModulePromise: Promise<typeof import("./runtime.ts")> | null = null
+  let runtimePromise: Promise<LazyHostRuntime> | null = null
+  let resolvedRuntime: LazyHostRuntime | null = null
 
-  const platform = await runHost(HostPlatform)
+  const prefetchRuntimeChunk = (): Promise<typeof import("./runtime.ts")> => {
+    if (!runtimeModulePromise) {
+      runtimeModulePromise = import("./runtime.ts")
+    }
+    return runtimeModulePromise
+  }
 
+  const getRuntime = (): Promise<LazyHostRuntime> => {
+    if (!runtimePromise) {
+      runtimePromise = prefetchRuntimeChunk().then(async (mod) => {
+        const rt = await mod.createLazyHostRuntime(origin)
+        resolvedRuntime = rt
+        return rt
+      })
+    }
+    return runtimePromise
+  }
+
+  const warmRuntime = () => {
+    void prefetchRuntimeChunk()
+      .then(() => {
+        if (runtimePromise) return
+        if (typeof window !== "undefined") {
+          requestAnimationFrame(() => {
+            setTimeout(() => void getRuntime().catch(() => {}), 0)
+          })
+        } else {
+          void getRuntime().catch(() => {})
+        }
+      })
+      .catch(() => {})
+  }
+
+  const uiScope = Scope.makeUnsafe()
   const persistedApps = loadSavedAppsFromStorage()
   const seed: HostModel = {
-    ...detectPreferredTheme(initialHostModel(platform.origin)),
+    ...detectPreferredTheme(initialHostModel(origin)),
     savedApps: persistedApps,
   }
   rootElement.replaceChildren()
 
-  let pool: PracticePoolState = INITIAL_PRACTICE_POOL
-  let activePreview: { readonly preview: RealSwapPreview; readonly isTip: boolean } | null = null
   let mountedSend: ((msg: HostMessage) => void) | null = null
+  let scrollQueued = false
+
+  const scrollStreamToBottom = () => {
+    if (scrollQueued || typeof window === "undefined") return
+    scrollQueued = true
+    requestAnimationFrame(() => {
+      scrollQueued = false
+      if (rootElement.querySelector(".stax-turn")) {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      }
+    })
+  }
+
+  const focusComposer = () => {
+    const nameInput = rootElement.querySelector<HTMLInputElement>("[data-save-app-name]")
+    if (nameInput) {
+      nameInput.focus()
+      nameInput.select()
+      return
+    }
+    const input = rootElement.querySelector<HTMLInputElement>('input[name="composer"]')
+    input?.focus()
+  }
 
   const handleEvent = (event: HostEventMessage) => {
     const send = mountedSend
@@ -228,18 +266,18 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedInstallPublishedSwap") {
-      void runHost(
-        sealAndVerifyAppBundle({
-          slug: "swap",
-          version: "1.4.0",
-          origin: platform.origin,
-          config: {
-            slippageBps: 50,
-            quickPresets: ["0.1"],
-            defaultAmountEth: "0.1",
-          },
-        }),
-      )
+      void getRuntime()
+        .then((rt) =>
+          rt.sealApp({
+            slug: "swap",
+            version: "1.4.0",
+            config: {
+              slippageBps: 50,
+              quickPresets: ["0.1"],
+              defaultAmountEth: "0.1",
+            },
+          }),
+        )
         .then((sealed) => {
           send(
             HostMsg.PublishedSwapInstalled({
@@ -248,6 +286,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               verifiedFiles: sealed.verifiedFiles,
             }),
           )
+          scrollStreamToBottom()
         })
         .catch((err) => {
           const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
@@ -262,18 +301,18 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedSaveCustomApp") {
-      void runHost(
-        sealAndVerifyAppBundle({
-          slug: event.slug,
-          version: "0.1.0",
-          origin: platform.origin,
-          config: {
-            slippageBps: event.slippageBps,
-            quickPresets: QUICK_PRESETS,
-            defaultAmountEth: event.defaultAmountEth,
-          },
-        }),
-      )
+      void getRuntime()
+        .then((rt) =>
+          rt.sealApp({
+            slug: event.slug,
+            version: "0.1.0",
+            config: {
+              slippageBps: event.slippageBps,
+              quickPresets: QUICK_PRESETS,
+              defaultAmountEth: event.defaultAmountEth,
+            },
+          }),
+        )
         .then((sealed) => {
           const record: SavedCustomApp = {
             slug: sealed.slug,
@@ -298,6 +337,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               shared: event.makeShareable,
             }),
           )
+          scrollStreamToBottom()
         })
         .catch((err) => {
           const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
@@ -311,12 +351,14 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               },
             }),
           )
+          scrollStreamToBottom()
         })
       return
     }
 
     if (event._tag === "RequestedTestnetFaucet") {
-      void runHost(mintLocalTestnetEth())
+      void getRuntime()
+        .then((rt) => rt.mintFaucet())
         .then((res) => {
           send(
             HostMsg.TestnetFaucetApplied({
@@ -337,15 +379,15 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               },
             }),
           )
+          scrollStreamToBottom()
         })
       return
     }
 
     if (event._tag === "RequestedTestnetReset") {
-      void runHost(resetLocalTestnet())
+      void getRuntime()
+        .then((rt) => rt.resetTestnet())
         .then((res) => {
-          pool = INITIAL_PRACTICE_POOL
-          activePreview = null
           send(
             HostMsg.TestnetResetApplied({
               nextEthWeiStr: res.nextEthWei.toString(),
@@ -365,6 +407,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               },
             }),
           )
+          scrollStreamToBottom()
         })
       return
     }
@@ -382,13 +425,13 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             },
           }),
         )
+        scrollStreamToBottom()
         return
       }
-      const target = event.isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
       const isRealFunds = event.network === "base"
-      void runHost(runPracticeSwapPreview(wei, pool, target))
+      void getRuntime()
+        .then((rt) => rt.previewSwap(wei, event.isTip))
         .then((preview) => {
-          activePreview = { preview, isTip: event.isTip }
           send(
             HostMsg.OpenWalletDrawer({
               simulation: {
@@ -424,23 +467,23 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               },
             }),
           )
+          scrollStreamToBottom()
         })
       return
     }
 
     if (event._tag === "RequestedSignActivePreview") {
-      const current = activePreview
-      if (!current) return
-      void runHost(executePracticeSwap(current.preview, pool, event.trigger))
-        .then((executed) => {
-          pool = executed.nextPool
-          activePreview = null
+      void getRuntime()
+        .then((rt) => rt.signActivePreview(event.trigger))
+        .then((res) => {
+          if (!res) return
+          const { executed, isTip, preview } = res
           send(
             HostMsg.RecordSwapSettlement({
               receiptId: executed.signed.receiptId,
               txDigest: executed.signed.txDigest,
               envelopeDigest: executed.signed.canonicalEnvelopeDigest,
-              gasUsed: current.preview.gasUsedDisplay,
+              gasUsed: preview.gasUsedDisplay,
               ethDisplay: executed.ethDisplay,
               usdcDisplay: executed.usdcDisplay,
               matchedPreview: executed.matchedPreview,
@@ -448,11 +491,12 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               nextUsdcMicroStr: executed.nextPool.userUsdcMicro.toString(),
               nextPoolEthWeiStr: executed.nextPool.ethReserveWei.toString(),
               nextPoolUsdcMicroStr: executed.nextPool.usdcReserveMicro.toString(),
-              isTip: current.isTip,
+              isTip,
               blockNumber: executed.blockNumber.toString(),
-              ...(current.isTip ? { tipAddedWeiStr: current.preview.amountInWei.toString() } : {}),
+              ...(isTip ? { tipAddedWeiStr: preview.amountInWei.toString() } : {}),
             }),
           )
+          scrollStreamToBottom()
         })
         .catch((err) => {
           const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
@@ -466,26 +510,17 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
               },
             }),
           )
+          scrollStreamToBottom()
         })
     }
   }
 
   const mounted = await Effect.runPromise(
-    Scope.provide(scope)(
+    Scope.provide(uiScope)(
       BrowserHost.mountEffect(StaxHostComponent, seed, rootElement, { onEmit: handleEvent }),
     ),
   )
   mountedSend = (msg) => mounted.send(msg)
-
-  const focusComposer = () => {
-    const nameInput = rootElement.querySelector<HTMLInputElement>("[data-save-app-name]")
-    if (nameInput) {
-      nameInput.focus()
-      return
-    }
-    const input = rootElement.querySelector<HTMLInputElement>('input[name="composer"]')
-    input?.focus()
-  }
 
   // Place initial focus in the unified composer at Second 0
   queueMicrotask(focusComposer)
@@ -504,19 +539,19 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     const defaultAmountEth = params.get("amount") || saved?.defaultAmountEth || "0.1"
 
     if (rawIntegrity && rawIntegrity.startsWith("sha384-")) {
-      void runHost(
-        sealAndVerifyAppBundle({
-          slug,
-          version: "0.1.0",
-          origin: platform.origin,
-          config: {
-            slippageBps,
-            quickPresets: QUICK_PRESETS,
-            defaultAmountEth,
-          },
-          expectedIntegrity: rawIntegrity as IntegrityHash,
-        }),
-      )
+      void getRuntime()
+        .then((rt) =>
+          rt.sealApp({
+            slug,
+            version: "0.1.0",
+            config: {
+              slippageBps,
+              quickPresets: QUICK_PRESETS,
+              defaultAmountEth,
+            },
+            expectedIntegrity: rawIntegrity as IntegrityHash,
+          }),
+        )
         .then((sealed) => {
           saveAppRecordToStorage({
             slug: sealed.slug,
@@ -559,6 +594,46 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
   }
 
+  // Targeted O(1) intent-prefetch and focus/scroll hooks (replaces global MutationObserver)
+  const onRootInteract = (event: Event) => {
+    warmRuntime()
+    const target = event.target as HTMLElement | null
+    if (!target) return
+    if (event.type === "click") {
+      if (target.closest("[data-open-save-sheet], [data-open-share-sheet]")) {
+        queueMicrotask(focusComposer)
+      } else if (
+        target.closest(
+          "[data-start-practice], [data-build-custom-swap], [data-install-published-swap], .stax-cmd-option",
+        )
+      ) {
+        scrollStreamToBottom()
+      }
+    }
+  }
+
+  const onRootSubmit = () => {
+    warmRuntime()
+    scrollStreamToBottom()
+  }
+
+  rootElement.addEventListener("pointerenter", onRootInteract, { capture: true, once: true })
+  rootElement.addEventListener("pointerdown", onRootInteract, { capture: true, once: true })
+  rootElement.addEventListener("click", onRootInteract, { passive: true })
+  rootElement.addEventListener("submit", onRootSubmit, { passive: true })
+
+  // Speculative post-load idle prefetch so the local StaxNode runtime is ready before first Preview
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  if (typeof window !== "undefined") {
+    if (window.location.hash.includes("app=")) {
+      void getRuntime().catch(() => {})
+    } else {
+      idleTimer = setTimeout(() => {
+        void getRuntime().catch(() => {})
+      }, 1050)
+    }
+  }
+
   const onKeyDown = (event: KeyboardEvent) => {
     const key = event.key
     const lower = key.toLowerCase()
@@ -567,6 +642,10 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     const inEditable =
       target !== null &&
       (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+
+    if (key === "Enter" && !event.shiftKey) {
+      warmRuntime()
+    }
 
     // Cmd/Ctrl+K focuses the unified composer from anywhere
     if (mod && lower === "k") {
@@ -645,7 +724,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         sheet.textContent?.includes("permanent publish")
       if (mod && key === "Enter") {
         event.preventDefault()
-        if (activePreview) {
+        if (resolvedRuntime?.hasActivePreview()) {
           mounted.send(HostMsg.RequestSignActivePreview({ trigger: "user" }))
         } else if (isRisky) {
           mounted.send(HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }))
@@ -695,46 +774,25 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     window.addEventListener("hashchange", openFromShareHash)
   }
 
-  let lastFocusedSheet: Element | null = null
-  let lastTurnCount = 0
-  const sheetObserver =
-    typeof MutationObserver !== "undefined"
-      ? new MutationObserver(() => {
-          const nameInput = rootElement.querySelector<HTMLInputElement>("[data-save-app-name]")
-          if (nameInput && nameInput !== lastFocusedSheet) {
-            lastFocusedSheet = nameInput
-            nameInput.focus()
-            nameInput.select()
-          } else if (!nameInput) {
-            lastFocusedSheet = null
-          }
-          const turns = rootElement.querySelectorAll(".stax-turn").length
-          if (turns > lastTurnCount) {
-            lastTurnCount = turns
-            if (typeof window !== "undefined") {
-              requestAnimationFrame(() => {
-                window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
-              })
-            }
-          } else {
-            lastTurnCount = turns
-          }
-        })
-      : null
-  sheetObserver?.observe(rootElement, { childList: true, subtree: true })
-
   // Verify sealed host release FIRST, then verify any `#app=...&integrity=...` share link in sequence
   void verifyHostBundleRelease((msg) => mounted.send(msg), seed.addressBar).then((hostOk) => {
     if (hostOk) openFromShareHash()
   })
 
   return () => {
-    sheetObserver?.disconnect()
+    if (idleTimer !== null) clearTimeout(idleTimer)
+    rootElement.removeEventListener("pointerenter", onRootInteract, { capture: true })
+    rootElement.removeEventListener("pointerdown", onRootInteract, { capture: true })
+    rootElement.removeEventListener("click", onRootInteract)
+    rootElement.removeEventListener("submit", onRootSubmit)
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", onKeyDown)
       window.removeEventListener("hashchange", openFromShareHash)
     }
-    void Effect.runPromise(Scope.close(scope, undefined as never)).catch(() => {})
+    if (resolvedRuntime) {
+      void resolvedRuntime.dispose()
+    }
+    void Effect.runPromise(Scope.close(uiScope, undefined as never)).catch(() => {})
   }
 }
 

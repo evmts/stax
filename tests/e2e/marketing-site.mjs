@@ -44,7 +44,11 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
   ".gif": "image/gif",
+  ".webm": "video/webm",
+  ".mp4": "video/mp4",
   ".svg": "image/svg+xml",
 }
 
@@ -100,11 +104,15 @@ try {
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-01-hero-night.png") })
   await page.locator('[data-theme-pick="paper-light"]').click()
 
-  // 4. Specimen Theater (5 real GIFs via keyboard 2 & click)
+  // 4. Specimen Theater (5 real WebM/MP4 video reels via keyboard 2 & click)
   await page.locator("#theater").scrollIntoViewIfNeeded()
   await page.keyboard.press("2")
-  assert.match(await page.locator("[data-theater-gif]").getAttribute("src"), /save-and-share-seal\.gif/)
+  assert.match(await page.locator("[data-theater-webm]").getAttribute("src"), /save-and-share-seal\.webm/)
   assert.equal(await page.locator("[data-theater-plate]").getAttribute("data-sealed"), "true")
+  await page.waitForFunction(() => {
+    const v = document.querySelector("[data-theater-video]")
+    return Boolean(v && v.readyState >= 2)
+  })
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-02-theater.png") })
 
   // 5. How Apps Work sticky spread
@@ -147,13 +155,26 @@ try {
   assert.match(await page.locator("[data-mcp-cmd]").innerText(), /codex mcp add stax/)
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-06-darkroom.png") })
 
-  // 9. Contact Sheet (13 plates) + Filter + Lightbox Loupe
+  // 9. Contact Sheet (13 plates) + O(1) Filter + Lightbox Loupe
   await page.locator("#contact-sheet").scrollIntoViewIfNeeded()
-  assert.equal(await page.locator(".contact-card").count(), 13)
+  assert.equal(await page.locator(".contact-card:visible").count(), 13)
+  await page.evaluate(async () => {
+    const imgs = [...document.querySelectorAll("#contact-sheet img")]
+    await Promise.all(
+      imgs.map((img) =>
+        img.complete
+          ? img.decode().catch(() => {})
+          : new Promise((r) => {
+              img.addEventListener("load", () => r(), { once: true })
+              img.addEventListener("error", () => r(), { once: true })
+            }),
+      ),
+    )
+  })
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-07-contact-sheet.png") })
 
   await page.locator('[data-filter="security"]').click()
-  assert.equal(await page.locator(".contact-card").count(), 4)
+  assert.equal(await page.locator(".contact-card:visible").count(), 4)
   await page.locator('[data-filter="all"]').click()
 
   await page.locator('[data-figure-id="fig-07"]').click()

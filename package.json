@@ -20,7 +20,9 @@
     "check:graph": "node .smithers/check-graph.mjs",
     "check:uphill": "node .agents/uphill/metrics/verification.mjs && node .agents/uphill/metrics/security.mjs && node .agents/uphill/metrics/documentation.mjs",
     "build:host": "pnpm --filter @stax/host build",
-    "build:site": "pnpm --filter @stax/site build"
+    "build:site": "pnpm --filter @stax/site build",
+    "bench": "bun benchmarks/bench.mjs",
+    "bench:frontend": "node benchmarks/frontend-perf.mjs"
   },
   "dependencies": {
     "@effect/platform-bun": "4.1.6",

@@ -137,13 +137,11 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
 @keyframes stax-opening-in {
   from {
     opacity: 0;
-    transform: translateY(12px);
-    filter: blur(2px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 
@@ -214,12 +212,14 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
 }
 
 @keyframes stax-pulse-ring {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--accent-ring);
+  0% {
+    transform: scale(1);
+    opacity: 0.58;
   }
-  55% {
-    box-shadow: 0 0 0 4px transparent;
+  70%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
   }
 }
 
@@ -292,19 +292,9 @@ button {
   flex-direction: column;
   background-color: var(--ground);
   background-image: var(--ground-glow);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 760px;
   color: var(--ink);
-}
-
-/* Tactile fine archival paper grain (pure inline SVG, zero external requests) */
-.stax-shell::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: var(--grain-opacity);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 .stax-topbar,
@@ -326,8 +316,8 @@ button {
   align-items: center;
   gap: 12px;
   background: var(--ground-translucent);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
 }
 
 .stax-wordmark {
@@ -434,11 +424,21 @@ button {
 }
 
 .stax-agent-dot {
+  position: relative;
   width: 7px;
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
+}
+
+.stax-agent-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--accent);
   animation: stax-pulse-ring 2.6s var(--ease) infinite;
+  will-change: transform, opacity;
 }
 
 /* ==========================================================================
@@ -643,12 +643,11 @@ button {
   display: flex;
   flex-direction: column;
   gap: 22px;
-  transition: opacity 220ms var(--ease), filter 220ms var(--ease);
+  transition: opacity 180ms var(--ease);
 }
 
 .stax-stream[inert] {
-  opacity: 0.48;
-  filter: blur(0.6px);
+  opacity: 0.44;
 }
 
 .stax-timeline {
@@ -664,7 +663,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: stax-turn-in 280ms var(--spring) both;
+  contain: layout style;
+  animation: stax-turn-in 240ms var(--spring) both;
 }
 
 .stax-turn[data-role="user"] {
@@ -769,8 +769,9 @@ button {
   border-radius: var(--r-frame);
   box-shadow: var(--shadow-card);
   overflow: hidden;
-  animation: stax-card-materialize 380ms var(--spring) both;
-  transition: box-shadow 260ms var(--ease), transform 260ms var(--spring);
+  contain: layout style;
+  animation: stax-card-materialize 320ms var(--spring) both;
+  transition: box-shadow 220ms var(--ease), transform 220ms var(--spring);
 }
 
 /* One-shot subtle light sheen when a JIT custom app materializes */
@@ -1177,9 +1178,7 @@ button {
 }
 
 .stax-composer-box {
-  background: var(--surface-glass);
-  backdrop-filter: blur(20px) saturate(170%);
-  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  background: var(--surface);
   border-radius: var(--r-frame);
   box-shadow: var(--shadow-composer);
   display: flex;
@@ -1187,7 +1186,7 @@ button {
   gap: 10px;
   padding: 0 12px 0 18px;
   height: 54px;
-  transition: box-shadow 180ms var(--ease);
+  transition: box-shadow 160ms var(--ease);
 }
 
 .stax-composer-box:focus-within {
@@ -1227,9 +1226,7 @@ button {
 
 /* Inline Slash Command Menu */
 .stax-cmd-menu {
-  background: var(--surface-glass);
-  backdrop-filter: blur(22px) saturate(170%);
-  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  background: var(--surface);
   border-radius: var(--r-frame);
   box-shadow: var(--shadow-sheet);
   padding: 6px;
@@ -1238,7 +1235,8 @@ button {
   gap: 2px;
   max-height: 300px;
   overflow-y: auto;
-  animation: stax-menu-pop 170ms var(--spring-snappy) both;
+  contain: layout style;
+  animation: stax-menu-pop 150ms var(--spring-snappy) both;
 }
 
 .stax-cmd-option {
@@ -1269,16 +1267,15 @@ button {
 
 /* Approval, Save, Share & Network Sheets Rising in the Composer Slot */
 .stax-approval-sheet {
-  background: var(--surface-glass);
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  background: var(--surface);
   border-radius: var(--r-frame);
   box-shadow: var(--shadow-sheet);
   padding: 18px 22px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: stax-sheet-rise 280ms var(--spring) both;
+  contain: layout style;
+  animation: stax-sheet-rise 240ms var(--spring) both;
 }
 
 .stax-sheet-head {
@@ -1310,16 +1307,14 @@ button {
   z-index: 60;
   padding: 8px 14px;
   border-radius: var(--r-ctl);
-  background: var(--surface-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--surface);
   box-shadow: var(--shadow-sheet);
   font-size: 13.5px;
   line-height: 20px;
   display: flex;
   align-items: center;
   gap: 10px;
-  animation: stax-menu-pop 200ms var(--spring) both;
+  animation: stax-menu-pop 180ms var(--spring) both;
 }
 
 /* ==========================================================================

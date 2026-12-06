@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "mode": "verified",
+  "generatedAt": "2026-12-06T02:45:37.454Z",
+  "budgets": {
+    "hostInitialJsBrotliMaxBytes": 81920,
+    "hostInitialJsGzipMaxBytes": 92160,
+    "hostMinLazyChunks": 1,
+    "hostFcpMaxMs": 250,
+    "hostLcpMaxMs": 300,
+    "hostClsMax": 0.01,
+    "hostTbtMaxMs": 50,
+    "hostInpMaxMs": 55,
+    "siteInitialJsGzipMaxBytes": 18432,
+    "siteFirstLoadTransferMaxBytes": 163840,
+    "siteFcpMaxMs": 250,
+    "siteLcpMaxMs": 300,
+    "siteClsMax": 0.01,
+    "siteTbtMaxMs": 50,
+    "siteInpMaxMs": 55
+  },
+  "passed": true,
+  "regressions": [],
+  "cssHygiene": {
+    "passed": true,
+    "issues": []
+  },
+  "host": {
+    "chunks": {
+      "entryJs": [
+        {
+          "path": "assets/index-Cx_XOfMW.js",
+          "rawBytes": 263197,
+          "gzipBytes": 82394,
+          "brotliBytes": 73326
+        }
+      ],
+      "entryCss": [
+        {
+          "path": "assets/style-r_AATyHo.css",
+          "rawBytes": 25801,
+          "gzipBytes": 5362,
+          "brotliBytes": 4712
+        }
+      ],
+      "lazyJs": [
+        {
+          "path": "assets/runtime-CGzNwCE0.js",
+          "rawBytes": 145903,
+          "gzipBytes": 42509,
+          "brotliBytes": 37284
+        }
+      ],
+      "initialJsRawBytes": 263197,
+      "initialJsGzipBytes": 82394,
+      "initialJsBrotliBytes": 73326,
+      "initialCssGzipBytes": 5362,
+      "lazyJsGzipBytes": 42509,
+      "chunkCount": 2
+    },
+    "load": {
+      "runs": 3,
+      "fcpMs": 32,
+      "lcpMs": 80,
+      "cls": 0,
+      "tbtMs": 0,
+      "readyMs": 603.37,
+      "firstLoadTransferBytes": 86924,
+      "firstLoadRequests": 5
+    },
+    "inp": {
+      "askToSwapMs": 12.2,
+      "buildCustomSwapMs": 15.8,
+      "selectPresetMs": 10.6,
+      "previewStaxNodeMs": 41.6,
+      "approveWalletSignMs": 7.4,
+      "expandZeroRemountMs": 7.8
+    },
+    "maxInpMs": 41.6
+  },
+  "site": {
+    "chunks": {
+      "entryJs": [
+        {
+          "path": "assets/index-DwhcTaP4.js",
+          "rawBytes": 53425,
+          "gzipBytes": 13648,
+          "brotliBytes": 11733
+        }
+      ],
+      "entryCss": [
+        {
+          "path": "assets/style-BiIEpYwX.css",
+          "rawBytes": 25844,
+          "gzipBytes": 5861,
+          "brotliBytes": 5165
+        }
+      ],
+      "lazyJs": [],
+      "initialJsRawBytes": 53425,
+      "initialJsGzipBytes": 13648,
+      "initialJsBrotliBytes": 11733,
+      "initialCssGzipBytes": 5861,
+      "lazyJsGzipBytes": 0,
+      "chunkCount": 1
+    },
+    "load": {
+      "runs": 3,
+      "fcpMs": 92,
+      "lcpMs": 92,
+      "cls": 0,
+      "tbtMs": 0,
+      "readyMs": 612.87,
+      "firstLoadTransferBytes": 109025,
+      "firstLoadRequests": 7
+    },
+    "inp": {
+      "themeToggleMs": 5.3,
+      "switchReelMs": 7.2,
+      "tamperSha384Ms": 9.1,
+      "contactFilterMs": 7.8
+    },
+    "maxInpMs": 9.1
+  }
+}

@@ -4,6 +4,8 @@ export interface SpecimenChapter {
   readonly title: string
   readonly subtitle: string
   readonly gif: string
+  readonly webm: string
+  readonly mp4: string
   readonly poster: string
   readonly sealed: boolean
   readonly durationLabel: string
@@ -31,6 +33,8 @@ export interface ContactFigure {
   readonly src: string
   readonly category: "paper" | "night" | "security" | "mobile"
   readonly resolution: string
+  readonly width: number
+  readonly height: number
   readonly sealed: boolean
 }
 
@@ -53,6 +57,8 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     title: "Ask to swap. Build an app just in time.",
     subtitle: "Install the verified published Swap app, or synthesize a custom one right inside the thread.",
     gif: "/media/jit-swap-flow.gif",
+    webm: "/media/jit-swap-flow.webm",
+    mp4: "/media/jit-swap-flow.mp4",
     poster: "/media/shot-jit-choice.png",
     sealed: false,
     durationLabel: "7.4s real capture",
@@ -69,6 +75,8 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     title: "Save locally. Seal and share with SHA-384.",
     subtitle: "Name your custom app, write it to your local VFS, and lock every byte into a verifiable link.",
     gif: "/media/save-and-share-seal.gif",
+    webm: "/media/save-and-share-seal.webm",
+    mp4: "/media/save-and-share-seal.mp4",
     poster: "/media/shot-sealed-shareable.png",
     sealed: true,
     durationLabel: "7.3s real capture",
@@ -85,6 +93,8 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     title: "Built-in local testnet. Zero real funds at risk.",
     subtitle: "Mint test ETH, switch between your local fork and Base, or reset state in one click.",
     gif: "/media/local-testnet-sandbox.gif",
+    webm: "/media/local-testnet-sandbox.webm",
+    mp4: "/media/local-testnet-sandbox.mp4",
     poster: "/media/shot-local-testnet.png",
     sealed: false,
     durationLabel: "7.3s real capture",
@@ -101,6 +111,8 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     title: "Refuse bad permissions. Block tampered bytes.",
     subtitle: "Risky approvals default to Cancel. Any 1-byte mismatch stops execution before anything runs.",
     gif: "/media/tamper-and-refuse.gif",
+    webm: "/media/tamper-and-refuse.webm",
+    mp4: "/media/tamper-and-refuse.mp4",
     poster: "/media/shot-tamper-blocked.png",
     sealed: true,
     durationLabel: "3.7s real capture",
@@ -117,6 +129,8 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     title: "Zero-remount Expand and bring-your-own agent.",
     subtitle: "Promote any live view full screen without losing input state, then pair Claude Code or Codex.",
     gif: "/media/night-expand-byoa.gif",
+    webm: "/media/night-expand-byoa.webm",
+    mp4: "/media/night-expand-byoa.mp4",
     poster: "/media/shot-creator-mcp-night.png",
     sealed: false,
     durationLabel: "6.8s real capture",
@@ -171,7 +185,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Zero protocol jargon, 3 controls, single focused composer on warm archival paper.",
     src: "/media/shot-second0-paper.png",
     category: "paper",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -181,7 +197,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Atomic 1-frame switch into deep mineral obsidian with soft emerald zenith light.",
     src: "/media/shot-second0-night.png",
     category: "night",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -191,7 +209,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Stax checks installed apps and offers Build a custom swap or Install Swap on local testnet.",
     src: "/media/shot-jit-choice.png",
     category: "paper",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -201,7 +221,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Segmented ETH presets, live slippage guard, and inspectable generated Effect source.",
     src: "/media/shot-jit-source.png",
     category: "paper",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -211,7 +233,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Real StaxNode fork preview rises from the composer slot while the stream dims softly above.",
     src: "/media/shot-approval-preview.png",
     category: "paper",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -221,7 +245,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Live local block height, +1 test ETH faucet, fork reset, and one-click Base toggle.",
     src: "/media/shot-local-testnet.png",
     category: "paper",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -231,7 +257,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "wills-swap 0.1.0 sealed with WebCrypto SHA-384 and marked by the 2px gilded Proof Line.",
     src: "/media/shot-sealed-shareable.png",
     category: "security",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: true,
   },
   {
@@ -241,7 +269,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Byte-verified published release with gilded Proof Line and zero trusted CDN dependency.",
     src: "/media/shot-published-swap.png",
     category: "security",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: true,
   },
   {
@@ -251,7 +281,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Recessed segmented controls, circular swap arrow bridge, and luminous ivory primary CTA.",
     src: "/media/shot-night-custom.png",
     category: "night",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -261,7 +293,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Full-balance USDC spend warnings flip Enter to Cancel and enforce Cmd+Enter + 600ms arm delay.",
     src: "/media/shot-risk-refusal.png",
     category: "security",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -271,7 +305,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "One altered byte blocks launch with a 2px rust rule and zero click-through bypass.",
     src: "/media/shot-tamper-blocked.png",
     category: "security",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -281,7 +317,9 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     caption: "Connect Claude Code, Codex, Antigravity, or CLI to build, verify, and publish Base apps.",
     src: "/media/shot-creator-mcp-night.png",
     category: "night",
-    resolution: "2240×1440 · 2x",
+    resolution: "1680×1080 · 2x",
+    width: 1680,
+    height: 1080,
     sealed: false,
   },
   {
@@ -292,6 +330,8 @@ export const CONTACT_SHEET: ReadonlyArray<ContactFigure> = [
     src: "/media/shot-mobile-390.png",
     category: "mobile",
     resolution: "780×1688 · 2x",
+    width: 780,
+    height: 1688,
     sealed: false,
   },
 ]

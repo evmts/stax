@@ -17,5 +17,6 @@ export default defineConfig({
     cssCodeSplit: false,
     target: "es2022",
     assetsInlineLimit: 0,
+    modulePreload: { polyfill: false },
   },
 })

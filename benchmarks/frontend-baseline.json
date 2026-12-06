@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "mode": "baseline",
+  "generatedAt": "2026-12-06T02:22:07.097Z",
+  "budgets": {
+    "hostInitialJsBrotliMaxBytes": 97280,
+    "hostInitialJsGzipMaxBytes": 112640,
+    "hostFcpMaxMs": 250,
+    "hostLcpMaxMs": 300,
+    "hostClsMax": 0.01,
+    "hostTbtMaxMs": 80,
+    "hostInpMaxMs": 50,
+    "siteInitialJsGzipMaxBytes": 18432,
+    "siteFirstLoadTransferMaxBytes": 430080,
+    "siteFcpMaxMs": 250,
+    "siteLcpMaxMs": 350,
+    "siteClsMax": 0.01,
+    "siteTbtMaxMs": 80,
+    "siteInpMaxMs": 50
+  },
+  "passed": true,
+  "regressions": [],
+  "cssHygiene": {
+    "passed": false,
+    "issues": [
+      "apps/host/src/theme.css: fixed SVG feTurbulence filter causes per-frame Retina rasterization",
+      "apps/host/src/theme.css: background-attachment:fixed forces main-thread scroll repaint",
+      "apps/host/src/theme.css: animating box-shadow triggers continuous paint invalidation",
+      "apps/host/src/theme.css: animating filter:blur forces per-frame software blur",
+      "apps/host/src/theme.css: blurring entire [inert] stream creates huge offscreen blur layer",
+      "apps/site/src/site.css: fixed SVG feTurbulence filter causes per-frame Retina rasterization",
+      "apps/site/src/site.css: background-attachment:fixed forces main-thread scroll repaint",
+      "apps/site/src/site.css: animating box-shadow triggers continuous paint invalidation"
+    ]
+  },
+  "host": {
+    "chunks": {
+      "entryJs": [
+        {
+          "path": "assets/index-D9ZuI5YO.js",
+          "rawBytes": 406557,
+          "gzipBytes": 123154,
+          "brotliBytes": 108070
+        }
+      ],
+      "entryCss": [
+        {
+          "path": "assets/style-8q0NQkdl.css",
+          "rawBytes": 26243,
+          "gzipBytes": 5575,
+          "brotliBytes": 4888
+        }
+      ],
+      "lazyJs": [],
+      "initialJsRawBytes": 406557,
+      "initialJsGzipBytes": 123154,
+      "initialJsBrotliBytes": 108070,
+      "initialCssGzipBytes": 5575,
+      "lazyJsGzipBytes": 0,
+      "chunkCount": 1
+    },
+    "load": {
+      "runs": 3,
+      "fcpMs": 52,
+      "lcpMs": 92,
+      "cls": 0,
+      "tbtMs": 0,
+      "readyMs": 641.91,
+      "firstLoadTransferBytes": 124716,
+      "firstLoadRequests": 6
+    },
+    "inp": {
+      "askToSwapMs": 149.54,
+      "buildCustomSwapMs": 65.91,
+      "selectPresetMs": 82.01,
+      "previewStaxNodeMs": 175.85,
+      "approveWalletSignMs": 49.71,
+      "expandZeroRemountMs": 222.22
+    },
+    "maxInpMs": 222.22
+  },
+  "site": {
+    "chunks": {
+      "entryJs": [
+        {
+          "path": "assets/index-DRV0Avfi.js",
+          "rawBytes": 49001,
+          "gzipBytes": 12563,
+          "brotliBytes": 10838
+        }
+      ],
+      "entryCss": [
+        {
+          "path": "assets/style-BAyK5ANd.css",
+          "rawBytes": 25473,
+          "gzipBytes": 5917,
+          "brotliBytes": 5219
+        }
+      ],
+      "lazyJs": [],
+      "initialJsRawBytes": 49001,
+      "initialJsGzipBytes": 12563,
+      "initialJsBrotliBytes": 10838,
+      "initialCssGzipBytes": 5917,
+      "lazyJsGzipBytes": 0,
+      "chunkCount": 1
+    },
+    "load": {
+      "runs": 3,
+      "fcpMs": 64,
+      "lcpMs": 128,
+      "cls": 0,
+      "tbtMs": 0,
+      "readyMs": 581.25,
+      "firstLoadTransferBytes": 3927364,
+      "firstLoadRequests": 11
+    },
+    "inp": {
+      "themeToggleMs": 142.55,
+      "switchReelMs": 58.54,
+      "tamperSha384Ms": 92.47,
+      "contactFilterMs": 182.84
+    },
+    "maxInpMs": 182.84
+  }
+}

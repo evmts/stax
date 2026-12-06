@@ -1,13 +1,13 @@
 import { Schema } from "effect"
 import { UiSchema } from "@effect/ui"
-import { generateCustomSwapSource, sanitizeAppSlug } from "./jit.ts"
+import { generateCustomSwapSource, sanitizeAppSlug } from "./jit-helpers.ts"
 import {
   INITIAL_PRACTICE_POOL,
   formatMicroToUsdc,
   formatWeiToEth,
   parseEthToWei,
   quoteEthForUsdcMicro,
-} from "./practice.ts"
+} from "./practice-math.ts"
 
 export const TOAST_THRESHOLD_MS = 300
 export const RISK_ARM_DELAY_MS = 600

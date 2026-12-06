@@ -1,0 +1,66 @@
+import type { EthAddress } from "@stax/core"
+
+export const WEI_PER_ETH = 1_000_000_000_000_000_000n
+export const MICRO_PER_USDC = 1_000_000n
+
+/**
+ * First-party local testnet pool state (integer base units only, zero floats).
+ * Initialized with 50 ETH / 142,500 USDC (~2,850 USDC/ETH) on the local Base fork.
+ */
+export interface PracticePoolState {
+  readonly ethReserveWei: bigint
+  readonly usdcReserveMicro: bigint
+  readonly userUsdcMicro: bigint
+  readonly nonce: number
+}
+
+export const INITIAL_PRACTICE_POOL: PracticePoolState = {
+  ethReserveWei: 50n * WEI_PER_ETH,
+  usdcReserveMicro: 142_500n * MICRO_PER_USDC,
+  userUsdcMicro: 0n,
+  nonce: 0,
+}
+
+export const PRACTICE_SWAP_CONTRACT: EthAddress = "0x2626664c2603336E57B271c5C0b26F421741e481"
+export const PRACTICE_TIP_CONTRACT: EthAddress = "0x3333333333333333333333333333333333333333"
+export const PRACTICE_ACCOUNT: EthAddress = "0x1111111111111111111111111111111111111111"
+
+/** Parse a user decimal ETH string cleanly into integer wei without IEEE-754 float math. */
+export function parseEthToWei(raw: string): bigint | null {
+  const trimmed = raw.trim()
+  if (!/^\d+(\.\d{0,18})?$/.test(trimmed)) return null
+  const [wholeStr, fracStr = ""] = trimmed.split(".")
+  const whole = BigInt(wholeStr || "0")
+  const fracPadded = fracStr.padEnd(18, "0")
+  const wei = whole * WEI_PER_ETH + BigInt(fracPadded)
+  return wei > 0n ? wei : null
+}
+
+export function formatWeiToEth(wei: bigint, decimals = 4): string {
+  const negative = wei < 0n
+  const abs = negative ? -wei : wei
+  const whole = abs / WEI_PER_ETH
+  const rem = abs % WEI_PER_ETH
+  const fracFull = rem.toString().padStart(18, "0")
+  const sliced = fracFull.slice(0, decimals).replace(/0+$/, "")
+  const body = sliced.length > 0 ? `${whole.toString()}.${sliced}` : whole.toString()
+  return negative ? `-${body}` : body
+}
+
+export function formatMicroToUsdc(micro: bigint): string {
+  const negative = micro < 0n
+  const abs = negative ? -micro : micro
+  const whole = abs / MICRO_PER_USDC
+  const cents = (abs % MICRO_PER_USDC) / 10_000n
+  const body = `${whole.toString()}.${cents.toString().padStart(2, "0")}`
+  return negative ? `-${body}` : body
+}
+
+/** Constant-product AMM quote (0.05% fee = 9995/10000) in integer base units. */
+export function quoteEthForUsdcMicro(amountInWei: bigint, pool: PracticePoolState): bigint {
+  if (amountInWei <= 0n || pool.ethReserveWei <= 0n || pool.usdcReserveMicro <= 0n) return 0n
+  const amountInWithFee = amountInWei * 9995n
+  const numerator = amountInWithFee * pool.usdcReserveMicro
+  const denominator = pool.ethReserveWei * 10000n + amountInWithFee
+  return numerator / denominator
+}

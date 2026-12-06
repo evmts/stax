@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Stax Backpressure Audit Report (98/100)</title>
+<title>Stax Backpressure Audit Report (99/100)</title>
 <style>
   :root,
   [data-theme="paper-dark"] {
@@ -202,9 +202,9 @@
         <h1>Stax Uphill Lighthouse Audit</h1>
         <div class="meta">
           <span>Repo: <code>evmts/stax</code></span>
-          <span>Commit: <code>1c5ad6f6ebeb</code></span>
-          <span>Generated: <code>2026-12-05T21:51:29.981Z</code></span>
-          <span>SHA-256: <code>4c88617c6c44</code></span>
+          <span>Commit: <code>0bc5fceaabd5</code></span>
+          <span>Generated: <code>2026-12-06T02:50:56.777Z</code></span>
+          <span>SHA-256: <code>362be40ae79e</code></span>
         </div>
       </div>
       <div class="actions">
@@ -216,11 +216,11 @@
 
     <section class="gauges" aria-label="Lighthouse category scores">
       <div class="gauge-card overall">
-        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 98 out of 100">
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 99 out of 100">
     <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
     <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
-      stroke-dasharray="276.5" stroke-dashoffset="5.5" transform="rotate(-90 54 54)"/>
-    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">98</text>
+      stroke-dasharray="276.5" stroke-dashoffset="2.8" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">99</text>
   </svg>
         <div class="gauge-title">Overall Stax</div>
         <div class="gauge-sub">6 categories</div>
@@ -262,11 +262,11 @@
         <div class="gauge-title">Security &amp; Trust Boundaries</div>
         <div class="gauge-sub">6 audits</div>
       </a><a class="gauge-card" href="#cat-footprint">
-        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 87 out of 100">
-    <circle cx="54" cy="54" r="44" fill="var(--tone-warn-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
-    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-warn)" stroke-width="7" stroke-linecap="round"
-      stroke-dasharray="276.5" stroke-dashoffset="35.9" transform="rotate(-90 54 54)"/>
-    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-warn)" class="mono">87</text>
+        <svg width="104" height="104" viewBox="0 0 108 108" role="img" aria-label="Score 91 out of 100">
+    <circle cx="54" cy="54" r="44" fill="var(--tone-pass-bg)" stroke="var(--gauge-track)" stroke-width="7"/>
+    <circle cx="54" cy="54" r="44" fill="none" stroke="var(--tone-pass)" stroke-width="7" stroke-linecap="round"
+      stroke-dasharray="276.5" stroke-dashoffset="24.9" transform="rotate(-90 54 54)"/>
+    <text x="54" y="61" text-anchor="middle" font-size="26" font-weight="600" fill="var(--tone-pass)" class="mono">91</text>
   </svg>
         <div class="gauge-title">Footprint &amp; Performance</div>
         <div class="gauge-sub">6 audits</div>
@@ -337,32 +337,44 @@
       <div class="bench-grid">
         <div class="mini-card">
           <div class="mini-label">SRI Hash (64 KB)</div>
-          <div class="mini-val mono">189.8 MB/s</div>
-          <div class="mini-sub mono">p95 0.9545 ms</div>
+          <div class="mini-val mono">201.1 MB/s</div>
+          <div class="mini-sub mono">p95 1.0271 ms</div>
         </div><div class="mini-card">
           <div class="mini-label">SRI Hash (1 MiB)</div>
-          <div class="mini-val mono">363 MB/s</div>
-          <div class="mini-sub mono">p95 5.0487 ms</div>
+          <div class="mini-val mono">258.2 MB/s</div>
+          <div class="mini-sub mono">p95 14.5907 ms</div>
         </div><div class="mini-card">
           <div class="mini-label">Verify Bytes (16 KB)</div>
-          <div class="mini-val mono">122 us</div>
-          <div class="mini-sub mono">p95 656 us</div>
+          <div class="mini-val mono">114.8 us</div>
+          <div class="mini-sub mono">p95 480.5 us</div>
         </div><div class="mini-card">
           <div class="mini-label">Node Read Router</div>
-          <div class="mini-val mono">40.6M op/s</div>
-          <div class="mini-sub mono">p50 0.0209 us</div>
+          <div class="mini-val mono">52.5M op/s</div>
+          <div class="mini-sub mono">p50 0.0148 us</div>
         </div><div class="mini-card">
           <div class="mini-label">ServiceRegistry</div>
-          <div class="mini-val mono">1157k op/s</div>
-          <div class="mini-sub mono">p50 0.5335 us</div>
+          <div class="mini-val mono">1750k op/s</div>
+          <div class="mini-sub mono">p50 0.3923 us</div>
         </div><div class="mini-card">
           <div class="mini-label">Code-Mode MCP</div>
-          <div class="mini-val mono">12.1125 ms</div>
-          <div class="mini-sub mono">p95 24.333 ms</div>
+          <div class="mini-val mono">4.3428 ms</div>
+          <div class="mini-sub mono">p95 14.4001 ms</div>
         </div><div class="mini-card">
           <div class="mini-label">Host Bundle (gz)</div>
-          <div class="mini-val mono">125.82 KiB</div>
+          <div class="mini-val mono">127.5 KiB</div>
           <div class="mini-sub mono">budget &lt;= 150 KiB</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Host Entry JS (br)</div>
+          <div class="mini-val mono">71.6 KiB</div>
+          <div class="mini-sub mono">FCP 32 ms · max INP 41.6 ms</div>
+        </div><div class="mini-card">
+          <div class="mini-label">Site First Load</div>
+          <div class="mini-val mono">106.5 KiB</div>
+          <div class="mini-sub mono">CLS 0 · max INP 9.1 ms</div>
+        </div><div class="mini-card">
+          <div class="mini-label">CSS Compositor</div>
+          <div class="mini-val mono">0 hazards</div>
+          <div class="mini-sub mono">GPU-only motion &amp; containment</div>
         </div>
       </div>
     </section>
@@ -375,7 +387,7 @@
         </div>
       </div>
       <ul class="opp-list">
-        <li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/mcp): 1902 -&gt; 700 (packages/mcp/src/server.ts (1902 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/services): 1249 -&gt; 700 (packages/services/src/sqlite-sync.ts (1249 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (apps/host): 1537 -&gt; 700 (apps/host/src/model.ts (1537 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (apps/site): 1037 -&gt; 700 (apps/site/src/main.ts (1037 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+67 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>bench-mcp-run-p95-ms: 24.33 -&gt; 10 (Code-Mode MCP run cell p50=12.1125ms p95=24.333ms)</code> <span class="mono" style="color:var(--tone-warn)">(+36 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/integrity): 734 -&gt; 700 (packages/integrity/src/vite-plugin.ts (734 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+7 pts)</span></li>
+        <li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/mcp): 1923 -&gt; 700 (packages/mcp/src/server.ts (1923 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/services): 1249 -&gt; 700 (packages/services/src/sqlite-sync.ts (1249 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (apps/host): 1537 -&gt; 700 (apps/host/src/model.ts (1537 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (apps/site): 1268 -&gt; 700 (apps/site/src/main.ts (1268 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+100 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>bench-mcp-run-p95-ms: 14.4 -&gt; 10 (Code-Mode MCP run cell p50=4.3428ms p95=14.4001ms)</code> <span class="mono" style="color:var(--tone-warn)">(+11 pts)</span></li><li><strong>Footprint &amp; Performance</strong> · <code>max-source-file-lines (packages/integrity): 734 -&gt; 700 (packages/integrity/src/vite-plugin.ts (734 lines))</code> <span class="mono" style="color:var(--tone-warn)">(+7 pts)</span></li>
       </ul>
     </section>
 
@@ -590,7 +602,7 @@
               <td><code>pass</code></td>
               <td><code>pass</code></td>
               <td class="status-pass mono">100</td>
-              <td style="color:var(--ink-muted)">121 files scanned, 0 credential patterns</td>
+              <td style="color:var(--ink-muted)">132 files scanned, 0 credential patterns</td>
             </tr><tr>
               <td><code>no-host-paths</code></td>
               <td><code>repo</code></td>
@@ -637,7 +649,7 @@
           <h2>Footprint &amp; Performance</h2>
           <p class="sub">Keep built host bundle gzip size under 150 KB, benchmark latency budgets green, and source files compact and modular.</p>
         </div>
-        <span class="pill pill-warn mono">87/100</span>
+        <span class="pill pill-pass mono">91/100</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -669,7 +681,7 @@
             </tr><tr>
               <td><code>pkg-source-bytes</code></td>
               <td><code>packages/mcp</code></td>
-              <td><code>92.22kB</code></td>
+              <td><code>92.74kB</code></td>
               <td><code>180kB</code></td>
               <td class="status-pass mono">100</td>
               <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
@@ -697,14 +709,14 @@
             </tr><tr>
               <td><code>pkg-source-bytes</code></td>
               <td><code>apps/host</code></td>
-              <td><code>150.38kB</code></td>
+              <td><code>156.61kB</code></td>
               <td><code>180kB</code></td>
               <td class="status-pass mono">100</td>
               <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
             </tr><tr>
               <td><code>pkg-source-bytes</code></td>
               <td><code>apps/site</code></td>
-              <td><code>62.85kB</code></td>
+              <td><code>73.42kB</code></td>
               <td><code>180kB</code></td>
               <td class="status-pass mono">100</td>
               <td style="color:var(--ink-muted)">Keep each package's non-test production source cohesive and bounded (target &lt;= 180kB).</td>
@@ -732,10 +744,10 @@
             </tr><tr>
               <td><code>max-source-file-lines</code></td>
               <td><code>packages/mcp</code></td>
-              <td><code>1902</code></td>
+              <td><code>1923</code></td>
               <td><code>700</code></td>
               <td class="status-fail mono">0</td>
-              <td style="color:var(--ink-muted)">packages/mcp/src/server.ts (1902 lines)</td>
+              <td style="color:var(--ink-muted)">packages/mcp/src/server.ts (1923 lines)</td>
             </tr><tr>
               <td><code>max-source-file-lines</code></td>
               <td><code>packages/node</code></td>
@@ -767,10 +779,10 @@
             </tr><tr>
               <td><code>max-source-file-lines</code></td>
               <td><code>apps/site</code></td>
-              <td><code>1037</code></td>
+              <td><code>1268</code></td>
               <td><code>700</code></td>
-              <td class="status-fail mono">33</td>
-              <td style="color:var(--ink-muted)">apps/site/src/main.ts (1037 lines)</td>
+              <td class="status-fail mono">0</td>
+              <td style="color:var(--ink-muted)">apps/site/src/main.ts (1268 lines)</td>
             </tr><tr>
               <td><code>max-source-file-lines</code></td>
               <td><code>infra</code></td>
@@ -781,31 +793,31 @@
             </tr><tr>
               <td><code>host-dist-gzip-bytes</code></td>
               <td><code>repo</code></td>
-              <td><code>128.73kB</code></td>
+              <td><code>130.26kB</code></td>
               <td><code>150kB</code></td>
               <td class="status-pass mono">100</td>
-              <td style="color:var(--ink-muted)">2 built asset(s), 432.80kB raw -&gt; 128.73kB gz</td>
+              <td style="color:var(--ink-muted)">3 built asset(s), 434.90kB raw -&gt; 130.26kB gz</td>
             </tr><tr>
               <td><code>bench-regression-gate</code></td>
               <td><code>repo</code></td>
               <td><code>pass</code></td>
               <td><code>pass</code></td>
               <td class="status-pass mono">100</td>
-              <td style="color:var(--ink-muted)">all budgets passed (40603296 routeNodeRead op/s, verify p95=656us)</td>
+              <td style="color:var(--ink-muted)">all budgets passed (52451278 routeNodeRead op/s, verify p95=480.5us)</td>
             </tr><tr>
               <td><code>bench-verify-sri-p95-us</code></td>
               <td><code>repo</code></td>
-              <td><code>656</code></td>
+              <td><code>481</code></td>
               <td><code>3000</code></td>
               <td class="status-pass mono">100</td>
-              <td style="color:var(--ink-muted)">16 KiB SHA-384 verifyResourceBytes p50=122us p95=656us</td>
+              <td style="color:var(--ink-muted)">16 KiB SHA-384 verifyResourceBytes p50=114.8us p95=480.5us</td>
             </tr><tr>
               <td><code>bench-mcp-run-p95-ms</code></td>
               <td><code>repo</code></td>
-              <td><code>24.33</code></td>
+              <td><code>14.4</code></td>
               <td><code>10</code></td>
-              <td class="status-warn mono">64</td>
-              <td style="color:var(--ink-muted)">Code-Mode MCP run cell p50=12.1125ms p95=24.333ms</td>
+              <td class="status-warn mono">89</td>
+              <td style="color:var(--ink-muted)">Code-Mode MCP run cell p50=4.3428ms p95=14.4001ms</td>
             </tr>
           </tbody>
         </table>

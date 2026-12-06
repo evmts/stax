@@ -134,12 +134,14 @@
 }
 
 @keyframes folio-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--accent-ring);
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
   }
-  55% {
-    box-shadow: 0 0 0 4px transparent;
+  70%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
   }
 }
 
@@ -198,6 +200,11 @@ button {
 img {
   display: block;
   max-width: 100%;
+  height: auto;
+}
+
+picture {
+  display: block;
 }
 
 :focus-visible {
@@ -218,19 +225,10 @@ img {
   min-height: 100vh;
   background-color: var(--ground);
   background-image: var(--ground-glow);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: 100% 900px;
   color: var(--ink);
   overflow-x: clip;
-}
-
-.folio-page::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: var(--grain-opacity);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 .folio-container {
@@ -251,8 +249,8 @@ img {
   z-index: 50;
   height: 54px;
   background: var(--ground-translucent);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
   border-bottom: 1px solid var(--line);
 }
 
@@ -500,27 +498,43 @@ img {
 }
 
 .folio-dot {
+  position: relative;
+  flex-shrink: 0;
   width: 7px;
   height: 7px;
   border-radius: 999px;
   background: var(--accent);
+}
+
+.folio-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--accent);
   animation: folio-pulse 2.6s var(--ease) infinite;
+  will-change: transform, opacity;
 }
 
 .folio-dot.gold {
   background: var(--gold);
-  animation: none;
   box-shadow: 0 0 8px var(--gold-glow);
+}
+
+.folio-dot.gold::after,
+.folio-dot.danger::after {
+  display: none;
 }
 
 .folio-dot.danger {
   background: var(--danger);
-  animation: none;
 }
 
 .folio-section {
   padding: 96px 0;
   border-top: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 760px;
 }
 
 .folio-h2 {
@@ -549,7 +563,8 @@ img {
   background: var(--surface);
   box-shadow: var(--shadow-plate);
   overflow: hidden;
-  transition: transform 280ms var(--spring), box-shadow 260ms var(--ease);
+  contain: layout style;
+  transition: transform 240ms var(--spring), box-shadow 220ms var(--ease);
 }
 
 .folio-plate[data-sealed="true"]::before {
@@ -750,6 +765,7 @@ img {
 .hero-mobile-inset img {
   border-radius: 16px;
   width: 100%;
+  height: auto;
   border: 1px solid var(--line);
 }
 
@@ -866,12 +882,35 @@ img {
 .theater-gif-wrap {
   background: var(--surface-subtle);
   position: relative;
+  aspect-ratio: 14 / 9;
+  overflow: hidden;
 }
 
-.theater-gif-wrap img {
+.theater-gif-wrap img,
+.theater-gif-wrap video,
+.folio-plate-video {
   width: 100%;
   height: auto;
   display: block;
+}
+
+.theater-poster-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+  z-index: 0;
+}
+
+.theater-gif-wrap video {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
 }
 
 .theater-beats {
@@ -1246,6 +1285,8 @@ img {
 .darkroom-band {
   position: relative;
   z-index: 1;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 660px;
   background-color: #0a100f;
   background-image: radial-gradient(
     ellipse 75% 55% at 50% 0%,
@@ -1342,7 +1383,12 @@ img {
   background: var(--surface);
   box-shadow: var(--shadow-plate);
   overflow: hidden;
-  transition: transform 220ms var(--spring), box-shadow 220ms var(--ease);
+  contain: layout style;
+  transition: transform 200ms var(--spring), box-shadow 200ms var(--ease);
+}
+
+.contact-card[hidden] {
+  display: none;
 }
 
 .contact-card:hover {
@@ -1367,6 +1413,12 @@ img {
   background: var(--surface-subtle);
   overflow: hidden;
   border-bottom: 1px solid var(--line);
+}
+
+.contact-thumb picture {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .contact-thumb img {
@@ -1461,15 +1513,13 @@ img {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(10, 16, 15, 0.86);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(10, 16, 15, 0.94);
   display: flex;
   flex-direction: column;
   padding: 20px 28px 24px;
   gap: 14px;
   color: #f1ece1;
-  animation: folio-lightbox-in 180ms var(--spring) both;
+  animation: folio-lightbox-in 160ms var(--spring) both;
 }
 
 .lightbox-backdrop[hidden] {

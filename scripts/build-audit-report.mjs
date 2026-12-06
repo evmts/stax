@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, "..")
 const UPHILL_YAML = path.join(ROOT, ".agents/uphill/uphill.yaml")
 const BENCH_JSON = path.join(ROOT, "benchmarks/latest.json")
+const FRONTEND_BENCH_JSON = path.join(ROOT, "benchmarks/frontend-latest.json")
 const OUT_DIR = path.join(ROOT, "apps/host/public/audit")
 
 function parseUphillYaml(text) {
@@ -224,6 +225,15 @@ function readBenchmarkSummary() {
   }
 }
 
+function readFrontendBenchmarkSummary() {
+  if (!fs.existsSync(FRONTEND_BENCH_JSON)) return null
+  try {
+    return JSON.parse(fs.readFileSync(FRONTEND_BENCH_JSON, "utf8"))
+  } catch {
+    return null
+  }
+}
+
 function resolveTrustProvenance() {
   const actor = (process.env.SMITHERS_ACTOR || process.env.GITHUB_ACTOR || "local-contributor").trim()
   const maintainers = (process.env.SMITHERS_MAINTAINERS || "roninjin10")
@@ -353,6 +363,7 @@ opportunities.sort((a, b) => b.gain - a.gain || a.category.localeCompare(b.categ
 const commitSha = detectCommitSha()
 const leanProofs = collectLeanProofs()
 const benchmarks = readBenchmarkSummary()
+const frontendBench = readFrontendBenchmarkSummary()
 const trust = resolveTrustProvenance()
 const generatedAt = new Date().toISOString()
 
@@ -373,6 +384,15 @@ const report = {
         passed: benchmarks.passed,
         generatedAt: benchmarks.generatedAt,
         metrics: benchmarks.benchmarks,
+      }
+    : null,
+  frontendBenchmarks: frontendBench
+    ? {
+        passed: frontendBench.passed,
+        generatedAt: frontendBench.generatedAt,
+        host: frontendBench.host,
+        site: frontendBench.site,
+        cssHygiene: frontendBench.cssHygiene,
       }
     : null,
   categories,
@@ -455,6 +475,25 @@ function renderBenchCards() {
       val: b["host/bundleSize"]?.built ? `${b["host/bundleSize"].gzipKb} KiB` : "unbuilt",
       sub: `budget <= ${Math.round((b["host/bundleSize"]?.budgetGzipBytes ?? 153600) / 1024)} KiB`,
     },
+    ...(report.frontendBenchmarks
+      ? [
+          {
+            label: "Host Entry JS (br)",
+            val: `${(report.frontendBenchmarks.host.chunks.initialJsBrotliBytes / 1024).toFixed(1)} KiB`,
+            sub: `FCP ${report.frontendBenchmarks.host.load.fcpMs} ms · max INP ${report.frontendBenchmarks.host.maxInpMs} ms`,
+          },
+          {
+            label: "Site First Load",
+            val: `${(report.frontendBenchmarks.site.load.firstLoadTransferBytes / 1024).toFixed(1)} KiB`,
+            sub: `CLS ${report.frontendBenchmarks.site.load.cls} · max INP ${report.frontendBenchmarks.site.maxInpMs} ms`,
+          },
+          {
+            label: "CSS Compositor",
+            val: report.frontendBenchmarks.cssHygiene.passed ? "0 hazards" : "FAIL",
+            sub: "GPU-only motion & containment",
+          },
+        ]
+      : []),
   ]
   return `
     <section class="panel">
