@@ -207,6 +207,7 @@ export interface TraceCallFrameModel {
   readonly callType: "CALL" | "STATICCALL" | "DELEGATECALL"
   readonly contractAddress: string
   readonly contractName: string
+  readonly contractShort?: string
   readonly functionName: string
   readonly selector?: string
   readonly argsPreview: string
@@ -246,8 +247,10 @@ export interface FullSimulationTraceModel {
   readonly gasCostEth?: string
   readonly from: string
   readonly fromLabel: string
+  readonly senderNonce?: number
   readonly to: string
   readonly toLabel: string
+  readonly toSymbol?: string
   readonly toVerified: boolean
   readonly toProtocol: string
   readonly valueWei: string
@@ -686,8 +689,11 @@ export interface Recommendation {
 export function deriveRecommendation(model: HostModel): Recommendation | null {
   if (model.integrityStatus === "blocked") return null
   if (model.composerSheet !== "none" || model.walletDrawerOpen) return null
+  if (model.agentTyping) return null
   if (model.mode === "normal") {
+    if (model.chat.at(-1)?.role === "agent") return null
     if (model.firstRun === "fresh") {
+      if (model.chat.length > 0) return null
       return {
         leadText: "Try a swap on your local testnet.",
         buttonLabel: "Ask to swap",
@@ -720,7 +726,7 @@ export function deriveRecommendation(model: HostModel): Recommendation | null {
         kind: "risk",
       }
     }
-    if (model.firstRun === "refused") {
+    if (model.firstRun === "refused" && !model.agentConnected) {
       return {
         leadText: "Your own coding agent can build apps here too.",
         buttonLabel: "Connect an agent",
@@ -1299,7 +1305,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       if (hasCard) return nextBase
       return appendSystemLine(
         nextBase,
-        `Built a custom swap app just in time with quick ETH presets and a ${(model.customSlippageBps / 100).toFixed(1)}% slippage guard. ${model.network === "local-testnet" ? `Running on your local testnet with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} test ETH.` : "Running against Base."}`,
+        `Built a custom swap app with quick ETH presets and a slippage guard. ${model.network === "local-testnet" ? `It runs on your local testnet with ${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} test ETH.` : "It runs against Base."}`,
         { cardFrameId: "custom-swap-main" },
       )
     }
@@ -1719,7 +1725,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         title: "Transaction Simulator",
         uri: "stax://local/simulator",
         collapsed: false,
-        versionLabel: "Base fork",
+        versionLabel: "Local testnet",
       }
       const stream = activeStream(model)
       const alreadyInChat = stream.some((e) => e.cardFrameId === "simulator-main")
@@ -1808,7 +1814,17 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         const delta = Number(arg) || 1
         const curIdx = Math.max(0, frames.findIndex((f) => f.id === sim.selectedFrameId))
         const nextFrame = frames[Math.max(0, Math.min(frames.length - 1, curIdx + delta))]
-        return nextFrame ? { ...model, simulator: { ...sim, activeTab: "trace", selectedFrameId: nextFrame.id } } : model
+        return nextFrame
+          ? {
+              ...model,
+              simulator: {
+                ...sim,
+                activeTab: "trace",
+                selectedFrameId: nextFrame.id,
+                expandedFrameId: sim.expandedFrameId ? nextFrame.id : "",
+              },
+            }
+          : model
       }
       if (op === "error") {
         const failing = [...(sim.trace?.callTrace ?? [])].reverse().find((f) => !f.succeeded)
@@ -1993,6 +2009,11 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       const frames = msg.trace.callTrace ?? []
       const deepestFail = !msg.trace.succeeded ? [...frames].reverse().find((f) => !f.succeeded) : undefined
       const defaultSelected = deepestFail?.id ?? frames[0]?.id ?? "call-0"
+      const autoExpand = deepestFail
+        ? deepestFail.id
+        : model.maximizedFrameId === "simulator-main"
+          ? defaultSelected
+          : ""
       return {
         ...model,
         simulator: {
@@ -2002,7 +2023,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           decodedPreview: msg.trace.decodedCall,
           whatsAbiPreview: msg.trace.whatsAbi,
           selectedFrameId: defaultSelected,
-          expandedFrameId: deepestFail ? deepestFail.id : "",
+          expandedFrameId: autoExpand,
           activeTab: deepestFail ? "trace" : model.simulator.activeTab,
           errorText: "",
         },
@@ -2144,7 +2165,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           succeeded: true,
           funds: "practice",
           kind: "risky-approval",
-          warningText: "This lets 0x3f...9a2c take all of your USDC at any time. You receive nothing.",
+          warningText: "This lets 0x3f91\u20269a2c take all of your USDC at any time. You receive nothing.",
           provenanceLine: "Ran on this computer before signing.",
           armedAtMs: msg.nowMs,
         },
@@ -2363,10 +2384,21 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         return { ...model, lastPolicyError: `FrameNotFound: ${msg.frameId}` }
       }
       // Preserves `model.frames` reference & mountKeys verbatim -> zero remount!
+      const autoExpandSim =
+        msg.frameId === "simulator-main" && !model.simulator.expandedFrameId
+          ? {
+              ...model.simulator,
+              expandedFrameId:
+                model.simulator.selectedFrameId ||
+                model.simulator.trace?.callTrace?.[0]?.id ||
+                "call-0",
+            }
+          : model.simulator
       return {
         ...model,
         maximizedFrameId: msg.frameId,
         stageRailOpen: model.mode === "creator",
+        simulator: autoExpandSim,
         lastPolicyError: "",
       }
 
@@ -2466,7 +2498,11 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
 
     case "ToggleMcpSheet":
-      return { ...model, mcpSheetOpen: msg.open }
+      return {
+        ...model,
+        mcpSheetOpen: false,
+        composerSheet: msg.open ? "agent" : model.composerSheet === "agent" ? "none" : model.composerSheet,
+      }
 
     case "UpdateGreenfield":
       return { ...model, greenfield: msg.status }

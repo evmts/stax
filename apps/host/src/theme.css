@@ -35,6 +35,12 @@
   --kbd-border: rgba(255, 255, 255, 0.22);
   --kbd-muted-bg: rgba(25, 22, 18, 0.045);
   --kbd-muted-border: rgba(25, 22, 18, 0.12);
+  --seg-on: #fffefb;
+  --seg-shadow: 0 1px 2px rgba(25, 22, 18, 0.08);
+  --flame-0: #2b2621;
+  --flame-1: #453e36;
+  --flame-2: #5d554c;
+  --flame-fg: #fffefb;
 }
 
 [data-theme="paper-dark"] {
@@ -69,6 +75,12 @@
   --kbd-border: rgba(11, 13, 12, 0.24);
   --kbd-muted-bg: rgba(241, 236, 225, 0.065);
   --kbd-muted-border: rgba(241, 236, 225, 0.14);
+  --seg-on: #2b302e;
+  --seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --flame-0: #333a37;
+  --flame-1: #282e2c;
+  --flame-2: #202523;
+  --flame-fg: #f1ece1;
 }
 
 html:has(.stax-shell[data-theme="paper-dark"]),
@@ -233,6 +245,15 @@ html:has(.stax-shell[data-theme="paper-dark"]) body {
   }
 }
 
+@keyframes stax-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+
 /* ==========================================================================
    Base Reset
    ========================================================================== */
@@ -345,7 +366,7 @@ button {
   transform: scale(0.97);
 }
 
-/* Centered pyramid stack (8 / 12 / 16px, widest at bottom — reads as a stack, NEVER a hamburger!) */
+/* Centered pyramid stack (8 / 12 / 16px, integer 2px bars pixel-snapped at 1x) */
 .stax-brand-mark {
   display: inline-flex;
   flex-direction: column;
@@ -353,13 +374,14 @@ button {
   justify-content: center;
   gap: 2px;
   width: 16px;
-  height: 14px;
+  height: 10px;
   flex-shrink: 0;
+  transform: translateY(1px);
 }
 
 .stax-brand-mark > span {
   display: block;
-  height: 2.5px;
+  height: 2px;
   border-radius: 1px;
   background: var(--ink);
   transition: transform 200ms var(--spring), opacity 160ms var(--ease);
@@ -367,12 +389,12 @@ button {
 
 .stax-brand-mark > span:nth-child(1) {
   width: 8px;
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
 .stax-brand-mark > span:nth-child(2) {
   width: 12px;
-  opacity: 0.75;
+  opacity: 0.7;
 }
 
 .stax-brand-mark > span:nth-child(3) {
@@ -400,13 +422,26 @@ button {
   flex: 1;
 }
 
+.stax-wallet-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 10px;
+  border-radius: 999px;
+  background: var(--well);
+}
+
+.stax-wallet-group:not(:has(.stax-top-bal)) {
+  padding-left: 0;
+  background: transparent;
+}
+
 .stax-top-bal {
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
-  color: var(--faint);
-  padding: 0 2px;
+  color: var(--muted);
 }
 
 .stax-top-chip {
@@ -446,8 +481,6 @@ button {
   border-radius: 999px;
   display: inline-grid;
   place-items: center;
-  font-size: 14px;
-  line-height: 1;
   color: var(--muted);
   transition: transform 140ms var(--spring);
 }
@@ -459,6 +492,20 @@ button {
 
 .stax-theme-btn:active {
   transform: scale(0.94);
+}
+
+.stax-theme-disc {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  transition: transform 200ms var(--spring);
+}
+
+[data-theme="paper-dark"] .stax-theme-disc {
+  transform: rotate(180deg);
 }
 
 /* Status dots: static by default; pulse ONLY when streaming */
@@ -511,19 +558,19 @@ button {
    Second-0 Quiet Arrival (Snappy 340ms choreography)
    ========================================================================== */
 .stax-opening {
-  margin-top: max(16vh, 68px);
+  margin-top: max(21vh, 84px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .stax-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(32px, 4.3vw, 42px);
-  line-height: 1.12;
+  font-size: clamp(36px, 5.2vw, 50px);
+  line-height: 1.07;
   font-weight: 400;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   text-wrap: balance;
   color: var(--ink);
   animation: stax-opening-in 260ms var(--spring) both;
@@ -540,11 +587,13 @@ button {
   animation: stax-opening-in 260ms var(--spring) 45ms both;
 }
 
-.stax-opening .stax-rec-row {
+.stax-opening .stax-composer-dock {
+  margin-top: 8px;
   animation: stax-opening-in 260ms var(--spring) 85ms both;
 }
 
-.stax-opening .stax-composer-dock {
+.stax-opening .stax-rec-row {
+  margin-top: 2px;
   animation: stax-opening-in 280ms var(--spring) 120ms both;
 }
 
@@ -689,7 +738,7 @@ button {
 }
 
 .stax-stream[inert] {
-  opacity: 0.22;
+  opacity: 0.5;
 }
 
 .stax-timeline {
@@ -745,6 +794,10 @@ button {
   border-left-color: var(--danger);
 }
 
+.stax-turn[data-role="system"] + .stax-turn[data-role="system"] {
+  margin-top: -12px;
+}
+
 .stax-turn[data-role="system"] .stax-choice-row,
 .stax-turn[data-role="system"] .stax-details,
 .stax-turn[data-role="system"] .stax-share-box {
@@ -768,8 +821,8 @@ button {
 .stax-agent-turn {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 2px 0;
+  gap: 4px;
+  padding: 4px 0 2px;
   max-width: 64ch;
   contain: layout style;
 }
@@ -780,8 +833,8 @@ button {
   gap: 7px;
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
-  color: var(--ink);
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .stax-agent-body {
@@ -805,7 +858,8 @@ button {
 .stax-inline-code {
   font-family: var(--font-mono);
   font-size: 13px;
-  padding: 1px 5px;
+  padding: 0 4px;
+  margin: 0 1px;
   border-radius: var(--r-tag);
   background: var(--well);
   color: var(--ink);
@@ -905,19 +959,20 @@ button {
   animation: stax-card-materialize 260ms var(--spring) both;
 }
 
-/* Provenance Left Spine on JIT & Saved Custom Apps */
+/* Provenance Left Spine on JIT & Saved Custom Apps (inset 12px from corners so spine stays straight!) */
 .stax-frame-shell[data-provenance="jit"]::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 12px;
+  bottom: 12px;
   left: 0;
   width: 2px;
+  border-radius: 0 2px 2px 0;
   pointer-events: none;
   background: repeating-linear-gradient(
     to bottom,
-    var(--faint) 0 5px,
-    transparent 5px 9px
+    var(--line-strong) 0 3px,
+    transparent 3px 6px
   );
   transform-origin: top center;
   animation: stax-spine-draw 280ms var(--spring) both;
@@ -926,10 +981,11 @@ button {
 .stax-frame-shell[data-provenance="saved"]::after {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 12px;
+  bottom: 12px;
   left: 0;
   width: 2px;
+  border-radius: 0 2px 2px 0;
   pointer-events: none;
   background: var(--ink);
   transform-origin: top center;
@@ -978,9 +1034,22 @@ button {
   overflow: hidden;
 }
 
+.stax-frame-shell[data-kind="simulator"][data-maximized="true"] {
+  overflow: hidden;
+  padding: 12px 20px 16px;
+  display: flex;
+  flex-direction: column;
+}
+
 .stax-frame-shell[data-kind="simulator"][data-maximized="true"] .stax-frame-inner {
   max-width: 1220px;
-  margin-top: 4px;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .stax-frame-shell[data-maximized="true"][data-verified-chain="true"] .stax-frame-inner::before {
@@ -1097,14 +1166,15 @@ button {
 .stax-delta-figure-wrap {
   display: inline-flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 
 .stax-delta-sign {
-  font-size: 24px;
-  line-height: 30px;
-  font-weight: 500;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
   color: var(--ink);
 }
 
@@ -1230,10 +1300,10 @@ button {
 
 .stax-chip-btn[aria-pressed="true"],
 .stax-client-tab[aria-current="true"] {
-  background: var(--surface);
+  background: var(--seg-on);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(25, 22, 18, 0.08);
+  box-shadow: var(--seg-shadow);
 }
 
 .stax-choice-row {
@@ -1253,13 +1323,14 @@ button {
 .stax-source-box {
   margin: 0;
   padding: 12px 14px;
+  max-height: 176px;
+  overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--r-ctl);
   background: var(--well);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
-  overflow-x: auto;
   white-space: pre;
   color: var(--ink);
   animation: stax-turn-in 180ms var(--spring) both;
@@ -1334,6 +1405,17 @@ button {
   pointer-events: none;
 }
 
+.stax-composer-dock:has(.stax-approval-sheet)::before {
+  content: "";
+  position: fixed;
+  inset: 48px 0 0;
+  z-index: -1;
+  background: var(--ground);
+  opacity: 0.9;
+  pointer-events: none;
+  animation: stax-scrim-in 180ms var(--ease) both;
+}
+
 .stax-composer-inner {
   width: 100%;
   max-width: 680px;
@@ -1383,9 +1465,7 @@ button {
 }
 
 .stax-composer-box:focus-within {
-  box-shadow:
-    0 0 0 1.5px var(--accent),
-    0 14px 32px -16px rgba(25, 22, 18, 0.24);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft);
 }
 
 .stax-composer-input {
@@ -1474,7 +1554,7 @@ button {
   font-weight: 600;
 }
 
-/* Approval, Network, Save & Agent Sheets — Lift surface + 2px Spine + Sticky Footer */
+/* Approval, Network, Save & Agent Sheets — Lift surface + Straight 2px ::before Spine + Sticky Footer */
 .stax-approval-sheet {
   position: relative;
   background: var(--lift);
@@ -1490,16 +1570,28 @@ button {
   animation: stax-sheet-rise 220ms var(--spring) both;
 }
 
-.stax-approval-sheet[data-tone="clear"] {
-  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--accent);
+.stax-approval-sheet[data-tone]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+  pointer-events: none;
 }
 
-.stax-approval-sheet[data-tone="real"] {
-  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--gold);
+.stax-approval-sheet[data-tone="real"]::before {
+  background: var(--gold);
 }
 
-.stax-approval-sheet[data-tone="danger"] {
-  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--danger);
+.stax-approval-sheet[data-tone="danger"]::before {
+  background: var(--danger);
+}
+
+.stax-approval-sheet[data-tone="plain"]::before {
+  background: var(--line-strong);
 }
 
 .stax-sheet-scroll {
@@ -1515,6 +1607,14 @@ button {
   flex-shrink: 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+
+.stax-sheet-footer .stax-sheet-prov {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stax-sheet-head {
@@ -1525,6 +1625,10 @@ button {
   line-height: 16px;
   font-weight: 600;
   color: var(--muted);
+}
+
+.stax-approval-sheet[data-tone="danger"] .stax-sheet-head {
+  color: var(--danger);
 }
 
 .stax-sheet-dot {
@@ -1543,6 +1647,10 @@ button {
   background: var(--danger);
 }
 
+.stax-sheet-dot[data-tone="plain"] {
+  background: var(--faint);
+}
+
 .stax-sheet-meta {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1556,6 +1664,40 @@ button {
   color: var(--ink);
 }
 
+.stax-protect-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.stax-code-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stax-code-inline-row .stax-code-line {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  padding: 7px 10px;
+}
+
+.stax-code-inline-row .stax-secondary-btn {
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.stax-sheet-name-input {
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: var(--r-tag) var(--r-tag) 0 0;
+}
+
 .stax-sheet-prov {
   font-size: 12px;
   color: var(--faint);
@@ -1564,10 +1706,16 @@ button {
 .stax-danger-verdict {
   margin: 2px 0 0;
   font-family: var(--font-serif);
-  font-size: 20px;
-  line-height: 26px;
+  font-size: 22px;
+  line-height: 28px;
   letter-spacing: -0.015em;
+  text-wrap: balance;
   color: var(--danger);
+}
+
+.stax-approval-sheet[data-tone="danger"] .stax-figure {
+  font-size: 17px;
+  line-height: 24px;
 }
 
 .stax-sheet-trace-bar {
@@ -1580,14 +1728,43 @@ button {
 .stax-sheet-trace-toggle {
   padding-left: 0;
   color: var(--ink);
+  gap: 7px;
+}
+
+.stax-chev {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 140ms var(--ease);
+  flex-shrink: 0;
+}
+
+.stax-sheet-trace-toggle[aria-expanded="true"] .stax-chev {
+  transform: rotate(45deg);
 }
 
 .stax-approval-trace-scroll {
   border-top: 1px solid var(--line);
-  padding-top: 6px;
+  padding-top: 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.stax-approval-trace-scroll .stax-trace-tabbar,
+.stax-approval-trace-scroll .stax-ledger {
+  padding-inline: 0;
+}
+
+.stax-approval-trace-scroll .stax-trace-tab-btn:first-child {
+  padding-left: 0;
+}
+
+.stax-approval-trace-scroll .stax-trace-tab-btn:first-child::after {
+  left: 0;
 }
 
 .stax-danger-text {
@@ -1623,27 +1800,31 @@ button {
 .stax-sim-studio {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "verdict" "main";
+  grid-template-areas: "presets" "verdict" "main";
   padding: 0;
   gap: 0;
   min-width: 0;
 }
 
 .stax-sim-studio[data-expanded="true"] {
+  flex: 1 1 auto;
+  min-height: 0;
   grid-template-columns: minmax(0, 1fr) 288px;
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     "verdict verdict"
     "main rail";
   align-items: stretch;
+  overflow: hidden;
 }
 
-/* Full-Width Verdict Band */
+/* Full-Width Verdict Band (aligned on single 16px left edge) */
 .stax-verdict {
   grid-area: verdict;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 20px 14px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
@@ -1657,14 +1838,15 @@ button {
   box-shadow: inset 2px 0 0 var(--danger);
 }
 
-/* Inline mode single-row example tabs */
+/* Inline mode single-row example chips in their own grid area above the verdict */
 .stax-sim-preset-strip {
+  grid-area: presets;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 6px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -1676,7 +1858,8 @@ button {
   position: relative;
   border: 0;
   background: transparent;
-  padding: 2px 0 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -1685,21 +1868,14 @@ button {
 }
 
 .stax-sim-preset-tab:hover {
+  background: var(--well);
   color: var(--ink);
 }
 
 .stax-sim-preset-tab[data-active="true"] {
+  background: var(--well-hover);
   color: var(--ink);
-}
-
-.stax-sim-preset-tab[data-active="true"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -7px;
-  height: 1.5px;
-  background: var(--ink);
+  font-weight: 600;
 }
 
 .stax-verdict-line {
@@ -1753,17 +1929,17 @@ button {
 .stax-ent {
   all: unset;
   cursor: copy;
-  border-radius: 3px;
-  box-shadow: inset 0 -1px 0 var(--line-strong);
-  padding: 0 1px;
+  text-decoration: underline 1px var(--line-strong);
+  text-underline-offset: 4px;
 }
 
 .stax-ent:hover {
-  background: var(--well-hover);
+  text-decoration-color: var(--ink);
 }
 
 .stax-ent[data-copied="true"] {
   color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 
 .stax-ent-danger {
@@ -1793,24 +1969,32 @@ button {
   font-weight: 600;
 }
 
+/* Remedy CTA uses ink primary style (red stays strictly for problems) */
 .stax-fix-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--danger);
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
   border-radius: 6px;
-  background: var(--danger-soft);
-  color: var(--danger);
+  background: linear-gradient(180deg, var(--ink-top) 0%, var(--ink-bottom) 100%);
+  color: var(--ground);
+  box-shadow: var(--shadow-btn);
   font-size: 12px;
   line-height: 16px;
-  font-weight: 600;
-  transition: transform 120ms var(--spring);
+  font-weight: 500;
+  transition: transform 120ms var(--spring), opacity 120ms var(--ease);
 }
 
 .stax-fix-btn:hover {
   transform: translateY(-0.5px);
+  opacity: 0.92;
+}
+
+.stax-fix-btn .stax-keyhint {
+  background: var(--kbd-bg);
+  border-color: var(--kbd-border);
 }
 
 .stax-ask-agent-btn {
@@ -1832,7 +2016,7 @@ button {
   background: var(--well);
 }
 
-/* Interactive 18px Proportional Self-Gas Flamebar */
+/* Interactive 18px Proportional Self-Gas Flamebar (opaque AAA depth ramp, hue=status only) */
 .stax-flame {
   display: flex;
   gap: 1px;
@@ -1844,45 +2028,101 @@ button {
 
 .stax-flame-seg {
   all: unset;
+  position: relative;
   flex: var(--g) 0 0;
-  min-width: 3px;
+  min-width: 2px;
   cursor: pointer;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 0 6px;
   overflow: hidden;
-  background: var(--ink);
-  color: var(--surface);
-  opacity: max(0.24, calc(0.84 - var(--d) * 0.16));
-  transition: opacity 100ms linear;
+  background: var(--flame-0);
+  color: var(--flame-fg);
 }
 
-.stax-flame-seg:hover {
-  opacity: 0.96;
+.stax-flame-seg[data-d="1"] {
+  background: var(--flame-1);
+}
+
+.stax-flame-seg[data-d="2"] {
+  background: var(--flame-2);
+}
+
+.stax-flame-seg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 100ms linear;
+  pointer-events: none;
+}
+
+.stax-flame-seg:hover::after {
+  opacity: 0.14;
+}
+
+.stax-flame-seg[data-status="revert"],
+.stax-flame-seg[data-status="risk"] {
+  background: var(--danger);
+  color: var(--surface);
 }
 
 .stax-flame-seg[aria-selected="true"] {
-  background: var(--accent);
-  color: #fffefb;
-  opacity: 1;
+  box-shadow: inset 0 -2px 0 var(--surface);
 }
 
-.stax-flame-seg[data-status="revert"] {
-  background: var(--danger);
-  color: #fffefb;
-  opacity: 1;
+.stax-flame-seg[data-status="ok"][aria-selected="true"] {
+  background: var(--flame-0);
+  color: var(--flame-fg);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .stax-flame-lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 6px;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 18px;
   font-weight: 600;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.stax-flame-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
+}
+
+.stax-flame-pct {
+  flex: none;
+  opacity: 0.78;
+}
+
+/* Pure-CSS Bidirectional Linked Hover Brushing: Flamebar <-> Waterfall */
+.stax-sim-studio:has(.stax-flame-seg[data-i="0"]:hover) .stax-wf-row[data-i="0"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="1"]:hover) .stax-wf-row[data-i="1"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="2"]:hover) .stax-wf-row[data-i="2"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="3"]:hover) .stax-wf-row[data-i="3"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="4"]:hover) .stax-wf-row[data-i="4"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="5"]:hover) .stax-wf-row[data-i="5"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="6"]:hover) .stax-wf-row[data-i="6"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="7"]:hover) .stax-wf-row[data-i="7"] {
+  background-color: var(--well-hover);
+}
+
+.stax-sim-studio:has(.stax-wf-row[data-i="0"]:hover) .stax-flame-seg[data-i="0"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="1"]:hover) .stax-flame-seg[data-i="1"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="2"]:hover) .stax-flame-seg[data-i="2"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="3"]:hover) .stax-flame-seg[data-i="3"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="4"]:hover) .stax-flame-seg[data-i="4"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="5"]:hover) .stax-flame-seg[data-i="5"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="6"]:hover) .stax-flame-seg[data-i="6"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="7"]:hover) .stax-flame-seg[data-i="7"]::after {
+  opacity: 0.16;
 }
 
 /* Net Wallet Delta Strip & Inline Actions */
@@ -1964,7 +2204,9 @@ button {
 .stax-inline-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  margin-left: auto;
 }
 
 .stax-inline-act {
@@ -2006,6 +2248,34 @@ button {
   background: var(--well-hover);
 }
 
+.stax-verdict-alerts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 2px;
+}
+
+.stax-verdict-alerts > li {
+  position: relative;
+  padding-left: 14px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.stax-verdict-alerts > li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
 .stax-verdict-alert {
   margin: 0;
   padding-left: 10px;
@@ -2017,9 +2287,6 @@ button {
 }
 
 .stax-compact-alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   padding: 4px 0 6px;
 }
 
@@ -2033,9 +2300,11 @@ button {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
 }
 
-/* Flat Hairline Tab Bar + Raw Toggle (0ms color switch, GPU scaleX underline, zero jitter) */
+/* Flat Hairline Tab Bar + Raw Toggle (aligned on single 16px left edge, zero jitter) */
 .stax-trace-studio {
   display: flex;
   flex-direction: column;
@@ -2046,7 +2315,7 @@ button {
   display: flex;
   align-items: center;
   gap: 0;
-  padding: 0 10px;
+  padding: 0 16px 0 6px;
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
   scrollbar-width: none;
@@ -2066,6 +2335,10 @@ button {
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.stax-trace-tab-btn:has(.stax-tab-n[data-zero]) {
+  color: var(--faint);
 }
 
 .stax-trace-tab-btn:hover {
@@ -2122,9 +2395,10 @@ button {
 }
 
 .stax-rawtoggle-btn[aria-pressed="true"] {
-  background: var(--surface);
+  background: var(--seg-on);
   color: var(--ink);
   font-weight: 600;
+  box-shadow: var(--seg-shadow);
 }
 
 /* Instant Zero-Rerender Decoded <-> Raw Flip */
@@ -2190,30 +2464,59 @@ button {
 }
 
 /* ==========================================================================
-   Tab 1: 28px Dense Shared-Axis Waterfall + Gradient Indent Guides + Inline Inspector
+   Tab 1: 28px Dense Shared-Axis Waterfall + Flush Op + Indented Call Guide Rails
    ========================================================================== */
+.stax-wf-wrap {
+  --wf-cols: 44px minmax(0, 1fr) 118px 56px 104px;
+}
+
+.stax-sim-studio[data-expanded="false"] .stax-wf-wrap {
+  --wf-cols: 40px minmax(0, 1fr) 112px 54px 80px;
+}
+
+.stax-wf-axis {
+  display: grid;
+  grid-template-columns: var(--wf-cols);
+  column-gap: 10px;
+  padding: 0 16px;
+  height: 22px;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--faint);
+  border-bottom: 1px solid var(--line);
+}
+
+.stax-wf-axis [data-num] {
+  text-align: right;
+}
+
+.stax-wf-axis-scale {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .stax-wf {
   margin: 0;
-  padding: 4px 0 8px;
+  padding: 2px 0 8px;
   list-style: none;
 }
 
 .stax-wf-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto 64px 112px;
+  grid-template-columns: var(--wf-cols);
   align-items: center;
   column-gap: 10px;
   height: 28px;
-  padding: 0 16px 0 calc(16px + var(--d) * 16px);
-  outline: 0;
+  padding: 0 16px;
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 28px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 16px)
-    23px 0 / calc(var(--d) * 16px) 100% no-repeat;
 }
 
 .stax-wf-row:hover {
@@ -2227,11 +2530,21 @@ button {
 
 .stax-wf-row[data-status="revert"] {
   color: var(--danger);
+}
+
+.stax-wf-row[data-status="revert"][aria-selected="true"] {
+  background-color: var(--danger-soft);
   box-shadow: inset 2px 0 0 var(--danger);
 }
 
-.stax-wf[data-has-revert="true"] .stax-wf-row:not([data-error-path]) {
-  opacity: 0.45;
+.stax-wf[data-has-revert="true"] .stax-wf-row:not([data-error-path]) .stax-wf-fn-head,
+.stax-wf[data-has-revert="true"] .stax-wf-row:not([data-error-path]) .stax-wf-fn {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.stax-wf[data-has-revert="true"] .stax-wf-row:not([data-error-path]) .stax-wf-gasbar-i {
+  opacity: 0.28;
 }
 
 .stax-wf-op {
@@ -2249,11 +2562,23 @@ button {
   color: var(--danger);
 }
 
+.stax-wf-row[data-revert-origin] .stax-wf-op {
+  justify-self: start;
+  padding: 0 4px;
+  border-radius: 3px;
+  line-height: 16px;
+  background: var(--danger);
+  color: var(--surface);
+}
+
 .stax-wf-call {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  padding-left: calc(var(--d) * 16px);
+  background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 16px)
+    4px 0 / calc(var(--d) * 16px) 100% no-repeat;
 }
 
 .stax-wf-fn-head {
@@ -2261,8 +2586,24 @@ button {
   color: var(--ink);
 }
 
-.stax-wf-row[data-status="revert"] .stax-wf-fn-head {
+.stax-wf-contract {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-wf-fn {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-wf-row[data-status="revert"] .stax-wf-fn-head,
+.stax-wf-row[data-status="revert"] .stax-wf-fn {
   color: var(--danger);
+}
+
+.stax-wf-row[data-status="revert"]:not([data-revert-origin]) .stax-wf-fn-head,
+.stax-wf-row[data-status="revert"]:not([data-revert-origin]) .stax-wf-fn {
+  font-weight: 500;
 }
 
 .stax-wf-args-inline {
@@ -2270,13 +2611,15 @@ button {
 }
 
 .stax-wf-val-inline {
-  color: var(--faint);
+  color: var(--gold-ink);
 }
 
 .stax-wf-fx {
   font-size: 11px;
   color: var(--faint);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stax-wf-gasnum {
@@ -2288,8 +2631,12 @@ button {
   display: block;
   height: 6px;
   border-radius: 2px;
-  background: var(--well);
+  background: linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px) 0 0 / 25% 100%, var(--well);
   overflow: hidden;
+}
+
+.stax-wf[data-oog="true"] .stax-wf-gasbar {
+  box-shadow: 2px 0 0 var(--danger);
 }
 
 .stax-wf-gasbar-i {
@@ -2312,9 +2659,9 @@ button {
   opacity: 0.95;
 }
 
-/* Inline Expanded Frame Inspector */
+/* Inline Expanded Frame Inspector (exact 70px alignment with function name!) */
 .stax-wf-detail {
-  padding: 8px 16px 12px calc(64px + var(--d) * 16px);
+  padding: 8px 16px 12px calc(70px + var(--d) * 16px);
   background: var(--sel);
   box-shadow: inset 2px 0 0 var(--accent);
   border-bottom: 1px solid var(--line);
@@ -2353,6 +2700,25 @@ button {
 
 .stax-kv-sub {
   color: var(--muted);
+}
+
+.stax-kv-remedy {
+  margin-top: 6px;
+}
+
+.stax-kv-jump {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--faint);
+  text-decoration: underline 1px var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.stax-kv-jump:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
 }
 
 /* ==========================================================================
@@ -2480,6 +2846,24 @@ button {
   color: var(--danger);
 }
 
+.stax-ledger-row[data-owner="counterparty"] .stax-ledger-delta {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-ledger-acct-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 2px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--faint);
+}
+
 /* ==========================================================================
    Tab 3: Vertically-Aligned Stacked Storage Word Diffs
    ========================================================================== */
@@ -2498,31 +2882,43 @@ button {
 }
 
 .stax-slot-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
+  column-gap: 12px;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
 }
 
+.stax-slot-id {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
 .stax-slot-var {
   font-weight: 600;
   color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .stax-slot-hash {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--faint);
+  flex-shrink: 0;
 }
 
 .stax-slot-dec {
-  margin-left: auto;
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2655,26 +3051,29 @@ button {
   font-size: 11px;
   line-height: 17px;
   color: var(--muted);
-  word-break: break-all;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .stax-param-table {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+  column-gap: 16px;
   border-bottom: 1px solid var(--line);
 }
 
 .stax-param-head,
 .stax-param-tr {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(90px, 145px) 84px minmax(0, 1fr);
-  gap: 10px;
-  padding: 6px 16px;
+  grid-template-columns: subgrid;
+  padding: 4px 16px;
   align-items: baseline;
 }
 
 .stax-param-head {
   font-size: 11px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--faint);
   border-bottom: 1px solid var(--line);
@@ -2687,6 +3086,10 @@ button {
   line-height: 20px;
 }
 
+.stax-param-tr:hover {
+  background: var(--well);
+}
+
 .stax-param-tr:nth-child(2) {
   border-top: 0;
 }
@@ -2694,13 +3097,18 @@ button {
 .stax-param-name {
   color: var(--ink);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stax-param-prefix {
+  font-weight: 400;
+  color: var(--faint);
 }
 
 .stax-param-type {
   color: var(--faint);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .stax-param-val {
@@ -2739,8 +3147,11 @@ button {
 
 .stax-word-row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   gap: 8px;
+  padding: 1px 4px;
+  margin: 0 -4px;
+  border-radius: 4px;
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 17px;
@@ -2751,8 +3162,26 @@ button {
 }
 
 .stax-word-hex {
-  color: var(--muted);
+  color: var(--ink);
   word-break: break-all;
+}
+
+.stax-word-pad {
+  color: var(--faint);
+}
+
+/* Pure-CSS Param-to-32-Byte-Word Hover Brushing */
+.stax-abi-pane:has(.stax-param-tr[data-i="0"]:hover) .stax-word-row[data-i="0"],
+.stax-abi-pane:has(.stax-param-tr[data-i="1"]:hover) .stax-word-row[data-i="1"],
+.stax-abi-pane:has(.stax-param-tr[data-i="2"]:hover) .stax-word-row[data-i="2"],
+.stax-abi-pane:has(.stax-param-tr[data-i="3"]:hover) .stax-word-row[data-i="3"],
+.stax-abi-pane:has(.stax-param-tr[data-i="4"]:hover) .stax-word-row[data-i="4"],
+.stax-abi-pane:has(.stax-param-tr[data-i="5"]:hover) .stax-word-row[data-i="5"],
+.stax-abi-pane:has(.stax-param-tr[data-i="6"]:hover) .stax-word-row[data-i="6"],
+.stax-abi-pane:has(.stax-param-tr[data-i="7"]:hover) .stax-word-row[data-i="7"],
+.stax-abi-pane:has(.stax-param-tr[data-i="8"]:hover) .stax-word-row[data-i="8"],
+.stax-abi-pane:has(.stax-param-tr[data-i="9"]:hover) .stax-word-row[data-i="9"] {
+  background: var(--sel);
 }
 
 .stax-word-more {
@@ -2915,7 +3344,8 @@ button {
 .stax-wabi-sig {
   color: var(--ink);
   flex: 1 1 180px;
-  word-break: break-all;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 .stax-wabi-use {
@@ -2943,6 +3373,16 @@ button {
   flex-direction: column;
   border-left: 1px solid var(--line);
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.stax-sim-rail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .stax-sim-drawers {
@@ -3028,9 +3468,9 @@ button {
 }
 
 .stax-whatif-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 8px;
 }
 
 .stax-whatif-chip {
@@ -3038,10 +3478,12 @@ button {
   background: transparent;
   color: var(--muted);
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 4px 6px;
   font-size: 11px;
   line-height: 16px;
   font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .stax-whatif-chip:hover {
@@ -3073,22 +3515,32 @@ button {
   line-height: 14px;
   font-weight: 500;
   color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stax-sim-field .stax-name-input {
   padding: 5px 8px;
   font-size: 12px;
   line-height: 16px;
+  text-overflow: ellipsis;
+}
+
+.stax-sim-field[data-dirty="true"] .stax-name-input {
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 .stax-sim-calldata-area {
   resize: vertical;
-  min-height: 58px;
+  height: 76px;
+  min-height: 44px;
   word-break: break-all;
 }
 
 .stax-sim-rail-foot {
-  margin-top: auto;
+  flex-shrink: 0;
+  background: var(--surface);
   padding: 12px 16px 14px;
   border-top: 1px solid var(--line);
   display: flex;
@@ -3101,31 +3553,79 @@ button {
   justify-content: center;
 }
 
-/* Night mode: keep Resimulate calm so the simulation result stays the brightest focal element */
+/* Night mode: keep Resimulate calm with a crisp visible keycap */
 [data-theme="paper-dark"] .stax-sim-rail-run {
   background: var(--well-hover);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
+[data-theme="paper-dark"] .stax-sim-rail-run .stax-keyhint {
+  background: var(--kbd-muted-bg);
+  border-color: var(--kbd-muted-border);
+}
+
 .stax-kbd-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 14px;
   color: var(--faint);
-  text-align: center;
+}
+
+.stax-kbd-legend > span {
+  white-space: nowrap;
+}
+
+/* Re-declare accessible focus rings after all:unset controls (WCAG AA keyboard nav) */
+.stax-ent:focus-visible,
+.stax-copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.stax-wf-row:focus-visible,
+.stax-trace-tab-btn:focus-visible,
+.stax-sim-preset-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+
+.stax-flame-seg:focus-visible {
+  outline: 2px solid var(--flame-fg);
+  outline-offset: -3px;
 }
 
 /* ==========================================================================
    Responsive Breakpoints (960px & 390px Mobile — Zero Horizontal Overflow)
    ========================================================================== */
 @media (max-width: 960px) {
+  .stax-frame-shell[data-kind="simulator"][data-maximized="true"] {
+    overflow-y: auto;
+    display: block;
+  }
+  .stax-frame-shell[data-kind="simulator"][data-maximized="true"] .stax-frame-inner {
+    height: auto;
+    overflow: hidden;
+  }
   .stax-sim-studio[data-expanded="true"] {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
     grid-template-areas:
       "verdict"
       "main"
       "rail";
+    overflow: visible;
+  }
+  .stax-sim-main-col,
+  .stax-sim-rail,
+  .stax-sim-rail-scroll {
+    overflow: visible;
   }
   .stax-sim-rail {
     border-left: 0;
@@ -3139,6 +3639,13 @@ button {
   }
   .stax-top-bal {
     display: none;
+  }
+  .stax-wallet-group {
+    padding-left: 0;
+    background: transparent;
+  }
+  .stax-top-chip[data-agent-chip="idle"] {
+    padding: 4px 8px;
   }
   .stax-main {
     padding: 0 16px;
@@ -3155,6 +3662,7 @@ button {
   }
   .stax-frame-head .stax-keyhint,
   .stax-composer-hints,
+  .stax-wf-axis,
   .stax-wf-fx,
   .stax-wf-gasbar {
     display: none;
@@ -3168,8 +3676,21 @@ button {
     padding: 14px 14px 16px;
   }
   .stax-flat-row {
-    grid-template-columns: 74px minmax(0, 1fr) auto;
+    grid-template-columns: 84px minmax(0, 1fr) auto;
     gap: 8px;
+  }
+  .stax-row-label {
+    white-space: nowrap;
+  }
+  .stax-swap-pay-row .stax-value-stack {
+    display: contents;
+  }
+  .stax-swap-pay-row .stax-figure-input {
+    grid-column: 2;
+  }
+  .stax-swap-pay-row .stax-segmented {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
   .stax-figure-input,
   .stax-figure,
@@ -3189,7 +3710,10 @@ button {
   }
   .stax-wf-row {
     grid-template-columns: 40px minmax(0, 1fr) 56px;
-    padding: 0 12px 0 calc(12px + var(--d) * 12px);
+    padding: 0 12px;
+  }
+  .stax-wf-detail {
+    padding-left: 16px;
   }
   .stax-ledger {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3200,7 +3724,7 @@ button {
   .stax-ledger-num {
     display: none;
   }
-  .stax-param-head,
+  .stax-param-table,
   .stax-param-tr {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;

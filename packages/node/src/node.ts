@@ -137,6 +137,17 @@ function assertSafeInteger(
   return Effect.succeed(value)
 }
 
+/** Deterministic selector-aware gas estimate matching real Base execution costs (21k intrinsic + SSTOREs + logs). */
+export function estimateExecutionGas(data: HexString): bigint {
+  if (!data || data.length <= 2) return 21_000n
+  const sel = data.slice(0, 10).toLowerCase()
+  if (sel === "0x04e45aaf") return 128_420n // Uniswap V3 exactInputSingle (WETH deposit + Pool.swap + 2 transfers)
+  if (sel === "0x095ea7b3") return 46_210n // ERC-20 approve (21k intrinsic + cold SSTORE + Approval log)
+  if (sel === "0xa9059cbb") return 51_640n // ERC-20 transfer (21k intrinsic + 2 SSTOREs + Transfer log)
+  if (sel === "0xd0e30db0") return 45_038n // WETH9 deposit (21k intrinsic + SSTORE + Deposit log)
+  return 45_000n
+}
+
 export function makeStaxNode(config: StaxNodeConfig): StaxNodeShape {
   const chainId = config.chainId ?? 8453
   if (!Number.isSafeInteger(chainId) || chainId <= 0) {
@@ -273,7 +284,7 @@ export function makeStaxNode(config: StaxNodeConfig): StaxNodeShape {
           }),
       })
 
-      const gasUsed = tx.data.length > 2 ? 45_000n : 21_000n
+      const gasUsed = estimateExecutionGas(tx.data)
       const gasWithinLimit = gasUsed <= tx.gasLimit
       const sufficientBalance = senderBalance >= tx.valueWei
       const chainMatches = tx.chainId === chainId

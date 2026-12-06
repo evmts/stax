@@ -373,6 +373,8 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(m.agentStreamingText).toBe("")
     expect(m.chat.at(-1)?.role).toBe("agent")
     expect(m.chat.at(-1)?.text).toContain("slot 9")
+    const afterAgentHtml = await renderHostModelToHtml(m)
+    expect(afterAgentHtml).not.toContain("data-recommendation=")
 
     // Previewing a real local testnet swap populates full trace (tokens, storage slots, calldata, logs, WhatsABI)
     const layers = makeWebHostLayers(ALICE)

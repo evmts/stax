@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "mode": "verified",
-  "generatedAt": "2026-12-06T05:05:13.661Z",
+  "generatedAt": "2026-12-06T05:44:54.191Z",
   "budgets": {
     "hostInitialJsBrotliMaxBytes": 81920,
     "hostInitialJsGzipMaxBytes": 92160,
@@ -29,10 +29,10 @@
     "chunks": {
       "entryJs": [
         {
-          "path": "assets/index-0YaM_uDn.js",
-          "rawBytes": 199809,
-          "gzipBytes": 58548,
-          "brotliBytes": 51632
+          "path": "assets/index-D8VNnh-i.js",
+          "rawBytes": 200462,
+          "gzipBytes": 58838,
+          "brotliBytes": 51954
         },
         {
           "path": "assets/practice-math-CAxYYf28.js",
@@ -43,52 +43,52 @@
       ],
       "entryCss": [
         {
-          "path": "assets/style-brOvjyqq.css",
-          "rawBytes": 45756,
-          "gzipBytes": 8667,
-          "brotliBytes": 7740
+          "path": "assets/style-CmmjAPkm.css",
+          "rawBytes": 56369,
+          "gzipBytes": 10327,
+          "brotliBytes": 9097
         }
       ],
       "lazyJs": [
         {
-          "path": "assets/runtime-CvyjlJa1.js",
-          "rawBytes": 119783,
-          "gzipBytes": 33606,
-          "brotliBytes": 29075
+          "path": "assets/runtime-dTxiCC9j.js",
+          "rawBytes": 122406,
+          "gzipBytes": 34184,
+          "brotliBytes": 29516
         },
         {
-          "path": "assets/simulator-view-DE6pdy6y.js",
-          "rawBytes": 31255,
-          "gzipBytes": 8402,
-          "brotliBytes": 7683
+          "path": "assets/simulator-view-DLAXOMBa.js",
+          "rawBytes": 35872,
+          "gzipBytes": 9498,
+          "brotliBytes": 8679
         }
       ],
-      "initialJsRawBytes": 297764,
-      "initialJsGzipBytes": 91047,
-      "initialJsBrotliBytes": 80854,
-      "initialCssGzipBytes": 8667,
-      "lazyJsGzipBytes": 42008,
+      "initialJsRawBytes": 298417,
+      "initialJsGzipBytes": 91337,
+      "initialJsBrotliBytes": 81176,
+      "initialCssGzipBytes": 10327,
+      "lazyJsGzipBytes": 43682,
       "chunkCount": 4
     },
     "load": {
       "runs": 3,
-      "fcpMs": 32,
+      "fcpMs": 28,
       "lcpMs": 64,
       "cls": 0,
       "tbtMs": 0,
-      "readyMs": 581.26,
-      "firstLoadTransferBytes": 98820,
+      "readyMs": 586.34,
+      "firstLoadTransferBytes": 100662,
       "firstLoadRequests": 6
     },
     "inp": {
-      "askToSwapMs": 20.4,
-      "buildCustomSwapMs": 14,
-      "selectPresetMs": 7.8,
-      "previewStaxNodeMs": 37.4,
-      "approveWalletSignMs": 16,
-      "expandZeroRemountMs": 8
+      "askToSwapMs": 8.3,
+      "buildCustomSwapMs": 9.6,
+      "selectPresetMs": 8.8,
+      "previewStaxNodeMs": 38.3,
+      "approveWalletSignMs": 8.8,
+      "expandZeroRemountMs": 8.8
     },
-    "maxInpMs": 37.4
+    "maxInpMs": 38.3
   },
   "site": {
     "chunks": {
@@ -118,20 +118,20 @@
     },
     "load": {
       "runs": 3,
-      "fcpMs": 44,
-      "lcpMs": 112,
+      "fcpMs": 28,
+      "lcpMs": 80,
       "cls": 0,
       "tbtMs": 0,
-      "readyMs": 612.44,
+      "readyMs": 595.14,
       "firstLoadTransferBytes": 109053,
       "firstLoadRequests": 7
     },
     "inp": {
-      "themeToggleMs": 8.2,
-      "switchReelMs": 12.6,
-      "tamperSha384Ms": 9.7,
-      "contactFilterMs": 8.7
+      "themeToggleMs": 6.7,
+      "switchReelMs": 11.3,
+      "tamperSha384Ms": 8.8,
+      "contactFilterMs": 8.3
     },
-    "maxInpMs": 12.6
+    "maxInpMs": 11.3
   }
 }

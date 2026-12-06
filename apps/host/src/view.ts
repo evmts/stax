@@ -266,7 +266,7 @@ function renderFrameBody(
                 .children(opt.label),
             ),
           ),
-          h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("limit")),
+          h.div.class("stax-row-unit"),
         ),
         ...(frame.sourceOpen
           ? [
@@ -506,7 +506,7 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
           ...(simTrace
             ? [
                 h.span.class("stax-frame-telemetry").children(
-                  `Base fork · #${Number(simTrace.blockNumber).toLocaleString("en-US")} · Run #${simTrace.runNumber}`,
+                  `Local testnet · #${Number(simTrace.blockNumber).toLocaleString("en-US")} · Run #${simTrace.runNumber}`,
                 ),
               ]
             : frame.versionLabel
@@ -574,196 +574,240 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
     )
 }
 
+interface SheetFrameOptions {
+  readonly tone: "clear" | "real" | "danger" | "plain"
+  readonly title: string
+  readonly meta?: string
+  readonly classes: ReadonlyArray<string>
+  readonly ariaLabel: string
+  readonly composerSheetAttr?: string
+  readonly asFormSubmit?: HostMessage
+  readonly body: ReadonlyArray<View.Input<HostMessage, never>>
+  readonly footerLeft?: ReadonlyArray<View.Input<HostMessage, never>>
+  readonly footerRight: ReadonlyArray<View.Input<HostMessage, never>>
+}
+
+function renderSheet(h: H, o: SheetFrameOptions) {
+  const scrollBody = h.div.class("stax-sheet-scroll").children(
+    h.div.class("stax-sheet-head").children(
+      h.span.class("stax-sheet-dot").attr("data-tone", o.tone),
+      h.span.children(o.title),
+      ...(o.meta ? [h.span.class("stax-spacer"), h.span.class("stax-sheet-meta").children(o.meta)] : []),
+    ),
+    ...o.body,
+  )
+  const footer = h.div.class("stax-actions-end", "stax-sheet-footer").children(
+    ...(o.footerLeft && o.footerLeft.length > 0 ? [...o.footerLeft, h.span.class("stax-spacer")] : []),
+    ...o.footerRight,
+  )
+  if (o.asFormSubmit) {
+    return h.form
+      .class("stax-approval-sheet", ...o.classes)
+      .attr("role", "dialog")
+      .attr("aria-modal", "true")
+      .attr("aria-label", o.ariaLabel)
+      .attr("data-tone", o.tone)
+      .attr("data-composer-sheet", o.composerSheetAttr)
+      .on("submit", o.asFormSubmit)
+      .children(scrollBody, footer)
+  }
+  return h.section
+    .class("stax-approval-sheet", ...o.classes)
+    .attr("role", "dialog")
+    .attr("aria-modal", "true")
+    .attr("aria-label", o.ariaLabel)
+    .attr("data-tone", o.tone)
+    .attr("data-composer-sheet", o.composerSheetAttr)
+    .children(scrollBody, footer)
+}
+
 function renderApprovalInComposerSlot(h: H, model: HostModel) {
   const sim = model.pendingSimulation
   if (!sim) return null
   const risky = isRiskyApproval(sim)
-  const sheetTone =
+  const sheetTone: "clear" | "real" | "danger" =
     sim.kind === "risky-approval"
       ? "danger"
       : sim.funds === "real" || sim.kind === "publish"
         ? "real"
         : "clear"
+  const spenderShort =
+    sim.to.length > 12 ? `${sim.to.slice(0, 6)}\u2026${sim.to.slice(-4)}` : sim.to
+  const title =
+    sim.kind === "risky-approval"
+      ? "Risky permission"
+      : sim.kind === "publish"
+        ? "Permanent publish · Base"
+        : sim.funds === "real"
+          ? "Base · real funds"
+          : "Local testnet"
+  const meta = sim.trace
+    ? `${sim.trace.toLabel} · ${sim.trace.gasUsed} gas`
+    : `${sim.gasUsed} gas`
 
-  return h.section
-    .class("stax-approval-sheet", "stax-wallet-drawer")
-    .attr("role", "dialog")
-    .attr("aria-modal", "true")
-    .attr("aria-label", "Transaction preview")
-    .attr("data-tone", sheetTone)
-    .children(
-      h.div.class("stax-sheet-scroll").children(
-        h.div.class("stax-sheet-head").children(
-          h.span.class("stax-sheet-dot").attr("data-tone", sheetTone),
-          h.span.children(
-            sim.kind === "risky-approval"
-              ? "Risky permission"
-              : sim.kind === "publish"
-                ? "Permanent publish · Base"
-                : sim.funds === "real"
-                  ? "Base · real funds"
-                  : "Local testnet",
+  const body: Array<View.Input<HostMessage, never>> = [
+    ...(sim.warningText
+      ? [
+          h.p.class("stax-danger-verdict").attr("data-risk-warning", "").children(sim.warningText),
+          h.div.class("stax-approval-delta-block").children(
+            h.div.class("stax-flat-row").children(
+              h.span.class("stax-row-label").children("Allowance"),
+              h.span.class("stax-figure", "stax-figure-danger").children("Unlimited USDC"),
+              h.span.class("stax-row-avail").children("no cap"),
+            ),
+            h.div.class("stax-flat-row").children(
+              h.span.class("stax-row-label").children("Spender"),
+              h.span.class("stax-figure", "stax-mono").children(spenderShort),
+              h.span.class("stax-row-avail").children("unverified"),
+            ),
           ),
-          ...(sim.trace
+        ]
+      : [
+          h.div.class("stax-approval-delta-block").children(
+            h.div.class("stax-flat-row").children(
+              h.span.class("stax-row-label").children("You pay"),
+              h.div.class("stax-delta-figure-wrap").children(
+                h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("\u2212"),
+                h.span.class("stax-figure").attr("data-preview-pay", "").children(sim.payLabel ?? `${sim.valueEth} ETH`),
+              ),
+              h.span.class("stax-row-avail").children(sim.funds === "real" ? "Base" : "test ETH"),
+            ),
+            ...(sim.receiveLabel
+              ? [
+                  h.div.class("stax-flat-row").children(
+                    h.span.class("stax-row-label").children("You get"),
+                    h.div.class("stax-delta-figure-wrap", "stax-delta-in").children(
+                      h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("+"),
+                      h.span.class("stax-figure", "stax-figure-in").attr("data-preview-receive", "").children(sim.receiveLabel),
+                    ),
+                    h.span.class("stax-row-avail").children("estimated"),
+                  ),
+                ]
+              : []),
+            h.div.class("stax-flat-row", "stax-flat-row-meta").children(
+              h.span.class("stax-row-label").children("Network fee"),
+              h.span.class("stax-sheet-fee").children(sim.feeLabel ?? "less than $0.01"),
+              h.span.class("stax-row-avail"),
+            ),
+          ),
+        ]),
+    ...(sim.trace
+      ? [
+          h.div.class("stax-sheet-trace-bar").children(
+            h.button
+              .class("stax-text-btn", "stax-sheet-trace-toggle")
+              .attr("type", "button")
+              .attr("data-toggle-approval-trace", "")
+              .attr("aria-expanded", sim.traceOpen ? "true" : "false")
+              .on("click", HostMsg.ToggleApprovalTrace())
+              .children(
+                h.span.class("stax-chev").attr("aria-hidden", "true"),
+                sim.traceOpen
+                  ? "Hide steps"
+                  : `See every step (${sim.trace.tokenChanges.length} balances · ${sim.trace.storageDiffs.length} writes)`,
+              ),
+            h.span.class("stax-spacer"),
+            h.button
+              .class("stax-text-btn")
+              .attr("type", "button")
+              .attr("data-resimulate-quick", "")
+              .on("click", HostMsg.RequestResimulateActivePreview())
+              .children("Resimulate"),
+            h.button
+              .class("stax-text-btn")
+              .attr("type", "button")
+              .attr("data-open-in-simulator", "")
+              .on("click", HostMsg.OpenTraceInSimulator())
+              .children("Simulator \u2197"),
+          ),
+          ...(sim.traceOpen
             ? [
-                h.span.class("stax-spacer"),
-                h.span.class("stax-sheet-meta").children(
-                  `${sim.trace.toLabel} · ${sim.trace.gasUsed} gas`,
+                h.div.class("stax-approval-trace-scroll").children(
+                  renderTraceInspector(
+                    h,
+                    sim.trace,
+                    sim.traceTab ?? "tokens",
+                    (tab) => HostMsg.SelectApprovalTraceTab({ tab }),
+                  ),
                 ),
               ]
             : []),
-        ),
-        ...(sim.warningText
+        ]
+      : [
+          h.details.class("stax-details").children(
+            h.summary.children("Details"),
+            h.div.class("stax-mono").children(
+              `Receipt ${sim.receiptId} · To ${sim.to} · Gas ${sim.gasUsed}${sim.envelopeDigest ? ` · Envelope ${sim.envelopeDigest.slice(0, 22)}\u2026` : ""}`,
+            ),
+          ),
+        ]),
+    ...(model.lastPolicyError
+      ? [h.p.class("stax-danger-text").attr("role", "alert").children(model.lastPolicyError)]
+      : []),
+  ]
+
+  const footerLeft: Array<View.Input<HostMessage, never>> = [
+    h.span.class("stax-sheet-prov").children(sim.provenanceLine ?? "Ran on this computer."),
+  ]
+
+  const footerRight: Array<View.Input<HostMessage, never>> = risky
+    ? [
+        ...(sim.funds === "real" && (sim.kind === "swap" || sim.kind === "tip")
           ? [
-              h.p.class("stax-danger-verdict").attr("data-risk-warning", "").children(sim.warningText),
-              h.div.class("stax-approval-delta-block").children(
-                h.div.class("stax-flat-row").children(
-                  h.span.class("stax-row-label").children("Allowance"),
-                  h.span.class("stax-figure", "stax-figure-danger").children("\u221e Unlimited USDC"),
-                  h.span.class("stax-row-avail").children("no cap"),
-                ),
-                h.div.class("stax-flat-row").children(
-                  h.span.class("stax-row-label").children("You get"),
-                  h.span.class("stax-figure", "stax-figure-muted").children("Nothing"),
-                  h.span.class("stax-row-avail").children("unverified spender"),
-                ),
-              ),
-            ]
-          : [
-              h.div.class("stax-approval-delta-block").children(
-                h.div.class("stax-flat-row").children(
-                  h.span.class("stax-row-label").children("You pay"),
-                  h.div.class("stax-delta-figure-wrap").children(
-                    h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("\u2212"),
-                    h.span.class("stax-figure").attr("data-preview-pay", "").children(sim.payLabel ?? `${sim.valueEth} ETH`),
-                  ),
-                  h.span.class("stax-row-avail").children(sim.funds === "real" ? "Base" : "test ETH"),
-                ),
-                ...(sim.receiveLabel
-                  ? [
-                      h.div.class("stax-flat-row").children(
-                        h.span.class("stax-row-label").children("You get"),
-                        h.div.class("stax-delta-figure-wrap", "stax-delta-in").children(
-                          h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("+"),
-                          h.span.class("stax-figure", "stax-figure-in").attr("data-preview-receive", "").children(sim.receiveLabel),
-                        ),
-                        h.span.class("stax-row-avail").children("estimated"),
-                      ),
-                    ]
-                  : []),
-                h.div.class("stax-flat-row", "stax-flat-row-meta").children(
-                  h.span.class("stax-row-label").children("Network fee"),
-                  h.span.class("stax-sheet-fee").children(sim.feeLabel ?? "less than $0.01"),
-                  h.span.class("stax-row-avail").children(sim.provenanceLine ?? "Ran on this computer."),
-                ),
-              ),
-            ]),
-        ...(sim.warningText
-          ? [h.p.class("stax-line-fact", "stax-sheet-prov").children(sim.provenanceLine ?? "Ran on this computer.")]
-          : []),
-        ...(sim.trace
-          ? [
-              h.div.class("stax-sheet-trace-bar").children(
-                h.button
-                  .class("stax-text-btn", "stax-sheet-trace-toggle")
-                  .attr("type", "button")
-                  .attr("data-toggle-approval-trace", "")
-                  .attr("aria-expanded", sim.traceOpen ? "true" : "false")
-                  .on("click", HostMsg.ToggleApprovalTrace())
-                  .children(
-                    sim.traceOpen
-                      ? "\u25be Hide steps"
-                      : `\u25b8 See every step (${sim.trace.tokenChanges.length} balances · ${sim.trace.storageDiffs.length} writes)`,
-                  ),
-                h.span.class("stax-spacer"),
-                h.button
-                  .class("stax-text-btn")
-                  .attr("type", "button")
-                  .attr("data-resimulate-quick", "")
-                  .on("click", HostMsg.RequestResimulateActivePreview())
-                  .children("Resimulate"),
-                h.button
-                  .class("stax-text-btn")
-                  .attr("type", "button")
-                  .attr("data-open-in-simulator", "")
-                  .on("click", HostMsg.OpenTraceInSimulator())
-                  .children("Simulator \u2197"),
-              ),
-              ...(sim.traceOpen
-                ? [
-                    h.div.class("stax-approval-trace-scroll").children(
-                      renderTraceInspector(
-                        h,
-                        sim.trace,
-                        sim.traceTab ?? "tokens",
-                        (tab) => HostMsg.SelectApprovalTraceTab({ tab }),
-                      ),
-                    ),
-                  ]
-                : []),
-            ]
-          : [
-              h.details.class("stax-details").children(
-                h.summary.children("Details"),
-                h.div.class("stax-mono").children(
-                  `Receipt ${sim.receiptId} · To ${sim.to} · Gas ${sim.gasUsed}${sim.envelopeDigest ? ` · Envelope ${sim.envelopeDigest.slice(0, 22)}\u2026` : ""}`,
-                ),
-              ),
-            ]),
-        ...(model.lastPolicyError
-          ? [h.p.class("stax-danger-text").attr("role", "alert").children(model.lastPolicyError)]
-          : []),
-      ),
-      h.div.class("stax-actions-end", "stax-sheet-footer").children(
-        risky
-          ? [
-              ...(sim.funds === "real" && (sim.kind === "swap" || sim.kind === "tip")
-                ? [
-                    h.button
-                      .class("stax-text-btn")
-                      .attr("type", "button")
-                      .attr("data-approval-use-testnet", "")
-                      .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
-                      .children("Use local testnet"),
-                  ]
-                : []),
-              h.button
-                .class("stax-text-btn", "stax-danger-act")
-                .attr("type", "button")
-                .attr("data-approve-tx", "")
-                .on(
-                  "click",
-                  sim.kind === "swap" || sim.kind === "tip"
-                    ? HostMsg.RequestSignActivePreview({ trigger: "user" })
-                    : HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }),
-                )
-                .children(
-                  sim.kind === "publish" ? "Publish" : "Approve anyway",
-                  h.span.class("stax-keyhint").children("\u2318\u21b5"),
-                ),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "button")
-                .attr("data-cancel-tx", "")
-                .on("click", HostMsg.CancelWalletTx())
-                .children("Cancel", h.span.class("stax-keyhint").children("\u21b5")),
-            ]
-          : [
               h.button
                 .class("stax-text-btn")
                 .attr("type", "button")
-                .attr("data-cancel-tx", "")
-                .on("click", HostMsg.CancelWalletTx())
-                .children("Cancel", h.span.class("stax-keyhint").children("esc")),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "button")
-                .attr("data-approve-tx", "")
-                .on("click", HostMsg.RequestSignActivePreview({ trigger: "user" }))
-                .children("Approve", h.span.class("stax-keyhint").children("\u21b5")),
-            ],
-      ),
-    )
+                .attr("data-approval-use-testnet", "")
+                .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
+                .children("Use local testnet"),
+            ]
+          : []),
+        h.button
+          .class("stax-text-btn", "stax-danger-act")
+          .attr("type", "button")
+          .attr("data-approve-tx", "")
+          .on(
+            "click",
+            sim.kind === "swap" || sim.kind === "tip"
+              ? HostMsg.RequestSignActivePreview({ trigger: "user" })
+              : HostMsg.ApproveWalletTx({ trigger: "user", nowMs: Date.now(), forceChord: true }),
+          )
+          .children(
+            sim.kind === "publish" ? "Publish" : "Approve anyway",
+            h.span.class("stax-keyhint").children("\u2318\u21b5"),
+          ),
+        h.button
+          .class("stax-primary-btn")
+          .attr("type", "button")
+          .attr("data-cancel-tx", "")
+          .on("click", HostMsg.CancelWalletTx())
+          .children("Cancel", h.span.class("stax-keyhint").children("\u21b5")),
+      ]
+    : [
+        h.button
+          .class("stax-text-btn")
+          .attr("type", "button")
+          .attr("data-cancel-tx", "")
+          .on("click", HostMsg.CancelWalletTx())
+          .children("Cancel", h.span.class("stax-keyhint").children("esc")),
+        h.button
+          .class("stax-primary-btn")
+          .attr("type", "button")
+          .attr("data-approve-tx", "")
+          .on("click", HostMsg.RequestSignActivePreview({ trigger: "user" }))
+          .children("Approve", h.span.class("stax-keyhint").children("\u21b5")),
+      ]
+
+  return renderSheet(h, {
+    tone: sheetTone,
+    title,
+    meta,
+    classes: ["stax-wallet-drawer"],
+    ariaLabel: "Transaction preview",
+    body,
+    footerLeft,
+    footerRight,
+  })
 }
 
 function renderNetworkSheet(h: H, model: HostModel) {
@@ -772,17 +816,14 @@ function renderNetworkSheet(h: H, model: HostModel) {
   const usdcAvail = formatMicroToUsdc(BigInt(model.usdcBalanceMicroStr))
   const blockDisplay = Number(model.explorerHeadBlock).toLocaleString("en-US")
 
-  return h.section
-    .class("stax-approval-sheet", "stax-network-sheet")
-    .attr("role", "dialog")
-    .attr("aria-modal", "true")
-    .attr("aria-label", "Network and local testnet")
-    .attr("data-composer-sheet", "network")
-    .children(
-      h.div.class("stax-sheet-head").children(
-        ...(isTestnet ? [h.span.class("stax-agent-dot")] : []),
-        h.span.children(isTestnet ? "Network · local testnet" : "Network · Base"),
-      ),
+  return renderSheet(h, {
+    tone: isTestnet ? "clear" : "real",
+    title: isTestnet ? "Local testnet" : "Base · real funds",
+    meta: isTestnet ? `Block #${blockDisplay}` : "Chain 8453",
+    classes: ["stax-network-sheet"],
+    ariaLabel: "Network and local testnet",
+    composerSheetAttr: "network",
+    body: [
       h.div.class("stax-flat-row").children(
         h.span.class("stax-row-label").children("Network"),
         h.div.class("stax-segmented").children(
@@ -807,71 +848,80 @@ function renderNetworkSheet(h: H, model: HostModel) {
       ),
       h.div.class("stax-flat-row").children(
         h.span.class("stax-row-label").children(isTestnet ? "Test wallet" : "Protection"),
-        h.span.class("stax-figure").attr("data-testnet-balance", "").children(
-          isTestnet ? `${ethAvail} ETH` : "Cmd+Enter",
-        ),
+        isTestnet
+          ? h.span.class("stax-figure").attr("data-testnet-balance", "").children(`${ethAvail} ETH`)
+          : h.span.class("stax-protect-line").children(
+              h.span.class("stax-keyhint").children("\u2318\u21b5"),
+              " required for real funds",
+            ),
         h.div.class("stax-row-unit").children(
-          h.div.children(isTestnet ? `${usdcAvail} USDC` : "required"),
-          h.div.class("stax-row-avail").attr("data-testnet-block", "").children(
-            isTestnet ? `Block #${blockDisplay}` : "real funds",
-          ),
+          ...(isTestnet
+            ? [
+                h.div.children(`${usdcAvail} USDC`),
+                h.div.class("stax-row-avail").attr("data-testnet-block", "").children(`Block #${blockDisplay}`),
+              ]
+            : [h.div.class("stax-row-avail").children("human only")]),
         ),
       ),
       h.p.class("stax-line-fact").children(
         isTestnet
           ? "Runs locally on this computer with zero real funds at risk. Mint test ETH or reset state anytime."
-          : "Transactions use real funds and require Cmd+Enter confirmation. Switch back to Local testnet anytime to try apps safely.",
+          : "Transactions use real funds and require Cmd+Enter confirmation. Switch back to Local testnet anytime.",
       ),
-      h.div.class("stax-actions-end").children(
-        isTestnet
-          ? [
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-open-activity-from-net", "")
-                .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
-                .children("Activity"),
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-testnet-reset", "")
-                .on("click", HostMsg.RequestTestnetReset())
-                .children("Reset"),
-              h.button
-                .class("stax-secondary-btn")
-                .attr("type", "button")
-                .attr("data-testnet-faucet", "")
-                .on("click", HostMsg.RequestTestnetFaucet())
-                .children("+1 test ETH"),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "button")
-                .attr("data-close-network-sheet", "")
-                .on("click", HostMsg.DismissOverlay())
-                .children("Done", h.span.class("stax-keyhint").children("\u21b5")),
-            ]
-          : [
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-open-activity-from-net", "")
-                .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
-                .children("Activity"),
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-close-network-sheet", "")
-                .on("click", HostMsg.DismissOverlay())
-                .children("Done", h.span.class("stax-keyhint").children("esc")),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "button")
-                .attr("data-switch-to-testnet", "")
-                .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
-                .children("Use local testnet", h.span.class("stax-keyhint").children("\u21b5")),
-            ],
-      ),
-    )
+    ],
+    footerLeft: isTestnet
+      ? [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-open-activity-from-net", "")
+            .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
+            .children("Activity"),
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-testnet-reset", "")
+            .on("click", HostMsg.RequestTestnetReset())
+            .children("Reset"),
+        ]
+      : [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-open-activity-from-net", "")
+            .on("click", HostMsg.ExecuteSlashCommand({ command: "/activity" }))
+            .children("Activity"),
+        ],
+    footerRight: isTestnet
+      ? [
+          h.button
+            .class("stax-secondary-btn")
+            .attr("type", "button")
+            .attr("data-testnet-faucet", "")
+            .on("click", HostMsg.RequestTestnetFaucet())
+            .children("+1 test ETH"),
+          h.button
+            .class("stax-primary-btn")
+            .attr("type", "button")
+            .attr("data-close-network-sheet", "")
+            .on("click", HostMsg.DismissOverlay())
+            .children("Done", h.span.class("stax-keyhint").children("\u21b5")),
+        ]
+      : [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-close-network-sheet", "")
+            .on("click", HostMsg.DismissOverlay())
+            .children("Done", h.span.class("stax-keyhint").children("esc")),
+          h.button
+            .class("stax-primary-btn")
+            .attr("type", "button")
+            .attr("data-switch-to-testnet", "")
+            .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
+            .children("Use local testnet", h.span.class("stax-keyhint").children("\u21b5")),
+        ],
+  })
 }
 
 function renderAgentSheet(h: H, model: HostModel) {
@@ -879,36 +929,28 @@ function renderAgentSheet(h: H, model: HostModel) {
   const hasCodex = model.detectedClis.includes("codex")
   const mcpCmd = formatMcpCommand(model.mcpClient, model.mcpEndpoint)
 
-  return h.section
-    .class("stax-approval-sheet", "stax-agent-sheet")
-    .attr("role", "dialog")
-    .attr("aria-modal", "true")
-    .attr("aria-label", "2-way agent connection")
-    .attr("data-composer-sheet", "agent")
-    .children(
-      h.div.class("stax-sheet-head").children(
-        ...(model.agentConnected ? [h.span.class("stax-agent-dot")] : []),
-        h.span.children(
-          model.agentConnected
-            ? `Agent · ${model.agentName} (${model.agentBridgeMode === "local-cli" ? "2-way live" : "2-way MCP"})`
-            : "Connect a 2-way coding agent",
-        ),
-      ),
+  return renderSheet(h, {
+    tone: model.agentConnected ? "clear" : "plain",
+    title: "Agent",
+    meta: model.agentConnected
+      ? `${model.agentName} · ${model.agentBridgeMode === "local-cli" ? "live" : "MCP"}`
+      : "Not connected",
+    classes: ["stax-agent-sheet"],
+    ariaLabel: "Agent connection",
+    composerSheetAttr: "agent",
+    body: [
       ...(model.agentBridgeAvailable
         ? [
             h.div.class("stax-flat-row").children(
-              h.span.class("stax-row-label").children("Local CLI"),
+              h.span.class("stax-row-label").children("On this computer"),
               h.div.class("stax-choice-row").children(
                 ...(hasClaude
                   ? [
                       h.button
-                        .class(
-                          model.agentConnected && model.agentName === "Claude Code"
-                            ? "stax-secondary-btn"
-                            : "stax-primary-btn",
-                        )
+                        .class("stax-secondary-btn")
                         .attr("type", "button")
                         .attr("data-sheet-connect-claude", "")
+                        .attr("aria-pressed", model.agentConnected && model.agentName === "Claude Code" ? "true" : "false")
                         .on("click", HostMsg.RequestConnectAgent({ client: "claude", mode: "local-cli" }))
                         .children(
                           model.agentConnected && model.agentName === "Claude Code"
@@ -923,6 +965,7 @@ function renderAgentSheet(h: H, model: HostModel) {
                         .class("stax-secondary-btn")
                         .attr("type", "button")
                         .attr("data-sheet-connect-codex", "")
+                        .attr("aria-pressed", model.agentConnected && model.agentName === "Codex" ? "true" : "false")
                         .on("click", HostMsg.RequestConnectAgent({ client: "codex", mode: "local-cli" }))
                         .children(
                           model.agentConnected && model.agentName === "Codex"
@@ -932,41 +975,46 @@ function renderAgentSheet(h: H, model: HostModel) {
                     ]
                   : []),
               ),
-              h.div.class("stax-row-unit").children(
-                h.div.class("stax-row-avail").children("streaming"),
-              ),
+              h.div.class("stax-row-unit"),
             ),
           ]
         : []),
-      h.div.class("stax-code-line").children(mcpCmd),
+      h.div.class("stax-flat-row").children(
+        h.span.class("stax-row-label").children("Other agents"),
+        h.div.class("stax-code-inline-row").children(
+          h.div.class("stax-code-line").children(mcpCmd),
+          h.button
+            .class("stax-secondary-btn")
+            .attr("type", "button")
+            .on("click", HostMsg.RequestCopyMcp())
+            .children(model.mcpCopied ? "Copied" : "Copy"),
+        ),
+        h.div.class("stax-row-unit"),
+      ),
       h.p.class("stax-line-fact").children(
         model.agentConnected
-          ? `Type anything in the composer to chat 2-way with ${model.agentName}. Wallet approvals remain human-only.`
-          : "Connect a local CLI above for instant 2-way chat, or attach an external MCP agent using chat/connect, chat/read, and chat/send.",
+          ? `Type in the composer to chat directly with ${model.agentName}. Wallet approvals remain human-only.`
+          : "Pair a local CLI above, or attach an external MCP client using chat/connect, chat/read, and chat/send.",
       ),
-      h.div.class("stax-actions-end").children(
-        ...(model.agentConnected
-          ? [
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-sheet-disconnect-agent", "")
-                .on("click", HostMsg.RequestDisconnectAgent())
-                .children("Disconnect"),
-            ]
-          : []),
-        h.button
-          .class("stax-text-btn")
-          .attr("type", "button")
-          .on("click", HostMsg.RequestCopyMcp())
-          .children(model.mcpCopied ? "Copied" : "Copy MCP"),
-        h.button
-          .class("stax-secondary-btn")
-          .attr("type", "button")
-          .on("click", HostMsg.DismissOverlay())
-          .children("Done", h.span.class("stax-keyhint").children("esc")),
-      ),
-    )
+    ],
+    footerLeft: model.agentConnected
+      ? [
+          h.button
+            .class("stax-text-btn", "stax-danger-act")
+            .attr("type", "button")
+            .attr("data-sheet-disconnect-agent", "")
+            .on("click", HostMsg.RequestDisconnectAgent())
+            .children("Disconnect"),
+        ]
+      : [],
+    footerRight: [
+      h.button
+        .class("stax-primary-btn")
+        .attr("type", "button")
+        .on("click", HostMsg.DismissOverlay())
+        .children("Done", h.span.class("stax-keyhint").children("esc")),
+    ],
+  })
 }
 
 function renderSaveOrShareSheet(h: H, model: HostModel) {
@@ -976,69 +1024,75 @@ function renderSaveOrShareSheet(h: H, model: HostModel) {
   const isShare = model.composerSheet === "share-app"
   const cleanSlug = sanitizeAppSlug(model.customAppNameDraft)
 
-  return h.form
-    .class("stax-approval-sheet", "stax-save-sheet")
-    .attr("role", "dialog")
-    .attr("aria-modal", "true")
-    .attr("aria-label", isShare ? "Make custom app shareable" : "Save custom app")
-    .attr("data-composer-sheet", model.composerSheet)
-    .on("submit", HostMsg.SubmitSaveCustomApp({ makeShareable: isShare }))
-    .children(
-      h.div.class("stax-sheet-head").children(isShare ? "Make custom app shareable" : "Save custom app"),
+  return renderSheet(h, {
+    tone: isShare ? "real" : "clear",
+    title: isShare ? "Make shareable" : "Save custom app",
+    meta: "version 0.1.0",
+    classes: ["stax-save-sheet"],
+    ariaLabel: isShare ? "Make custom app shareable" : "Save custom app",
+    composerSheetAttr: model.composerSheet,
+    asFormSubmit: HostMsg.SubmitSaveCustomApp({ makeShareable: isShare }),
+    body: [
       h.div.class("stax-flat-row").children(
         h.label.class("stax-row-label").attr("for", "stax-custom-app-name").children("App name"),
-        h.input
-          .class("stax-name-input")
-          .attr("id", "stax-custom-app-name")
-          .attr("data-save-app-name", "")
-          .attr("type", "text")
-          .attr("placeholder", "my-swap")
-          .attr("aria-label", "App name")
-          .value(model.customAppNameDraft)
-          .on("input", ({ value }) => HostMsg.UpdateCustomAppNameDraft({ value })),
-        h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("0.1.0")),
+        h.div.class("stax-value-stack").children(
+          h.input
+            .class("stax-figure-input", "stax-sheet-name-input")
+            .attr("id", "stax-custom-app-name")
+            .attr("data-save-app-name", "")
+            .attr("type", "text")
+            .attr("placeholder", "my-swap")
+            .attr("aria-label", "App name")
+            .value(model.customAppNameDraft)
+            .on("input", ({ value }) => HostMsg.UpdateCustomAppNameDraft({ value })),
+          h.span.class("stax-row-avail", "stax-mono").children(`/open ${cleanSlug}`),
+        ),
+        h.div.class("stax-row-unit"),
       ),
       h.p.class("stax-line-fact").children(
         isShare
           ? `Seals the exact files for "${cleanSlug}" so anyone opening the link verifies them before anything runs.`
           : `Saved on this computer as "${cleanSlug}". Reopen anytime with /open ${cleanSlug}.`,
       ),
-      h.div.class("stax-actions-end").children(
-        isShare
-          ? [
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-cancel-sheet", "")
-                .on("click", HostMsg.DismissOverlay())
-                .children("Cancel", h.span.class("stax-keyhint").children("esc")),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "submit")
-                .attr("data-confirm-share-app", "")
-                .children("Make shareable", h.span.class("stax-keyhint").children("\u21b5")),
-            ]
-          : [
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-cancel-sheet", "")
-                .on("click", HostMsg.DismissOverlay())
-                .children("Cancel", h.span.class("stax-keyhint").children("esc")),
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-save-and-share-btn", "")
-                .on("click", HostMsg.SubmitSaveCustomApp({ makeShareable: true }))
-                .children("Save and share"),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "submit")
-                .attr("data-confirm-save-app", "")
-                .children("Save app", h.span.class("stax-keyhint").children("\u21b5")),
-            ],
-      ),
-    )
+    ],
+    footerLeft: isShare
+      ? []
+      : [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-save-and-share-btn", "")
+            .on("click", HostMsg.SubmitSaveCustomApp({ makeShareable: true }))
+            .children("Save and share"),
+        ],
+    footerRight: isShare
+      ? [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-cancel-sheet", "")
+            .on("click", HostMsg.DismissOverlay())
+            .children("Cancel", h.span.class("stax-keyhint").children("esc")),
+          h.button
+            .class("stax-primary-btn")
+            .attr("type", "submit")
+            .attr("data-confirm-share-app", "")
+            .children("Make shareable", h.span.class("stax-keyhint").children("\u21b5")),
+        ]
+      : [
+          h.button
+            .class("stax-text-btn")
+            .attr("type", "button")
+            .attr("data-cancel-sheet", "")
+            .on("click", HostMsg.DismissOverlay())
+            .children("Cancel", h.span.class("stax-keyhint").children("esc")),
+          h.button
+            .class("stax-primary-btn")
+            .attr("type", "submit")
+            .attr("data-confirm-save-app", "")
+            .children("Save app", h.span.class("stax-keyhint").children("\u21b5")),
+        ],
+  })
 }
 
 function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
@@ -1046,13 +1100,23 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
   const approval = model.walletDrawerOpen ? renderApprovalInComposerSlot(h, model) : null
   const saveSheet = !approval && model.composerSheet !== "none" ? renderSaveOrShareSheet(h, model) : null
   const activeSheet = approval ?? saveSheet
+  const activeRec = deriveRecommendation(model)
+  const stream = model.mode === "normal" ? model.chat : model.creatorChat
+  const sentUserTexts = new Set(
+    stream.filter((e) => e.role === "user").map((e) => e.text.trim().toLowerCase()),
+  )
+  const remainingQuickPrompts = AGENT_QUICK_PROMPTS.filter(
+    (p) => !sentUserTexts.has(p.trim().toLowerCase()),
+  )
   const showQuickChips =
     dockedBottom &&
     !activeSheet &&
     !model.commandPaletteOpen &&
     model.agentConnected &&
     !model.agentTyping &&
-    model.composerDraft.trim() === ""
+    model.composerDraft.trim() === "" &&
+    remainingQuickPrompts.length > 0
+  const showEnterHint = model.composerDraft.trim() !== "" || activeRec === null
 
   return h.div
     .class("stax-composer-dock")
@@ -1088,7 +1152,7 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
               ...(showQuickChips
                 ? [
                     h.div.class("stax-quick-chips").attr("data-agent-quick-chips", "").children(
-                      ...AGENT_QUICK_PROMPTS.map((prompt) =>
+                      ...remainingQuickPrompts.map((prompt) =>
                         h.button
                           .class("stax-quick-chip")
                           .attr("type", "button")
@@ -1104,14 +1168,14 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                   .class("stax-composer-input")
                   .attr("type", "text")
                   .attr("name", "composer")
-                  .attr("aria-label", "Ask to swap, open an app, or type /")
+                  .attr("aria-label", "Ask anything, or type /")
                   .attr(
                     "placeholder",
                     model.agentConnected
                       ? `Message ${model.agentName}, ask to swap, or type /`
                       : model.mode === "creator"
                         ? "Paste an address, or type / for commands"
-                        : "Ask to swap, open an app, or type /",
+                        : "Ask anything, or type /",
                   )
                   .value(model.composerDraft)
                   .on("input", ({ value }) => HostMsg.UpdateComposerDraft({ value })),
@@ -1127,7 +1191,7 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                   : [
                       h.span.class("stax-composer-hints").attr("aria-hidden", "true").children(
                         h.span.class("stax-keyhint").children("/"),
-                        h.span.class("stax-keyhint").children("\u21b5"),
+                        ...(showEnterHint ? [h.span.class("stax-keyhint").children("\u21b5")] : []),
                       ),
                     ]),
               ),
@@ -1552,24 +1616,26 @@ export const StaxHostComponent = Html.component({
               : []),
           ...(model.walletActive
             ? [
-                ...(model.network === "local-testnet"
-                  ? [
-                      h.span
-                        .class("stax-top-bal")
-                        .attr("aria-label", "Testnet ETH balance")
-                        .children(`${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH`),
-                    ]
-                  : []),
-                h.button
-                  .class("stax-top-chip")
-                  .attr("type", "button")
-                  .attr("data-wallet-chip", "")
-                  .attr("data-network-chip", model.network)
-                  .on("click", HostMsg.OpenNetworkSheet())
-                  .children(
-                    h.span.class("stax-net-dot").attr("data-network", model.network),
-                    h.span.children(model.walletLabel),
-                  ),
+                h.div.class("stax-wallet-group").children(
+                  ...(model.network === "local-testnet"
+                    ? [
+                        h.span
+                          .class("stax-top-bal")
+                          .attr("aria-label", "Testnet ETH balance")
+                          .children(`${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH`),
+                      ]
+                    : []),
+                  h.button
+                    .class("stax-top-chip")
+                    .attr("type", "button")
+                    .attr("data-wallet-chip", "")
+                    .attr("data-network-chip", model.network)
+                    .on("click", HostMsg.OpenNetworkSheet())
+                    .children(
+                      h.span.class("stax-net-dot").attr("data-network", model.network),
+                      h.span.children(model.walletLabel),
+                    ),
+                ),
               ]
             : []),
           ...(!isOpening
@@ -1581,7 +1647,7 @@ export const StaxHostComponent = Html.component({
                   .attr("title", model.theme === "paper-light" ? "Switch to Obsidian Night (/theme)" : "Switch to Paper Light (/theme)")
                   .attr("aria-label", "Toggle Paper and Night theme")
                   .on("click", HostMsg.ToggleTheme())
-                  .children(model.theme === "paper-light" ? "\u25d0" : "\u25d1"),
+                  .children(h.span.class("stax-theme-disc").attr("aria-hidden", "true")),
               ]
             : []),
         ),
@@ -1613,8 +1679,9 @@ export const StaxHostComponent = Html.component({
               ? h.section.class("stax-opening").children(
                   h.h1.class("stax-title").children("Ethereum apps that run on your computer."),
                   h.p.class("stax-lead").children(
-                    "Try anything safely on a built-in local testnet before touching real funds.",
+                    "Try apps safely on this computer before touching real funds.",
                   ),
+                  renderComposerDock(h, model, false),
                   ...(rec
                     ? [
                         h.div.class("stax-rec-row").children(
@@ -1628,7 +1695,6 @@ export const StaxHostComponent = Html.component({
                         ),
                       ]
                     : []),
-                  renderComposerDock(h, model, false),
                 )
               : [
                   h.section
@@ -1762,27 +1828,6 @@ export const StaxHostComponent = Html.component({
                   ...(model.maximizedFrameId === null ? [renderComposerDock(h, model, true)] : []),
                 ],
         ),
-
-        // Optional explicit MCP connection sheet (when triggered via ToggleMcpSheet)
-        ...(model.mcpSheetOpen
-          ? [
-              h.div.class("stax-composer-dock").attr("data-docked", "bottom").children(
-                h.div.class("stax-composer-inner").children(
-                  h.aside.class("stax-approval-sheet", "stax-mcp-sheet").attr("role", "dialog").children(
-                    h.div.class("stax-sheet-head").children("Connect your agent"),
-                    h.div.class("stax-code-line").children(formatMcpCommand(model.mcpClient, model.mcpEndpoint)),
-                    h.div.class("stax-actions-end").children(
-                      h.button
-                        .class("stax-primary-btn")
-                        .attr("type", "button")
-                        .on("click", HostMsg.ToggleMcpSheet({ open: false }))
-                        .children("Done"),
-                    ),
-                  ),
-                ),
-              ),
-            ]
-          : []),
 
         ...(model.toastMessage
           ? [

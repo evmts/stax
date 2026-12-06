@@ -295,6 +295,7 @@ try {
       // Beat 3: Preview -> real StaxNode.simulateBeforeSign opens composer-slot Approval Sheet
       await page.locator("[data-preview-swap]").click()
       await page.locator(".stax-wallet-drawer").waitFor()
+      assert.equal(await page.locator(".stax-wallet-drawer .stax-sheet-footer").count(), 1, "Approval sheet must include unified .stax-sheet-footer")
       assert.equal(await page.locator("[data-preview-pay]").innerText(), "0.25 ETH")
       assert.equal(await page.locator("[data-preview-receive]").innerText(), `${quote025} USDC`)
       if (shotDir) await page.screenshot({ path: join(shotDir, "v4-approval-slot.png") })
@@ -309,6 +310,7 @@ try {
       // Local testnet controls: open network sheet from top bar -> mint +1 test ETH -> switch to Base & back -> reset!
       await page.locator("[data-network-chip]").click()
       await page.locator('[data-composer-sheet="network"]').waitFor()
+      assert.equal(await page.locator(".stax-network-sheet .stax-sheet-footer").count(), 1, "Network sheet must include unified .stax-sheet-footer")
       assert.equal(await page.locator(".stax-primary-btn").count(), 1, "exactly 1 primary button on network sheet")
       if (shotDir) await page.screenshot({ path: join(shotDir, "v4-local-testnet-sheet.png") })
 
@@ -465,6 +467,10 @@ try {
         false,
         "zero horizontal overflow on Custom JIT Swap at 390px",
       )
+      const presetHeight = await page.evaluate(
+        () => document.querySelector(".stax-swap-pay-row .stax-segmented")?.getBoundingClientRect().height ?? 999,
+      )
+      assert.ok(presetHeight <= 32, `390px preset segmented row must stay single-row (<=32px), got ${presetHeight}px`)
       if (shotDir) await page.screenshot({ path: join(shotDir, "v4-mobile-390.png") })
     },
     { viewport: { width: 390, height: 844 }, colorScheme: "light" },
@@ -495,6 +501,13 @@ try {
       )
       assert.equal(sheetAnim, "stax-sheet-rise", "Approval sheet must rise with stax-sheet-rise")
 
+      await page.keyboard.press("Escape")
+      await page.locator("[data-network-chip]").click()
+      await page.locator(".stax-network-sheet").waitFor()
+      const netSheetAnim = await page.evaluate(
+        () => getComputedStyle(document.querySelector(".stax-network-sheet")).animationName,
+      )
+      assert.equal(netSheetAnim, "stax-sheet-rise", "Network sheet must rise with stax-sheet-rise")
       await page.keyboard.press("Escape")
       await page.locator('input[name="composer"]').fill("/theme")
       await page.keyboard.press("Enter")

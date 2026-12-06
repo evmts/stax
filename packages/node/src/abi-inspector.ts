@@ -429,7 +429,12 @@ export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
   }
 }
 
-function formatParamValue(type: string, raw: unknown, chainId = 8453): { value: string; display?: string } {
+function formatParamValue(
+  type: string,
+  raw: unknown,
+  chainId = 8453,
+  paramName = "",
+): { value: string; display?: string } {
   if (typeof raw === "bigint") {
     const str = raw.toString(10)
     if (raw === (1n << 256n) - 1n) {
@@ -438,8 +443,14 @@ function formatParamValue(type: string, raw: unknown, chainId = 8453): { value: 
     if (type === "uint24" && (raw === 100n || raw === 500n || raw === 3000n || raw === 10000n)) {
       return { value: str, display: `${Number(raw) / 10_000}% pool fee` }
     }
+    if (paramName === "sqrtPriceLimitX96" && raw === 0n) {
+      return { value: str, display: "0 (no limit)" }
+    }
+    if (paramName === "amountOutMinimum" && raw > 0n && raw < 10_000_000_000_000n) {
+      return { value: str, display: `${formatTokenUnits(raw, 6, 6)} USDC` }
+    }
     if (type === "uint256" && raw >= 10_000_000_000_000n) {
-      return { value: str, display: `${formatTokenUnits(raw, 18, 6)} ETH-scale` }
+      return { value: str, display: `${formatTokenUnits(raw, 18, 6)} WETH` }
     }
     return { value: str }
   }
@@ -983,7 +994,7 @@ export function decodeCalldataAuto(
         if (inp.type === "tuple" && inp.components && Array.isArray(val)) {
           for (let j = 0; j < inp.components.length; j += 1) {
             const comp = inp.components[j]!
-            const formatted = formatParamValue(comp.type, val[j], chainId)
+            const formatted = formatParamValue(comp.type, val[j], chainId, comp.name)
             params.push({
               name: comp.name ? `${inp.name ? `${inp.name}.` : ""}${comp.name}` : `arg${i}[${j}]`,
               type: comp.type,
@@ -992,7 +1003,7 @@ export function decodeCalldataAuto(
             })
           }
         } else {
-          const formatted = formatParamValue(inp.type, val, chainId)
+          const formatted = formatParamValue(inp.type, val, chainId, inp.name)
           params.push({
             name: inp.name || `arg${i}`,
             type: inp.type,

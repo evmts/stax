@@ -271,7 +271,7 @@ const CONTRACT_INDEX: ReadonlyArray<IndexedContractMetadata> = [
   {
     address: "0x1111111111111111111111111111111111111111",
     chainId: 8453,
-    name: "Your Local Wallet",
+    name: "Your wallet",
     protocol: "Stax Wallet",
     verified: true,
     lists: ["Local Session"],
@@ -319,7 +319,7 @@ export function resolveIndexedToken(
     address: norm,
     chainId,
     symbol: `TKN-${norm.slice(2, 6).toUpperCase()}`,
-    name: `Unverified Token (${norm.slice(0, 6)}...${norm.slice(-4)})`,
+    name: `Unverified Token (${norm.slice(0, 6)}\u2026${norm.slice(-4)})`,
     decimals: 18,
     standard: "erc20",
     verified: false,

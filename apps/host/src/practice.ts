@@ -5,6 +5,7 @@ import {
   buildFullSimulationTrace,
   encodeCalldataAuto,
   encodeUniswapV3ExactInputSingle,
+  estimateExecutionGas,
   type FullSimulationTrace,
   type SimulationOverrides,
 } from "@stax/node"
@@ -253,7 +254,7 @@ export function runArbitraryTxSimulation(input: {
     )
     const effectiveCode =
       input.customBytecode && input.customBytecode.length > 2 ? input.customBytecode : targetCode
-    const requiredGas = tx.data.length > 2 ? 45_000n : 21_000n
+    const requiredGas = estimateExecutionGas(tx.data)
     const balanceOk = effectiveBalance >= tx.valueWei
     const gasOk = requiredGas <= tx.gasLimit
     const codeReverts =
