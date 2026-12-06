@@ -856,12 +856,9 @@ function renderNetworkSheet(h: H, model: HostModel) {
               " required for real funds",
             ),
         h.div.class("stax-row-unit").children(
-          ...(isTestnet
-            ? [
-                h.div.children(`${usdcAvail} USDC`),
-                h.div.class("stax-row-avail").attr("data-testnet-block", "").children(`Block #${blockDisplay}`),
-              ]
-            : [h.div.class("stax-row-avail").children("human only")]),
+          isTestnet
+            ? h.div.children(`${usdcAvail} USDC`)
+            : h.div.class("stax-row-avail").children("human only"),
         ),
       ),
       h.p.class("stax-line-fact").children(
@@ -948,32 +945,32 @@ function renderAgentSheet(h: H, model: HostModel) {
               h.div.class("stax-choice-row").children(
                 ...(hasClaude
                   ? [
-                      h.button
-                        .class(!model.agentConnected ? "stax-primary-btn" : "stax-secondary-btn")
-                        .attr("type", "button")
-                        .attr("data-sheet-connect-claude", "")
-                        .attr("aria-pressed", model.agentConnected && model.agentName === "Claude Code" ? "true" : "false")
-                        .on("click", HostMsg.RequestConnectAgent({ client: "claude", mode: "local-cli" }))
-                        .children(
-                          model.agentConnected && model.agentName === "Claude Code"
-                            ? "Claude Code active"
-                            : "Connect Claude Code",
-                        ),
+                      model.agentConnected && model.agentName === "Claude Code"
+                        ? h.span
+                            .class("stax-agent-live-pill")
+                            .attr("data-sheet-connect-claude", "")
+                            .children(h.span.class("stax-agent-dot"), "Claude Code active")
+                        : h.button
+                            .class(!model.agentConnected ? "stax-primary-btn" : "stax-secondary-btn")
+                            .attr("type", "button")
+                            .attr("data-sheet-connect-claude", "")
+                            .on("click", HostMsg.RequestConnectAgent({ client: "claude", mode: "local-cli" }))
+                            .children("Connect Claude Code"),
                     ]
                   : []),
                 ...(hasCodex
                   ? [
-                      h.button
-                        .class(!model.agentConnected && !hasClaude ? "stax-primary-btn" : "stax-secondary-btn")
-                        .attr("type", "button")
-                        .attr("data-sheet-connect-codex", "")
-                        .attr("aria-pressed", model.agentConnected && model.agentName === "Codex" ? "true" : "false")
-                        .on("click", HostMsg.RequestConnectAgent({ client: "codex", mode: "local-cli" }))
-                        .children(
-                          model.agentConnected && model.agentName === "Codex"
-                            ? "Codex active"
-                            : "Connect Codex",
-                        ),
+                      model.agentConnected && model.agentName === "Codex"
+                        ? h.span
+                            .class("stax-agent-live-pill")
+                            .attr("data-sheet-connect-codex", "")
+                            .children(h.span.class("stax-agent-dot"), "Codex active")
+                        : h.button
+                            .class(!model.agentConnected && !hasClaude ? "stax-primary-btn" : "stax-secondary-btn")
+                            .attr("type", "button")
+                            .attr("data-sheet-connect-codex", "")
+                            .on("click", HostMsg.RequestConnectAgent({ client: "codex", mode: "local-cli" }))
+                            .children("Connect Codex"),
                     ]
                   : []),
               ),
@@ -1009,7 +1006,7 @@ function renderAgentSheet(h: H, model: HostModel) {
       : [],
     footerRight: [
       h.button
-        .class(model.agentConnected || !hasLocalConnect ? "stax-primary-btn" : "stax-text-btn")
+        .class("stax-text-btn")
         .attr("type", "button")
         .on("click", HostMsg.DismissOverlay())
         .children("Done", h.span.class("stax-keyhint").children("esc")),

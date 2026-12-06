@@ -1802,6 +1802,19 @@ button {
   flex-shrink: 0;
 }
 
+.stax-agent-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--r-ctl);
+  background: var(--sel);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+}
+
 .stax-sheet-name-input {
   margin: 0;
   padding: 2px 0;
@@ -2164,7 +2177,7 @@ button {
   display: flex;
   gap: 1px;
   height: 22px;
-  border-radius: var(--r-tag);
+  border-radius: 3px;
   overflow: hidden;
   background: var(--surface);
 }
@@ -3090,7 +3103,8 @@ button {
 }
 
 [data-raw="true"] .stax-slot-hash {
-  word-break: break-all;
+  font-size: 10.5px;
+  word-break: normal;
 }
 
 .stax-slot-var {
@@ -3483,7 +3497,7 @@ button {
 
 .stax-log-kv {
   padding-left: 20px;
-  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
+  grid-template-columns: 96px minmax(0, 1fr);
 }
 
 /* WhatsABI Tab */
@@ -3573,6 +3587,7 @@ button {
   border: 0;
   background: transparent;
   padding: 2px 6px;
+  margin-inline-end: -6px;
   border-radius: var(--r-tag);
   font-family: var(--font-sans);
   font-size: 11px;

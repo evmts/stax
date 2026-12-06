@@ -208,6 +208,17 @@ function padAddressTopic(addr: EthAddress): Bytes32 {
   return `0x${addr.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`
 }
 
+function isqrtBigInt(n: bigint): bigint {
+  if (n <= 0n) return 0n
+  let x = n
+  let y = (x + 1n) >> 1n
+  while (y < x) {
+    x = y
+    y = (x + n / x) >> 1n
+  }
+  return x
+}
+
 /**
  * Computes real Uniswap V3 `slot0` state from a WETH(18)/USDC(6) pool price (USDC per ETH):
  * raw ratio token1/token0 = price * 10^-12, sqrtPriceX96 = sqrt(raw) * 2^96, tick = floor(log_1.0001(raw)),
@@ -431,7 +442,7 @@ export function buildFullSimulationTrace(input: {
       })
       const slot0Before = packUniswapV3Slot0(priceBeforeNum)
       const slot0After = packUniswapV3Slot0(priceAfterNum)
-      const poolLiquidity = 5_338_539_126_015_656_000n
+      const poolLiquidity = isqrtBigInt(poolEthBefore * poolUsdcBefore)
 
       storageDiffs.push(
         {
@@ -519,7 +530,7 @@ export function buildFullSimulationTrace(input: {
         },
         {
           address: tokenInMeta.address,
-          contractName: tokenInMeta.symbol,
+          contractName: displayContractName(tokenInMeta.address, chainId),
           topic0: transferTopic,
           eventName: "Transfer",
           signature: "Transfer(address,address,uint256)",

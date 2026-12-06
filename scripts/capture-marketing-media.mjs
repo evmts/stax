@@ -221,8 +221,14 @@ const browser = await chromium.launch({ headless: true })
 
 try {
   // =========================================================================
-  // PART 1: Capture 13 Crisp 2x Retina Product Screenshots (Paper + Night + Mobile)
+  // PART 1: Capture 15 Crisp 2x Retina Product Screenshots (Paper + Night + Mobile)
   // =========================================================================
+  const parkAndShot = async (p, filename) => {
+    await p.mouse.move(2, 2)
+    await p.waitForTimeout(220)
+    await p.screenshot({ path: join(outDir, filename) })
+  }
+
   const shotCtx = await browser.newContext({
     viewport: { width: 1120, height: 720 },
     deviceScaleFactor: 2,
@@ -234,13 +240,13 @@ try {
   await page.locator(".stax-shell").waitFor()
   await page.waitForFunction(() => document.querySelector(".stax-shell")?.getAttribute("data-integrity") === "verified")
 
-  await page.screenshot({ path: join(outDir, "shot-second0-paper.png") })
+  await parkAndShot(page, "shot-second0-paper.png")
 
   // Second 0 Night
   await page.locator('input[name="composer"]').fill("/theme")
   await page.keyboard.press("Enter")
   await page.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
-  await page.screenshot({ path: join(outDir, "shot-second0-night.png") })
+  await parkAndShot(page, "shot-second0-night.png")
 
   // Switch back to Paper for JIT journey
   await page.locator('input[name="composer"]').fill("/theme")
@@ -250,7 +256,7 @@ try {
   // Shot: JIT Choice
   await page.locator("[data-start-practice]").click()
   await page.locator("[data-swap-choice]").waitFor()
-  await page.screenshot({ path: join(outDir, "shot-jit-choice.png") })
+  await parkAndShot(page, "shot-jit-choice.png")
 
   // Shot: Custom JIT Swap with Source code open
   await page.locator("[data-build-custom-swap]").click()
@@ -259,29 +265,29 @@ try {
   await page.locator('[data-slippage-bps="100"]').click()
   await page.locator('[data-toggle-source="custom-swap-main"]').click()
   await page.locator("[data-custom-source]").waitFor()
-  await page.screenshot({ path: join(outDir, "shot-jit-source.png") })
+  await parkAndShot(page, "shot-jit-source.png")
 
   // Hide source -> Obsidian Night Custom Swap
   await page.locator('[data-toggle-source="custom-swap-main"]').click()
   await page.locator('input[name="composer"]').fill("/theme")
   await page.keyboard.press("Enter")
   await page.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
-  await page.screenshot({ path: join(outDir, "shot-night-custom.png") })
+  await parkAndShot(page, "shot-night-custom.png")
 
-  // Back to Paper -> Approval Preview Sheet
+  // Back to Paper -> Approval Preview Sheet (with inline trace expanded)
   await page.locator('input[name="composer"]').fill("/theme")
   await page.keyboard.press("Enter")
   await page.locator('.stax-shell[data-theme="paper-light"]').waitFor()
   await page.locator("[data-preview-swap]").click()
   await page.locator(".stax-wallet-drawer").waitFor()
-  await page.screenshot({ path: join(outDir, "shot-approval-preview.png") })
+  await parkAndShot(page, "shot-approval-preview.png")
 
   // Approve -> Local Testnet Sheet
   await page.keyboard.press("Enter")
   await page.locator("text=Same as the preview.").waitFor()
   await page.locator("[data-network-chip]").click()
   await page.locator('[data-composer-sheet="network"]').waitFor()
-  await page.screenshot({ path: join(outDir, "shot-local-testnet.png") })
+  await parkAndShot(page, "shot-local-testnet.png")
   await page.locator("[data-close-network-sheet]").click()
 
   // Save + Make Shareable -> Sealed Gold Proof Line + Share URL
@@ -294,12 +300,12 @@ try {
   await page.locator("[data-share-url]").waitFor()
   const validShareUrl = await page.locator("[data-share-url]").innerText()
   await page.evaluate(() => window.scrollTo(0, 120))
-  await page.screenshot({ path: join(outDir, "shot-sealed-shareable.png") })
+  await parkAndShot(page, "shot-sealed-shareable.png")
 
   // Risky Unlimited Approval Refusal Sheet
   await page.locator('[data-rec-action="risk"]').click()
   await page.locator("[data-risk-warning]").waitFor()
-  await page.screenshot({ path: join(outDir, "shot-risk-refusal.png") })
+  await parkAndShot(page, "shot-risk-refusal.png")
   await page.keyboard.press("Enter")
 
   // Creator BYOA MCP in Obsidian Night
@@ -308,7 +314,21 @@ try {
   await page.locator('input[name="composer"]').fill("/theme")
   await page.keyboard.press("Enter")
   await page.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
-  await page.screenshot({ path: join(outDir, "shot-creator-mcp-night.png") })
+  await parkAndShot(page, "shot-creator-mcp-night.png")
+
+  // Transaction Simulator Studio v2 (Paper + Obsidian Night, fresh page)
+  const simPage = await shotCtx.newPage()
+  await simPage.goto(server.url, { waitUntil: "networkidle" })
+  await simPage.locator('input[name="composer"]').fill("/simulate")
+  await simPage.keyboard.press("Enter")
+  await simPage.locator('.stax-frame-shell[data-kind="simulator"] button:has-text("Expand")').click()
+  await simPage.locator('[data-frame="call-0"]').waitFor()
+  await simPage.locator('[data-frame="call-0"]').click()
+  await parkAndShot(simPage, "shot-simulator-trace.png")
+  await simPage.locator("[data-theme-toggle]").click()
+  await simPage.locator('.stax-shell[data-theme="paper-dark"]').waitFor()
+  await parkAndShot(simPage, "shot-simulator-night.png")
+  await simPage.close()
 
   // Published Verified Swap 1.4.0 (fresh page)
   const pubPage = await shotCtx.newPage()
@@ -316,14 +336,14 @@ try {
   await pubPage.locator("[data-start-practice]").click()
   await pubPage.locator("[data-install-published-swap]").click()
   await pubPage.locator('[data-frame-id="swap-main"][data-verified-chain="true"]').waitFor()
-  await pubPage.screenshot({ path: join(outDir, "shot-published-swap.png") })
+  await parkAndShot(pubPage, "shot-published-swap.png")
   await pubPage.close()
 
   // Hard-Fail Tampered Share Link Block (fresh page)
   const tamperPage = await shotCtx.newPage()
   await tamperPage.goto(validShareUrl.replace("slippage=100", "slippage=10"), { waitUntil: "networkidle" })
   await tamperPage.locator(".stax-integrity-block").waitFor()
-  await tamperPage.screenshot({ path: join(outDir, "shot-tamper-blocked.png") })
+  await parkAndShot(tamperPage, "shot-tamper-blocked.png")
   await tamperPage.close()
 
   await shotCtx.close()
@@ -340,10 +360,10 @@ try {
   await mobPage.locator("[data-start-practice]").click()
   await mobPage.locator("[data-build-custom-swap]").click()
   await mobPage.locator('[data-frame-id="custom-swap-main"]').waitFor()
-  await mobPage.screenshot({ path: join(outDir, "shot-mobile-390.png") })
+  await parkAndShot(mobPage, "shot-mobile-390.png")
   await mobCtx.close()
 
-  console.log("Captured 13 crisp 2x Retina screenshots into apps/site/public/media/")
+  console.log("Captured 15 crisp 2x Retina screenshots into apps/site/public/media/")
 
   // =========================================================================
   // PART 2: Record 5 Studio-Grade Real Animated GIFs (Live Animations + Cursor)
@@ -463,6 +483,23 @@ try {
     await rec.glideAndClick('.stax-client-tab:has-text("Codex")', 450)
     await rec.glideAndClick('.stax-client-tab:has-text("Antigravity")', 450)
     await rec.glideAndClick("[data-copy-mcp]", 900)
+  })
+
+  // GIF 6: Transaction Simulator Studio v2 (6-frame V3 trace -> Storage Raw keccak256 -> Low gas OOG autopsy -> 1-click fix)
+  await recordGif("simulator-studio-trace.gif", async (p, rec) => {
+    await p.goto(server.url, { waitUntil: "networkidle" })
+    await p.locator('input[name="composer"]').fill("/simulate")
+    await p.keyboard.press("Enter")
+    await p.locator('.stax-frame-shell[data-kind="simulator"] button:has-text("Expand")').click()
+    await p.locator('[data-frame="call-0"]').waitFor()
+    await rec.waitAndCapture(600, 95)
+    await rec.glideAndClick('[data-frame="call-0"]', 550)
+    await rec.glideAndClick('[data-trace-tab="storage"]', 550)
+    await rec.glideAndClick('[data-raw-toggle="raw"]', 650)
+    await rec.glideAndClick('[data-raw-toggle="decoded"]', 350)
+    await rec.glideAndClick('[data-trace-tab="calldata"]', 600)
+    await rec.glideAndClick('[data-whatif="oog"]', 750)
+    await rec.glideAndClick("[data-apply-revert-fix]", 900)
   })
 } finally {
   await browser.close()

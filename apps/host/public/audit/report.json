@@ -3,8 +3,8 @@
   "repo": "evmts/stax",
   "smithersUrl": "https://smithers.sh/evmts/stax",
   "liveUrl": "https://stack.tevm.sh",
-  "commitSha": "5fa7c9598055",
-  "generatedAt": "2026-12-06T06:17:16.090Z",
+  "commitSha": "c7b62e56e2f1",
+  "generatedAt": "2026-12-06T07:00:32.148Z",
   "overallScore": 97,
   "trust": {
     "tier": "untrusted:contributor",
@@ -183,15 +183,15 @@
     "runtime": "bun 1.4.1",
     "platform": "darwin-arm64",
     "passed": true,
-    "generatedAt": "2026-12-06T06:16:23.094Z",
+    "generatedAt": "2026-12-06T07:00:12.363Z",
     "metrics": {
       "integrity/computeSri-64kb": {
         "payloadBytes": 65536,
         "algorithm": "sha384",
-        "p50Ms": 0.1685,
-        "p95Ms": 2.3559,
-        "opsPerSec": 1249,
-        "mbPerSec": 78.1,
+        "p50Ms": 0.2485,
+        "p95Ms": 4.0552,
+        "opsPerSec": 921,
+        "mbPerSec": 57.6,
         "budgetMaxP95Ms": 8,
         "budgetMinMbPerSec": 25,
         "passed": true
@@ -199,57 +199,57 @@
       "integrity/computeSri-1mib": {
         "payloadBytes": 1048576,
         "algorithm": "sha384",
-        "p50Ms": 2.1188,
-        "p95Ms": 12.9801,
-        "opsPerSec": 240,
-        "mbPerSec": 239.5,
+        "p50Ms": 1.9809,
+        "p95Ms": 5.3903,
+        "opsPerSec": 387,
+        "mbPerSec": 386.6,
         "budgetMaxP95Ms": 30,
         "budgetMinMbPerSec": 50,
         "passed": true
       },
       "integrity/verifyResourceBytes": {
         "payloadBytes": 16384,
-        "p50Us": 157.5,
-        "p95Us": 466.4,
-        "opsPerSec": 1578,
+        "p50Us": 78.1,
+        "p95Us": 223.5,
+        "opsPerSec": 7946,
         "budgetMaxP95Us": 3000,
         "passed": true
       },
       "node/routeNodeRead": {
         "samples": 400000,
-        "p50Us": 0.0194,
-        "p95Us": 0.0399,
-        "opsPerSec": 29121176,
+        "p50Us": 0.0187,
+        "p95Us": 0.0555,
+        "opsPerSec": 20129331,
         "budgetMinOpsPerSec": 1000000,
         "passed": true
       },
       "services/ServiceRegistry.findByRdns": {
         "samples": 80000,
-        "p50Us": 0.3134,
-        "p95Us": 4.3314,
-        "opsPerSec": 306870,
+        "p50Us": 0.4811,
+        "p95Us": 2.4558,
+        "opsPerSec": 453587,
         "budgetMinOpsPerSec": 50000,
         "passed": true
       },
       "mcp/run": {
         "samples": 80,
-        "p50Ms": 6.628,
-        "p95Ms": 23.8419,
-        "opsPerSec": 103,
+        "p50Ms": 4.31,
+        "p95Ms": 24.152,
+        "opsPerSec": 145,
         "budgetMaxP95Ms": 25,
         "passed": true
       },
       "host/bundleSize": {
         "built": true,
-        "rawBytes": 520519,
-        "gzipBytes": 147805,
-        "gzipKb": 144.34,
+        "rawBytes": 521586,
+        "gzipBytes": 148097,
+        "gzipKb": 144.63,
         "budgetGzipBytes": 153600,
         "files": [
           {
-            "path": "apps/host/dist/assets/index-C3w8FC3W.js",
-            "rawBytes": 200402,
-            "gzipBytes": 59030
+            "path": "apps/host/dist/assets/index-DI4IIC8e.js",
+            "rawBytes": 200346,
+            "gzipBytes": 59017
           },
           {
             "path": "apps/host/dist/assets/practice-math-CAxYYf28.js",
@@ -257,37 +257,37 @@
             "gzipBytes": 32667
           },
           {
-            "path": "apps/host/dist/assets/runtime-CyOpYmp1.js",
-            "rawBytes": 123495,
-            "gzipBytes": 34896
+            "path": "apps/host/dist/assets/runtime-5mryJkZ9.js",
+            "rawBytes": 123582,
+            "gzipBytes": 34927
           },
           {
-            "path": "apps/host/dist/assets/simulator-view-CKRvP9QK.js",
-            "rawBytes": 37458,
-            "gzipBytes": 10065
+            "path": "apps/host/dist/assets/simulator-view-BnlisSkk.js",
+            "rawBytes": 37889,
+            "gzipBytes": 10238
           },
           {
-            "path": "apps/host/dist/assets/style-DYTyqT8z.css",
-            "rawBytes": 61209,
-            "gzipBytes": 11147
+            "path": "apps/host/dist/assets/style-CRSFUqM0.css",
+            "rawBytes": 61814,
+            "gzipBytes": 11248
           }
         ],
         "passed": true,
-        "note": "144.34 KiB gz <= 150 KiB budget"
+        "note": "144.63 KiB gz <= 150 KiB budget"
       }
     }
   },
   "frontendBenchmarks": {
     "passed": true,
-    "generatedAt": "2026-12-06T06:16:57.086Z",
+    "generatedAt": "2026-12-06T07:00:10.007Z",
     "host": {
       "chunks": {
         "entryJs": [
           {
-            "path": "assets/index-C3w8FC3W.js",
-            "rawBytes": 200402,
-            "gzipBytes": 58860,
-            "brotliBytes": 51893
+            "path": "assets/index-DI4IIC8e.js",
+            "rawBytes": 200346,
+            "gzipBytes": 58846,
+            "brotliBytes": 51856
           },
           {
             "path": "assets/practice-math-CAxYYf28.js",
@@ -298,96 +298,96 @@
         ],
         "entryCss": [
           {
-            "path": "assets/style-DYTyqT8z.css",
-            "rawBytes": 61209,
-            "gzipBytes": 11120,
-            "brotliBytes": 9816
+            "path": "assets/style-CRSFUqM0.css",
+            "rawBytes": 61814,
+            "gzipBytes": 11220,
+            "brotliBytes": 9892
           }
         ],
         "lazyJs": [
           {
-            "path": "assets/runtime-CyOpYmp1.js",
-            "rawBytes": 123495,
-            "gzipBytes": 34785,
-            "brotliBytes": 30065
+            "path": "assets/runtime-5mryJkZ9.js",
+            "rawBytes": 123582,
+            "gzipBytes": 34819,
+            "brotliBytes": 30027
           },
           {
-            "path": "assets/simulator-view-CKRvP9QK.js",
-            "rawBytes": 37458,
-            "gzipBytes": 10032,
-            "brotliBytes": 9180
+            "path": "assets/simulator-view-BnlisSkk.js",
+            "rawBytes": 37889,
+            "gzipBytes": 10204,
+            "brotliBytes": 9350
           }
         ],
-        "initialJsRawBytes": 298357,
-        "initialJsGzipBytes": 91359,
-        "initialJsBrotliBytes": 81115,
-        "initialCssGzipBytes": 11120,
-        "lazyJsGzipBytes": 44817,
+        "initialJsRawBytes": 298301,
+        "initialJsGzipBytes": 91345,
+        "initialJsBrotliBytes": 81078,
+        "initialCssGzipBytes": 11220,
+        "lazyJsGzipBytes": 45023,
         "chunkCount": 4
       },
       "load": {
         "runs": 3,
-        "fcpMs": 36,
-        "lcpMs": 72,
+        "fcpMs": 84,
+        "lcpMs": 132,
         "cls": 0,
         "tbtMs": 0,
-        "readyMs": 600.44,
-        "firstLoadTransferBytes": 101429,
+        "readyMs": 663.73,
+        "firstLoadTransferBytes": 101518,
         "firstLoadRequests": 6
       },
       "inp": {
-        "askToSwapMs": 8.3,
-        "buildCustomSwapMs": 10.9,
-        "selectPresetMs": 8.3,
-        "previewStaxNodeMs": 33.4,
-        "approveWalletSignMs": 19.5,
+        "askToSwapMs": 9,
+        "buildCustomSwapMs": 12.7,
+        "selectPresetMs": 8.4,
+        "previewStaxNodeMs": 50.6,
+        "approveWalletSignMs": 17.1,
         "expandZeroRemountMs": 8.3
       },
-      "maxInpMs": 33.4
+      "maxInpMs": 50.6
     },
     "site": {
       "chunks": {
         "entryJs": [
           {
-            "path": "assets/index-lJKJ5D3A.js",
-            "rawBytes": 53455,
-            "gzipBytes": 13677,
-            "brotliBytes": 11718
+            "path": "assets/index-DPl2Uoc6.js",
+            "rawBytes": 55047,
+            "gzipBytes": 14212,
+            "brotliBytes": 12176
           }
         ],
         "entryCss": [
           {
-            "path": "assets/style-BiIEpYwX.css",
-            "rawBytes": 25844,
-            "gzipBytes": 5861,
-            "brotliBytes": 5165
+            "path": "assets/style-CauHGfV9.css",
+            "rawBytes": 25857,
+            "gzipBytes": 5858,
+            "brotliBytes": 5181
           }
         ],
         "lazyJs": [],
-        "initialJsRawBytes": 53455,
-        "initialJsGzipBytes": 13677,
-        "initialJsBrotliBytes": 11718,
-        "initialCssGzipBytes": 5861,
+        "initialJsRawBytes": 55047,
+        "initialJsGzipBytes": 14212,
+        "initialJsBrotliBytes": 12176,
+        "initialCssGzipBytes": 5858,
         "lazyJsGzipBytes": 0,
         "chunkCount": 1
       },
       "load": {
         "runs": 3,
-        "fcpMs": 112,
-        "lcpMs": 148,
+        "fcpMs": 32,
+        "lcpMs": 116,
         "cls": 0,
         "tbtMs": 0,
-        "readyMs": 700,
-        "firstLoadTransferBytes": 109053,
+        "readyMs": 612.67,
+        "firstLoadTransferBytes": 115865,
         "firstLoadRequests": 7
       },
       "inp": {
-        "themeToggleMs": 8.6,
-        "switchReelMs": 19.3,
-        "tamperSha384Ms": 6.9,
-        "contactFilterMs": 7.9
+        "themeToggleMs": 8.4,
+        "switchReelMs": 4.6,
+        "tamperSha384Ms": 8.6,
+        "contactFilterMs": 8.3
       },
-      "maxInpMs": 19.3
+      "maxInpMs": 8.6
     },
     "cssHygiene": {
       "passed": true,
@@ -779,7 +779,7 @@
             },
             {
               "item": "packages/node",
-              "value": "102.03kB",
+              "value": "102.25kB",
               "target": "180kB",
               "score": 100,
               "status": "pass",
@@ -803,7 +803,7 @@
             },
             {
               "item": "apps/host",
-              "value": "318.37kB",
+              "value": "319.27kB",
               "target": "180kB",
               "score": 0,
               "status": "fail",
@@ -811,7 +811,7 @@
             },
             {
               "item": "apps/site",
-              "value": "73.49kB",
+              "value": "75.58kB",
               "target": "180kB",
               "score": 100,
               "status": "pass",
@@ -858,11 +858,11 @@
             },
             {
               "item": "packages/node",
-              "value": "1145",
+              "value": "1156",
               "target": "700",
-              "score": 11,
+              "score": 9,
               "status": "fail",
-              "note": "packages/node/src/trace-simulator.ts (1145 lines)"
+              "note": "packages/node/src/trace-simulator.ts (1156 lines)"
             },
             {
               "item": "packages/services",
@@ -890,11 +890,11 @@
             },
             {
               "item": "apps/site",
-              "value": "1270",
+              "value": "1281",
               "target": "700",
               "score": 0,
               "status": "fail",
-              "note": "apps/site/src/main.ts (1270 lines)"
+              "note": "apps/site/src/main.ts (1281 lines)"
             },
             {
               "item": "infra",
@@ -913,11 +913,11 @@
           "items": [
             {
               "item": null,
-              "value": "147.30kB",
+              "value": "147.59kB",
               "target": "150kB",
               "score": 100,
               "status": "pass",
-              "note": "5 built asset(s), 520.52kB raw -> 147.30kB gz"
+              "note": "5 built asset(s), 521.59kB raw -> 147.59kB gz"
             }
           ]
         },
@@ -932,7 +932,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "all budgets passed (29121176 routeNodeRead op/s, verify p95=466.4us)"
+              "note": "all budgets passed (20129331 routeNodeRead op/s, verify p95=223.5us)"
             }
           ]
         },
@@ -943,11 +943,11 @@
           "items": [
             {
               "item": null,
-              "value": "466",
+              "value": "224",
               "target": "3000",
               "score": 100,
               "status": "pass",
-              "note": "16 KiB SHA-384 verifyResourceBytes p50=157.5us p95=466.4us"
+              "note": "16 KiB SHA-384 verifyResourceBytes p50=78.1us p95=223.5us"
             }
           ]
         },
@@ -958,11 +958,11 @@
           "items": [
             {
               "item": null,
-              "value": "23.84",
+              "value": "24.15",
               "target": "10",
               "score": 65,
               "status": "warn",
-              "note": "Code-Mode MCP run cell p50=6.628ms p95=23.8419ms"
+              "note": "Code-Mode MCP run cell p50=4.31ms p95=24.152ms"
             }
           ]
         }
@@ -1075,7 +1075,7 @@
       "item": "apps/host",
       "score": 0,
       "gain": 100,
-      "summary": "pkg-source-bytes (apps/host): 318.37kB -> 180kB"
+      "summary": "pkg-source-bytes (apps/host): 319.27kB -> 180kB"
     },
     {
       "category": "footprint",
@@ -1111,16 +1111,16 @@
       "item": "apps/site",
       "score": 0,
       "gain": 100,
-      "summary": "max-source-file-lines (apps/site): 1270 -> 700 (apps/site/src/main.ts (1270 lines))"
+      "summary": "max-source-file-lines (apps/site): 1281 -> 700 (apps/site/src/main.ts (1281 lines))"
     },
     {
       "category": "footprint",
       "categoryTitle": "Footprint & Performance",
       "metric": "max-source-file-lines",
       "item": "packages/node",
-      "score": 11,
-      "gain": 89,
-      "summary": "max-source-file-lines (packages/node): 1145 -> 700 (packages/node/src/trace-simulator.ts (1145 lines))"
+      "score": 9,
+      "gain": 91,
+      "summary": "max-source-file-lines (packages/node): 1156 -> 700 (packages/node/src/trace-simulator.ts (1156 lines))"
     },
     {
       "category": "footprint",
@@ -1129,7 +1129,7 @@
       "item": null,
       "score": 65,
       "gain": 35,
-      "summary": "bench-mcp-run-p95-ms: 23.84 -> 10 (Code-Mode MCP run cell p50=6.628ms p95=23.8419ms)"
+      "summary": "bench-mcp-run-p95-ms: 24.15 -> 10 (Code-Mode MCP run cell p50=4.31ms p95=24.152ms)"
     },
     {
       "category": "footprint",
@@ -1141,5 +1141,5 @@
       "summary": "max-source-file-lines (packages/integrity): 734 -> 700 (packages/integrity/src/vite-plugin.ts (734 lines))"
     }
   ],
-  "digestSha256": "84bf84b243401751653d9d6e55050f595cea9ca1cc907f27330f485b83adc222"
+  "digestSha256": "8cd82a25fc7d7487f89ae23fbfe8dca25a17061c01b21c0f662ab49fd08f5b8c"
 }

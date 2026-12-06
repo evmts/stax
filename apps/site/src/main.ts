@@ -221,12 +221,12 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                     <span class="folio-kbd">\u21b5</span>
                   </a>
                   <a class="folio-btn-secondary" href="#theater">
-                    <span>Watch 5 live captures</span>
+                    <span>Watch 6 live captures</span>
                   </a>
                 </div>
                 <div class="hero-sublinks">
                   <a href="${repoUrl}" target="_blank" rel="noreferrer">GitHub (MIT)</a>
-                  <a href="${auditUrl}">98/100 Audit Report</a>
+                  <a href="${auditUrl}">97/100 Audit Report</a>
                   <a href="#creator-mcp">Connect an agent</a>
                 </div>
                 <div class="hero-specs-strip">
@@ -243,7 +243,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                     <span class="hero-spec-lbl">Generate, inspect source, name, seal, share</span>
                   </div>
                   <div class="hero-spec-item">
-                    <span class="hero-spec-val">107 Lean 4 theorems</span>
+                    <span class="hero-spec-val">115 Lean 4 theorems</span>
                     <span class="hero-spec-lbl">0 sorrys, 3,094 differential oracle vectors</span>
                   </div>
                 </div>
@@ -254,7 +254,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                   <div class="folio-plate-bar">
                     <span class="folio-plate-bar-left">
                       <span class="folio-dot"></span>
-                      <span data-hero-plate-meta>LIVE HOST · 1680×1080 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}</span>
+                      <span data-hero-plate-meta>LIVE HOST · 2240×1440 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}</span>
                     </span>
                     <span>CLICK TO INSPECT</span>
                   </div>
@@ -296,7 +296,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                 </div>
                 <h2 class="folio-h2">Watch the real app run.</h2>
                 <p class="folio-sub">
-                  Five unedited live captures recorded straight from the running Stax build in Chromium. Press keys 1 through 5 or pick a reel to inspect each workflow.
+                  Six unedited live captures recorded straight from the running Stax build in Chromium. Press keys 1 through 6 or pick a reel to inspect each workflow.
                 </p>
               </div>
               <button type="button" class="folio-btn-secondary sm" data-restart-gif>
@@ -798,7 +798,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     const heroSrc = theme === "paper-dark" ? "/media/shot-second0-night.png" : "/media/shot-second0-paper.png"
     swapPicture(heroMainPic, heroSrc)
     heroZoomBtn.setAttribute("data-open-lightbox-src", heroSrc)
-    heroPlateMeta.textContent = `LIVE HOST · 1680×1080 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}`
+    heroPlateMeta.textContent = `LIVE HOST · 2240×1440 @2X · ${theme === "paper-dark" ? "OBSIDIAN NIGHT" : "PAPER"}`
     renderStoryPlate(activeStoryIdx)
   }
 
@@ -836,6 +836,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   const theaterPosterPic = root.querySelector<HTMLElement>("[data-theater-poster-pic]")!
   const theaterBeats = root.querySelector<HTMLElement>("[data-theater-beats]")!
 
+  const pendingVideoTimers = new WeakMap<HTMLVideoElement, number>()
   const hydrateVideoSources = (video: HTMLVideoElement, webmSrc?: string, mp4Src?: string, posterUrl?: string) => {
     const sources = video.querySelectorAll<HTMLSourceElement>("source")
     let dirty = false
@@ -854,7 +855,15 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     }
     if (dirty) {
       video.preload = "auto"
-      video.load()
+      const prevTimer = pendingVideoTimers.get(video)
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer)
+      pendingVideoTimers.set(
+        video,
+        window.setTimeout(() => {
+          video.load()
+          void video.play().catch(() => {})
+        }, 0),
+      )
     }
   }
 
@@ -877,9 +886,11 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       hydrateVideoSources(theaterVideo, spec.webm, spec.mp4)
       theaterLoaded = true
     } else if (restartOnly) {
-      theaterVideo.currentTime = 0
+      window.setTimeout(() => {
+        theaterVideo.currentTime = 0
+        void theaterVideo.play().catch(() => {})
+      }, 0)
     }
-    void theaterVideo.play().catch(() => {})
 
     if (changed) {
       theaterBeats.innerHTML = spec.beats
@@ -1203,7 +1214,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
       if (ev.key === "ArrowRight") openLightboxByIndex(lightboxIdx + 1)
       return
     }
-    if (ev.key >= "1" && ev.key <= "5" && !ev.metaKey && !ev.ctrlKey) {
+    if (ev.key >= "1" && ev.key <= String(SPECIMENS.length) && !ev.metaKey && !ev.ctrlKey) {
       selectSpecimen(Number(ev.key) - 1, true)
     } else if (ev.key.toLowerCase() === "r" && !ev.metaKey && !ev.ctrlKey) {
       selectSpecimen(activeSpecimenIdx, true)

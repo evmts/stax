@@ -102,10 +102,16 @@
   --font-serif: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: no-contextual;
   --r-ctl: 8px;
   --r-plate: 14px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --spring: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+code,
+pre {
+  font-variant-ligatures: none;
 }
 
 /* ==========================================================================
@@ -248,9 +254,7 @@ picture {
   top: 0;
   z-index: 50;
   height: 54px;
-  background: var(--ground-translucent);
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  background: var(--ground);
   border-bottom: 1px solid var(--line);
 }
 

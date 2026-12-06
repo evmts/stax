@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T06:16:23.094Z",
+  "generatedAt": "2026-12-06T07:00:12.363Z",
   "runtime": "bun 1.4.1",
   "platform": "darwin-arm64",
   "budgets": {
@@ -20,10 +20,10 @@
     "integrity/computeSri-64kb": {
       "payloadBytes": 65536,
       "algorithm": "sha384",
-      "p50Ms": 0.1685,
-      "p95Ms": 2.3559,
-      "opsPerSec": 1249,
-      "mbPerSec": 78.1,
+      "p50Ms": 0.2485,
+      "p95Ms": 4.0552,
+      "opsPerSec": 921,
+      "mbPerSec": 57.6,
       "budgetMaxP95Ms": 8,
       "budgetMinMbPerSec": 25,
       "passed": true
@@ -31,57 +31,57 @@
     "integrity/computeSri-1mib": {
       "payloadBytes": 1048576,
       "algorithm": "sha384",
-      "p50Ms": 2.1188,
-      "p95Ms": 12.9801,
-      "opsPerSec": 240,
-      "mbPerSec": 239.5,
+      "p50Ms": 1.9809,
+      "p95Ms": 5.3903,
+      "opsPerSec": 387,
+      "mbPerSec": 386.6,
       "budgetMaxP95Ms": 30,
       "budgetMinMbPerSec": 50,
       "passed": true
     },
     "integrity/verifyResourceBytes": {
       "payloadBytes": 16384,
-      "p50Us": 157.5,
-      "p95Us": 466.4,
-      "opsPerSec": 1578,
+      "p50Us": 78.1,
+      "p95Us": 223.5,
+      "opsPerSec": 7946,
       "budgetMaxP95Us": 3000,
       "passed": true
     },
     "node/routeNodeRead": {
       "samples": 400000,
-      "p50Us": 0.0194,
-      "p95Us": 0.0399,
-      "opsPerSec": 29121176,
+      "p50Us": 0.0187,
+      "p95Us": 0.0555,
+      "opsPerSec": 20129331,
       "budgetMinOpsPerSec": 1000000,
       "passed": true
     },
     "services/ServiceRegistry.findByRdns": {
       "samples": 80000,
-      "p50Us": 0.3134,
-      "p95Us": 4.3314,
-      "opsPerSec": 306870,
+      "p50Us": 0.4811,
+      "p95Us": 2.4558,
+      "opsPerSec": 453587,
       "budgetMinOpsPerSec": 50000,
       "passed": true
     },
     "mcp/run": {
       "samples": 80,
-      "p50Ms": 6.628,
-      "p95Ms": 23.8419,
-      "opsPerSec": 103,
+      "p50Ms": 4.31,
+      "p95Ms": 24.152,
+      "opsPerSec": 145,
       "budgetMaxP95Ms": 25,
       "passed": true
     },
     "host/bundleSize": {
       "built": true,
-      "rawBytes": 520519,
-      "gzipBytes": 147805,
-      "gzipKb": 144.34,
+      "rawBytes": 521586,
+      "gzipBytes": 148097,
+      "gzipKb": 144.63,
       "budgetGzipBytes": 153600,
       "files": [
         {
-          "path": "apps/host/dist/assets/index-C3w8FC3W.js",
-          "rawBytes": 200402,
-          "gzipBytes": 59030
+          "path": "apps/host/dist/assets/index-DI4IIC8e.js",
+          "rawBytes": 200346,
+          "gzipBytes": 59017
         },
         {
           "path": "apps/host/dist/assets/practice-math-CAxYYf28.js",
@@ -89,23 +89,23 @@
           "gzipBytes": 32667
         },
         {
-          "path": "apps/host/dist/assets/runtime-CyOpYmp1.js",
-          "rawBytes": 123495,
-          "gzipBytes": 34896
+          "path": "apps/host/dist/assets/runtime-5mryJkZ9.js",
+          "rawBytes": 123582,
+          "gzipBytes": 34927
         },
         {
-          "path": "apps/host/dist/assets/simulator-view-CKRvP9QK.js",
-          "rawBytes": 37458,
-          "gzipBytes": 10065
+          "path": "apps/host/dist/assets/simulator-view-BnlisSkk.js",
+          "rawBytes": 37889,
+          "gzipBytes": 10238
         },
         {
-          "path": "apps/host/dist/assets/style-DYTyqT8z.css",
-          "rawBytes": 61209,
-          "gzipBytes": 11147
+          "path": "apps/host/dist/assets/style-CRSFUqM0.css",
+          "rawBytes": 61814,
+          "gzipBytes": 11248
         }
       ],
       "passed": true,
-      "note": "144.34 KiB gz <= 150 KiB budget"
+      "note": "144.63 KiB gz <= 150 KiB budget"
     }
   }
 }

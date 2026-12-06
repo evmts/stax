@@ -419,6 +419,8 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
         expect(swapTrace.callTrace.find((f) => f.id === "call-5")?.sstoreCount).toBe(2)
         expect(swapTrace.logs.map((l) => l.eventName)).toEqual(["Transfer", "Deposit", "Transfer", "Swap"])
         expect(swapTrace.logs[3]!.args).toHaveLength(7)
+        // Virtual liquidity = isqrt(100e18 * 285000e6) = 5338539126015655
+        expect(swapTrace.logs[3]!.args.find((a) => a.name === "liquidity")?.value).toBe("5338539126015655")
         const slot0Diff = swapTrace.storageDiffs.find((d) => d.slotLabel.startsWith("slot0"))
         expect(slot0Diff?.decodedBefore).toMatch(/^price /)
         expect(slot0Diff?.before).not.toBe(slot0Diff?.after)

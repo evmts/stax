@@ -18,8 +18,8 @@ const BANNED_CLAIMS = [
 
 describe("@stax/site Archival Instrument Folio marketing site", () => {
   it("backs every GIF specimen and 2x contact-sheet plate with real non-empty captured files", () => {
-    expect(SPECIMENS.length).toBe(5)
-    expect(CONTACT_SHEET.length).toBe(13)
+    expect(SPECIMENS.length).toBe(6)
+    expect(CONTACT_SHEET.length).toBe(15)
 
     for (const s of SPECIMENS) {
       const gifPath = join(publicDir, s.gif.replace(/^\//, ""))

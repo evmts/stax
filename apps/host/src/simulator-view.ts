@@ -187,7 +187,9 @@ function copyEntity(
   className = "stax-copy",
 ) {
   if (!allowCopy) {
-    return typeof labelNode === "string" ? h.span.children(labelNode) : labelNode
+    const cls = className.replace(/\bstax-copy\b/g, "").trim()
+    const node = cls ? h.span.class(cls) : h.span
+    return node.children(labelNode)
   }
   return h.button
     .class(className)
@@ -333,7 +335,26 @@ function renderGasFlamebar(
         const selected = selectedFrameId === frame.id
         const shortName = frame.contractShort ?? frame.contractName.replace(/^Uniswap V3\s*/i, "").split(" ")[0] ?? frame.contractName
         const status = !frame.succeeded ? "revert" : idx === 0 && hasWarnings ? "risk" : "ok"
-        const segLabel = expanded && selfPct >= 20 ? `${shortName}.${frame.functionName}` : frame.functionName
+        const segPx = (expanded ? 940 : 560) * (selfPct / 100)
+        const fullLabel = `${shortName}.${frame.functionName}`
+        const fnLabel = frame.functionName
+        const pctStr = `${selfPct}%`
+        const charW = 6.2
+        const padW = 14
+        let lblText = ""
+        let showPct = false
+        if (expanded && (fullLabel.length + pctStr.length + 1) * charW + padW <= segPx) {
+          lblText = fullLabel
+          showPct = true
+        } else if ((fnLabel.length + pctStr.length + 1) * charW + padW <= segPx) {
+          lblText = fnLabel
+          showPct = true
+        } else if (fnLabel.length * charW + padW <= segPx) {
+          lblText = fnLabel
+          showPct = false
+        } else if (selfPct >= 5) {
+          showPct = true
+        }
         const tip = `${frame.contractName}.${frame.functionName}() · ${selfGas.toLocaleString("en-US")} self gas (${selfPct}%) · ${frame.gasUsed.toLocaleString("en-US")} total`
         return h.button
           .class("stax-flame-seg")
@@ -353,13 +374,11 @@ function renderGasFlamebar(
               : HostMsg.SelectApprovalTraceTab({ tab: "trace" }),
           )
           .children(
-            ...(selfPct >= 5
+            ...(lblText || showPct
               ? [
                   h.span.class("stax-flame-lbl").children(
-                    ...(selfPct >= 14
-                      ? [h.span.class("stax-flame-name").children(segLabel)]
-                      : []),
-                    h.span.class("stax-flame-pct").children(`${selfPct}%`),
+                    ...(lblText ? [h.span.class("stax-flame-name").children(lblText)] : []),
+                    ...(showPct ? [h.span.class("stax-flame-pct").children(pctStr)] : []),
                   ),
                 ]
               : []),
@@ -433,7 +452,13 @@ function renderNetWalletStrip(
           h.span
             .class("stax-net-amt")
             .attr("data-dir", !tc.verified ? "danger" : tc.direction)
-            .children(dualValue(h, formatSignedDelta(tc, true), `${tc.deltaRaw} raw ${tc.symbol}`)),
+            .children(
+              dualValue(
+                h,
+                formatSignedDelta(tc, true),
+                `${tc.direction === "in" && !tc.deltaRaw.startsWith("+") ? "+" : ""}${tc.deltaRaw} ${tc.symbol === "ETH" ? "wei" : `raw ${tc.symbol}`}`,
+              ),
+            ),
         )
       : isApprove
         ? [
@@ -1366,6 +1391,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "whale-5x")
+          .attr("title", "Re-quotes 5x swap size (0.5% slippage) with 10 ETH wallet balance override")
           .attr("aria-pressed", sim.activeWhatIf === "whale-5x" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "whale-5x" }))
           .children(sim.activeWhatIf === "whale-5x" ? `5\u00d7 size · ${sim.valueEth} ETH` : "5\u00d7 size"),
@@ -1380,7 +1406,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "fund-10eth")
-          .attr("aria-pressed", sim.activeWhatIf === "fund-10eth" ? "true" : "false")
+          .attr("aria-pressed", sim.activeWhatIf === "fund-10eth" || sim.fromBalanceEth.trim() === "10" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "fund-10eth" }))
           .children("+10 ETH"),
         h.button

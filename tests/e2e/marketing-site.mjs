@@ -104,7 +104,7 @@ try {
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-01-hero-night.png") })
   await page.locator('[data-theme-pick="paper-light"]').click()
 
-  // 4. Specimen Theater (5 real WebM/MP4 video reels via keyboard 2 & click)
+  // 4. Specimen Theater (6 real WebM/MP4 video reels via keyboard 2 & 6)
   await page.locator("#theater").scrollIntoViewIfNeeded()
   await page.keyboard.press("2")
   assert.match(await page.locator("[data-theater-webm]").getAttribute("src"), /save-and-share-seal\.webm/)
@@ -113,12 +113,19 @@ try {
     const v = document.querySelector("[data-theater-video]")
     return Boolean(v && v.readyState >= 2)
   })
+  await page.keyboard.press("6")
+  assert.match(await page.locator("[data-theater-webm]").getAttribute("src"), /simulator-studio-trace\.webm/)
+  await page.keyboard.press("2")
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-02-theater.png") })
 
   // 5. How Apps Work sticky spread
   await page.locator("#how-apps-work").scrollIntoViewIfNeeded()
   await page.locator('[data-story-idx="1"]').click()
   assert.match(await page.locator("[data-story-primary-img]").getAttribute("src"), /shot-approval-preview\.png/)
+  await page.evaluate(async () => {
+    const imgs = [...document.querySelectorAll("#how-apps-work img")]
+    await Promise.all(imgs.map((img) => (img.complete ? img.decode().catch(() => {}) : new Promise((r) => { img.addEventListener("load", () => r(), { once: true }); img.addEventListener("error", () => r(), { once: true }) }))))
+  })
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-03-story.png") })
 
   // 6. Live 1-Byte SHA-384 Tamper Lab (real WebCrypto!)
@@ -155,9 +162,9 @@ try {
   assert.match(await page.locator("[data-mcp-cmd]").innerText(), /codex mcp add stax/)
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-06-darkroom.png") })
 
-  // 9. Contact Sheet (13 plates) + O(1) Filter + Lightbox Loupe
+  // 9. Contact Sheet (15 plates) + O(1) Filter + Lightbox Loupe
   await page.locator("#contact-sheet").scrollIntoViewIfNeeded()
-  assert.equal(await page.locator(".contact-card:visible").count(), 13)
+  assert.equal(await page.locator(".contact-card:visible").count(), 15)
   await page.evaluate(async () => {
     const imgs = [...document.querySelectorAll("#contact-sheet img")]
     await Promise.all(
