@@ -23,15 +23,18 @@ Every coding agent and contributor working in `stax` must follow these rules wit
 - **Private IaC Layer (`deploys-iac-private-layer`)**: Never commit Cloudflare account IDs, zone IDs, API tokens, or local machine home paths into tracked files. Inject deployment secrets through the `DeploymentConfig` Effect service layer.
 - **Untrusted External Agent Frameworks (Sandbox-Only Rule)**: Untrusted third-party agent frameworks are strictly prohibited on local machines and non-sandboxed build hosts. Never clone, install, build, or execute untrusted external agent repos locally; run any isolated inspection strictly inside an isolated Cloudflare Sandbox with zero host secrets.
 
-## 4. Dual-Vault Wiki Boundary
+## 4. Dual-Vault Wiki Boundary & Docs Hygiene
 
 - `wiki/` is the product and strategy knowledge vault owned by the Product Manager / Knowledge Graph workflow.
 - Systems and platform engineering tasks must NOT write or overwrite Markdown files inside `wiki/`. Tooling scripts (such as `.agents/uphill/metrics/documentation.mjs` and `@stax/mcp`'s `wiki/index` / `wiki/read`) read and validate `wiki/*.md` in read-only mode.
+- Every developer guide under `docs/*.md` must open with a Mermaid diagram and contain zero em-dashes and zero prose semicolons (enforced by `.agents/uphill/metrics/documentation.mjs`).
+- Regenerate `docs/llms.txt` (`<= 1536` bytes) and `docs/llms-full.txt` via `node scripts/build-llms.mjs` after editing any file in `docs/*.md`.
 
-## 5. Recursive Build Graph & Mythical History
+## 5. Tevm Stack Positioning & Recursive Build Graph
 
+- Stax is the application/framework layer of the Tevm Ethereum stack (Voltaire, Guillotine / guillotine-mini, ZEVM, Tevm, Stax, Tevm Games). Keep Smithers scoped to contributor/CI/factory docs and `.smithers/` rather than user-facing runtime requirements.
 - Every package and app declares its own `PACKAGE.ts` and `package.json` with explicit ownership registered in `factory/smithers.ts`.
-- Keep `.smithers/mythical/history.json` aligned with the `jj` epic stack.
+- Keep `.smithers/FACTORY.ts`, `.smithers/factory.json`, `.smithers/home.json`, and `.smithers/mythical/history.json` aligned with the `jj` epic stack and verified by `bun run check:graph`.
 
 ## 6. Verification Pyramid
 
@@ -45,3 +48,5 @@ bun run test:formal
 bun run check:graph
 bun run check:uphill
 ```
+
+For host shell / Simulator Studio v2 development and performance verification, also run `bun run build:host`, `bun run dev:host`, `bun run bench`, and `bun run bench:frontend`.

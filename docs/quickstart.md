@@ -26,9 +26,9 @@ sequenceDiagram
 
 Stax is Bring Your Own Agent (BYOA). Connect Claude Code, Codex, Antigravity, or any MCP client to either the hosted endpoint or the local stdio server.
 
-### Hosted Endpoint (Streamable HTTP)
+### Hosted Endpoint (Streamable HTTP, Planned)
 
-Point your MCP client at `https://stack.tevm.sh/mcp` and authenticate by exchanging a single-use `smotc_` code for an 8-hour scoped `sme_` Bearer token. See [Code-Mode MCP](./code-mode-mcp.md) for the full auth lifecycle.
+Once `stack.tevm.sh` deployment and DNS cutover complete, point your MCP client at `https://stack.tevm.sh/mcp` and authenticate by exchanging a single-use `smotc_` code for an 8-hour scoped `sme_` Bearer token. For immediate local HTTP + SSE testing today, run `bun run dev:host` (`http://127.0.0.1:4177/api/mcp`). See [Code-Mode MCP](./code-mode-mcp.md) for the full auth lifecycle and 2-way chat bridge.
 
 ```json
 {
@@ -133,16 +133,20 @@ node scripts/build-audit-report.mjs
 | `bun run test:contracts` | Foundry unit, fuzz, and stateful invariant suites for `AppEntrypoint` and `StaxBillingVault` |
 | `bun run test:formal` | Lean 4 compilation of `formal/StaxFormal/*.lean` with zero `sorry` placeholders |
 | `bun benchmarks/bench.mjs` | Performance and gzip footprint regression gates written to `benchmarks/latest.json` |
+| `bun run bench:frontend` | Chromium frontend performance benchmarks written to `benchmarks/frontend-latest.json` |
 | `node scripts/build-audit-report.mjs` | 6-category Uphill Lighthouse audit emitted to `apps/host/public/audit/report.{json,html}` |
 
-## 4. Seal Vite SRI and Open in Stax Desktop
+## 4. Seal Vite SRI, Run Locally, and Open in Stax Desktop
 
 Build the host bundle with `staxIntegrityVitePlugin` from `@stax/integrity/vite`. On `closeBundle`, the plugin computes SHA-384 digests over every emitted asset, injects `integrity` and `crossorigin="anonymous"` into `dist/index.html`, rejects inline scripts, and emits canonical `dist/stax.json`:
 
 ```bash
 bun run build:host
 cat apps/host/dist/stax.json
+bun run dev:host
 ```
+
+`bun run dev:host` launches the sealed host shell, Transaction Simulator Studio v2, and the 2-way local CLI/MCP SSE agent bridge on `http://127.0.0.1:4177`.
 
 Stax Desktop (`apps/desktop`) loads the sealed bundle strictly over the `stax://` custom scheme on a loopback-only `127.0.0.1` server authenticated with a single-instance token (`x-stax-instance-token`):
 

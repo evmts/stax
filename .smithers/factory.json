@@ -1,6 +1,6 @@
 {
   "apiVersion": 1,
-  "summary": "Stax: opinionated full-stack local-first Ethereum framework with hard-fail SRI, Lean 4 proofs, Foundry Base contracts, and Code-Mode MCP.",
+  "summary": "Stax: local-first, agentic full-stack Ethereum framework, Simulator Studio v2, and trustless wallet browser built on the Tevm stack.",
   "flows": [
     {
       "id": "ci",

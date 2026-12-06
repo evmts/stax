@@ -48,7 +48,7 @@ export const formalVerify = S.Flow({
 })
 
 export const factory = S.Factory({
-  summary: "Stax: opinionated full-stack local-first Ethereum framework with hard-fail SRI, Lean 4 proofs, Foundry contracts, and Code-Mode MCP.",
+  summary: "Stax: local-first, agentic full-stack Ethereum framework, Simulator Studio v2, and trustless wallet browser built on the Tevm stack.",
   flows: [ci, gate, greenfieldApp, uphill, release, gardening, formalVerify],
   on: {
     "change.opened": {

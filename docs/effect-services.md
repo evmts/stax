@@ -119,7 +119,7 @@ const signOnBase = Effect.gen(function* () {
 })
 ```
 
-## 3. Unified Node and Local-First Explorer
+## 3. Unified Node, Simulator Studio v2 and Local-First Explorer
 
 `@stax/node` combines `@tevm/effect` (`BaseCommon`) and `voltaire-effect` (`Address`) behind `StaxNode` with three operating modes (`trusted_local`, `trusted_fork`, `light_client`).
 
@@ -127,6 +127,12 @@ const signOnBase = Effect.gen(function* () {
 - `address_history` always routes to `minimal_indexer`, never raw block scans.
 - In `trusted_fork` mode, `mutable_account` reads and `block_by_number` above `forkBlockNumber` never leak to `upstream_rpc`.
 - `EpochStateCache` keeps finalized `immutable_bytecode` across `advanceEpoch()` calls while wiping mutable balances and nonces atomically.
+
+For pre-sign inspection and debugging, `@stax/node` and `@stax/services` power **Transaction Simulator Studio v2** (`apps/host/src/simulator-view.ts`):
+- **`trace-simulator.ts` (`buildFullSimulationTrace`):** Produces `FullSimulationTrace` payloads with net asset flows (`TraceTokenChange`), nested EVM call frames (`TraceCallFrame`), storage slot diffs (`TraceStorageSlotDiff`), decoded logs (`TraceDecodedLog`), suggested fixes, and what-if state/bytecode overrides (`SimulationOverrides`).
+- **`abi-inspector.ts`:** Auto-decodes and encodes Solidity calldata (`computeSelector`, `computeEventTopic`, `deriveMappingSlot`) and extracts function selectors and events directly from bytecode via Voltaire WhatsABI.
+- **`token-registry.ts` (`@stax/services`):** Resolves Base token metadata (`listIndexedTokens`, `resolveIndexedToken`, `resolveIndexedContract`) with explicit token-list provenance.
+- **Host Simulator Studio v2 (`apps/host`):** Renders a result-first 2-pane Studio featuring an icicle gas flamebar (largest-remainder 100% rounding), EVM call waterfall with inline frame inspector, storage slot diffs, run-to-run diff ghosts, keyboard shortcuts, and one-click `cast call` reproduction.
 
 `ExplorerService` exposes a 4-tier local-first read cascade:
 - `l1_memory_lru`: In-memory hot cache for finalized blocks and headers.

@@ -43,9 +43,9 @@ sequenceDiagram
 
 Stax is Bring Your Own Agent (BYOA). Connect Claude Code, Codex, Antigravity, or any MCP client to either the hosted endpoint or the local stdio server.
 
-### Hosted Endpoint (Streamable HTTP)
+### Hosted Endpoint (Streamable HTTP, Planned)
 
-Point your MCP client at `https://stack.tevm.sh/mcp` and authenticate by exchanging a single-use `smotc_` code for an 8-hour scoped `sme_` Bearer token. See [Code-Mode MCP](./code-mode-mcp.md) for the full auth lifecycle.
+Once `stack.tevm.sh` deployment and DNS cutover complete, point your MCP client at `https://stack.tevm.sh/mcp` and authenticate by exchanging a single-use `smotc_` code for an 8-hour scoped `sme_` Bearer token. For immediate local HTTP + SSE testing today, run `bun run dev:host` (`http://127.0.0.1:4177/api/mcp`). See [Code-Mode MCP](./code-mode-mcp.md) for the full auth lifecycle and 2-way chat bridge.
 
 ```json
 {
@@ -150,16 +150,20 @@ node scripts/build-audit-report.mjs
 | `bun run test:contracts` | Foundry unit, fuzz, and stateful invariant suites for `AppEntrypoint` and `StaxBillingVault` |
 | `bun run test:formal` | Lean 4 compilation of `formal/StaxFormal/*.lean` with zero `sorry` placeholders |
 | `bun benchmarks/bench.mjs` | Performance and gzip footprint regression gates written to `benchmarks/latest.json` |
+| `bun run bench:frontend` | Chromium frontend performance benchmarks written to `benchmarks/frontend-latest.json` |
 | `node scripts/build-audit-report.mjs` | 6-category Uphill Lighthouse audit emitted to `apps/host/public/audit/report.{json,html}` |
 
-## 4. Seal Vite SRI and Open in Stax Desktop
+## 4. Seal Vite SRI, Run Locally, and Open in Stax Desktop
 
 Build the host bundle with `staxIntegrityVitePlugin` from `@stax/integrity/vite`. On `closeBundle`, the plugin computes SHA-384 digests over every emitted asset, injects `integrity` and `crossorigin="anonymous"` into `dist/index.html`, rejects inline scripts, and emits canonical `dist/stax.json`:
 
 ```bash
 bun run build:host
 cat apps/host/dist/stax.json
+bun run dev:host
 ```
+
+`bun run dev:host` launches the sealed host shell, Transaction Simulator Studio v2, and the 2-way local CLI/MCP SSE agent bridge on `http://127.0.0.1:4177`.
 
 Stax Desktop (`apps/desktop`) loads the sealed bundle strictly over the `stax://` custom scheme on a loopback-only `127.0.0.1` server authenticated with a single-instance token (`x-stax-instance-token`):
 
@@ -476,7 +480,7 @@ const signOnBase = Effect.gen(function* () {
 })
 ```
 
-## 3. Unified Node and Local-First Explorer
+## 3. Unified Node, Simulator Studio v2 and Local-First Explorer
 
 `@stax/node` combines `@tevm/effect` (`BaseCommon`) and `voltaire-effect` (`Address`) behind `StaxNode` with three operating modes (`trusted_local`, `trusted_fork`, `light_client`).
 
@@ -484,6 +488,12 @@ const signOnBase = Effect.gen(function* () {
 - `address_history` always routes to `minimal_indexer`, never raw block scans.
 - In `trusted_fork` mode, `mutable_account` reads and `block_by_number` above `forkBlockNumber` never leak to `upstream_rpc`.
 - `EpochStateCache` keeps finalized `immutable_bytecode` across `advanceEpoch()` calls while wiping mutable balances and nonces atomically.
+
+For pre-sign inspection and debugging, `@stax/node` and `@stax/services` power **Transaction Simulator Studio v2** (`apps/host/src/simulator-view.ts`):
+- **`trace-simulator.ts` (`buildFullSimulationTrace`):** Produces `FullSimulationTrace` payloads with net asset flows (`TraceTokenChange`), nested EVM call frames (`TraceCallFrame`), storage slot diffs (`TraceStorageSlotDiff`), decoded logs (`TraceDecodedLog`), suggested fixes, and what-if state/bytecode overrides (`SimulationOverrides`).
+- **`abi-inspector.ts`:** Auto-decodes and encodes Solidity calldata (`computeSelector`, `computeEventTopic`, `deriveMappingSlot`) and extracts function selectors and events directly from bytecode via Voltaire WhatsABI.
+- **`token-registry.ts` (`@stax/services`):** Resolves Base token metadata (`listIndexedTokens`, `resolveIndexedToken`, `resolveIndexedContract`) with explicit token-list provenance.
+- **Host Simulator Studio v2 (`apps/host`):** Renders a result-first 2-pane Studio featuring an icicle gas flamebar (largest-remainder 100% rounding), EVM call waterfall with inline frame inspector, storage slot diffs, run-to-run diff ghosts, keyboard shortcuts, and one-click `cast call` reproduction.
 
 `ExplorerService` exposes a 4-tier local-first read cascade:
 - `l1_memory_lru`: In-memory hot cache for finalized blocks and headers.
@@ -676,6 +686,13 @@ const authFlow = Effect.gen(function* () {
 | `greenfield/plan` | `false` | Allowed | Compute a typed Stax greenfield app plan and `appId` |
 | `integrity/verify` | `false` | Allowed | Hard-fail verify `stax.json` and optional resource bytes |
 | `node/read` | `false` | Allowed | Route and read against local-first `StaxNode` |
+| `abi/decode` | `false` | Allowed | Auto-decode Ethereum calldata via known ABI, signature, or WhatsABI |
+| `abi/encode` | `false` | Allowed | ABI-encode function calldata from a human-readable Solidity signature |
+| `whatsabi/inspect` | `false` | Allowed | Extract function selectors and events from EVM bytecode via Voltaire WhatsABI |
+| `chat/connect` | `false` | Allowed | Register the agent on the 2-way Stax host chat channel (`AgentChatChannel`) |
+| `chat/read` | `false` | Allowed | Read or long-poll incoming user messages from the Stax host UI |
+| `chat/send` | `false` | Allowed | Send a 2-way reply or sanitized safe UI action back to the Stax host UI |
+| `chat/disconnect` | `false` | Allowed | Disconnect the agent cleanly from the 2-way Stax chat channel |
 | `app/inspect` | `false` | Allowed | Parse a `stax://` URI and inspect declared capabilities |
 | `wallet/approve` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only signing confirmation on host strip |
 | `app/publish` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only Base `AppEntrypoint` registration |
@@ -684,9 +701,10 @@ const authFlow = Effect.gen(function* () {
 
 When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow` throws `PersonOnlyViolationError` unconditionally. The exact same law is enforced in `WalletService` (`packages/services/src/wallet.ts`), `@stax/host` (`apps/host/src/model.ts`), and proved with zero `sorry`s in `formal/StaxFormal/Capabilities.lean`.
 
-## 5. Running Locally vs Hosted
+## 5. Running Locally, 2-Way Agent Bridge, and Hosted HTTP
 
 - **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
+- **Local Host + 2-Way CLI/MCP SSE Bridge (`bun run dev:host`):** `scripts/stax-local-host.mjs` serves the Brotli/Gzip sealed `apps/host/dist/` bundle on `http://127.0.0.1:4177` alongside `POST /api/mcp` and session-authenticated 2-way SSE bridge endpoints (`GET /api/agent/status`, `GET /api/agent/events`, `POST /api/agent/connect`, `POST /api/agent/message`, `POST /api/agent/stop`, `POST /api/agent/disconnect`) for local Claude Code, Codex, and external MCP clients.
 - **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
 
 ## Related Guides
