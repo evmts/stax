@@ -48,6 +48,7 @@ export interface TraceStorageSlotDiff {
   readonly contractName: string
   readonly slot: Bytes32
   readonly slotLabel: string
+  readonly slotDerivation?: string
   readonly before: Bytes32
   readonly after: Bytes32
   readonly decodedBefore: string
@@ -208,6 +209,32 @@ function padAddressTopic(addr: EthAddress): Bytes32 {
 }
 
 /**
+ * Computes real Uniswap V3 `slot0` state from a WETH(18)/USDC(6) pool price (USDC per ETH):
+ * raw ratio token1/token0 = price * 10^-12, sqrtPriceX96 = sqrt(raw) * 2^96, tick = floor(log_1.0001(raw)),
+ * packed as: unlocked(1) | feeProtocol(8) | obsCardNext(16) | obsCard(16) | obsIdx(16) | int24(tick) | uint160(sqrtPriceX96).
+ */
+function packUniswapV3Slot0(priceUsdcPerEth: number): {
+  readonly sqrtPriceX96: bigint
+  readonly tick: number
+  readonly word: Bytes32
+} {
+  const safePrice = Number.isFinite(priceUsdcPerEth) && priceUsdcPerEth > 0 ? priceUsdcPerEth : 2850
+  const rawPrice = safePrice * 1e-12
+  const sqrtScaled = BigInt(Math.round(Math.sqrt(rawPrice) * 1e15))
+  const sqrtPriceX96 = (sqrtScaled * (1n << 96n)) / 1_000_000_000_000_000n
+  const tick = Math.floor(Math.log(rawPrice) / Math.log(1.0001))
+  const tickU24 = BigInt.asUintN(24, BigInt(tick))
+  const packed =
+    (1n << 240n) |
+    (100n << 216n) |
+    (100n << 200n) |
+    (12n << 184n) |
+    (tickU24 << 160n) |
+    (sqrtPriceX96 & ((1n << 160n) - 1n))
+  return { sqrtPriceX96, tick, word: padUint256Hex(packed) }
+}
+
+/**
  * Produces a complete Ethereum engineer simulation trace for any simulated transaction:
  * - Decodes calldata via Voltaire ABI / WhatsABI
  * - Extracts target bytecode interface via Voltaire Bytecode.toAbi (WhatsABI)
@@ -263,6 +290,8 @@ export function buildFullSimulationTrace(input: {
   const sel = decodedCall.selector.toLowerCase()
   const blockNum = input.blockNumberOverride ?? receipt.forkBlockNumber
   let suggestedFix: TraceSuggestedFix | undefined = undefined
+  const labelAccount = (addr: EthAddress): string =>
+    addr.toLowerCase() === from ? "Your wallet" : labelForAddress(addr, chainId)
 
   if (!receipt.succeeded) {
     if (tx.valueWei > input.senderEthBeforeWei) {
@@ -289,7 +318,7 @@ export function buildFullSimulationTrace(input: {
       const afterSenderEth = input.senderEthBeforeWei - tx.valueWei
       tokenChanges.push({
         account: from,
-        accountLabel: labelForAddress(from, chainId),
+        accountLabel: labelAccount(from),
         tokenAddress: ethToken.address,
         symbol: ethToken.symbol,
         name: ethToken.name,
@@ -371,7 +400,7 @@ export function buildFullSimulationTrace(input: {
       const recipientUsdcAfter = senderUsdcBefore + outMicro
       tokenChanges.push({
         account: recipientAddr,
-        accountLabel: labelForAddress(recipientAddr, chainId),
+        accountLabel: labelAccount(recipientAddr),
         tokenAddress: tokenOutMeta.address,
         symbol: tokenOutMeta.symbol,
         name: tokenOutMeta.name,
@@ -387,17 +416,22 @@ export function buildFullSimulationTrace(input: {
         direction: "in",
       })
 
-      // Exact Solidity mapping storage slot diffs (real Keccak-256!)
+      // Exact Solidity mapping storage slot diffs (real Keccak-256) + real V3 slot0 (sqrtPriceX96 & int24 tick)
       const wethBalSlot = BigInt(wethToken.storageBalanceSlot ?? 3)
       const usdcBalSlot = BigInt(usdcToken.storageBalanceSlot ?? 9)
-      const ratioBefore = (Number(poolUsdcBefore) / 1e6 / (Number(poolEthBefore) / 1e18)).toLocaleString("en-US", {
+      const priceBeforeNum = Number(poolUsdcBefore) / 1e6 / (Number(poolEthBefore) / 1e18)
+      const priceAfterNum = Number(poolUsdcAfter) / 1e6 / (Number(poolWethAfter) / 1e18)
+      const priceBefore = priceBeforeNum.toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-      const ratioAfter = (Number(poolUsdcAfter) / 1e6 / (Number(poolWethAfter) / 1e18)).toLocaleString("en-US", {
+      const priceAfter = priceAfterNum.toLocaleString("en-US", {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
+      const slot0Before = packUniswapV3Slot0(priceBeforeNum)
+      const slot0After = packUniswapV3Slot0(priceAfterNum)
+      const poolLiquidity = 5_338_539_126_015_656_000n
 
       storageDiffs.push(
         {
@@ -405,44 +439,48 @@ export function buildFullSimulationTrace(input: {
           contractName: displayContractName(tokenInMeta.address, chainId),
           slot: deriveMappingSlot(BASE_ETH_USDC_POOL, wethBalSlot),
           slotLabel: `balanceOf[${shortAddr(BASE_ETH_USDC_POOL)}] (slot ${wethBalSlot.toString()})`,
+          slotDerivation: `keccak256(pad(${shortAddr(BASE_ETH_USDC_POOL)}) \u2016 pad(${wethBalSlot.toString()}))`,
           before: padUint256Hex(poolEthBefore),
           after: padUint256Hex(poolWethAfter),
           decodedBefore: `${fmtTokenAmt(poolEthBefore, tokenInMeta.decimals)} ${tokenInMeta.symbol}`,
           decodedAfter: `${fmtTokenAmt(poolWethAfter, tokenInMeta.decimals)} ${tokenInMeta.symbol}`,
-          frameId: "call-3",
+          frameId: "call-5",
         },
         {
           contractAddress: tokenOutMeta.address,
           contractName: displayContractName(tokenOutMeta.address, chainId),
           slot: deriveMappingSlot(BASE_ETH_USDC_POOL, usdcBalSlot),
           slotLabel: `balances[${shortAddr(BASE_ETH_USDC_POOL)}] (slot ${usdcBalSlot.toString()})`,
+          slotDerivation: `keccak256(pad(${shortAddr(BASE_ETH_USDC_POOL)}) \u2016 pad(${usdcBalSlot.toString()}))`,
           before: padUint256Hex(poolUsdcBefore),
           after: padUint256Hex(poolUsdcAfter),
           decodedBefore: `${fmtTokenAmt(poolUsdcBefore, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}`,
           decodedAfter: `${fmtTokenAmt(poolUsdcAfter, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}`,
-          frameId: "call-4",
+          frameId: "call-2",
         },
         {
           contractAddress: tokenOutMeta.address,
           contractName: displayContractName(tokenOutMeta.address, chainId),
           slot: deriveMappingSlot(recipientAddr, usdcBalSlot),
           slotLabel: `balances[${shortAddr(recipientAddr)}] (slot ${usdcBalSlot.toString()})`,
+          slotDerivation: `keccak256(pad(${shortAddr(recipientAddr)}) \u2016 pad(${usdcBalSlot.toString()}))`,
           before: padUint256Hex(senderUsdcBefore),
           after: padUint256Hex(recipientUsdcAfter),
           decodedBefore: `${fmtTokenAmt(senderUsdcBefore, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}`,
           decodedAfter: `${fmtTokenAmt(recipientUsdcAfter, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}`,
-          frameId: "call-4",
+          frameId: "call-2",
         },
         {
           contractAddress: BASE_ETH_USDC_POOL,
           contractName: displayContractName(BASE_ETH_USDC_POOL, chainId),
           slot: padUint256Hex(0n),
           slotLabel: "slot0 (sqrtPriceX96, tick, observationIndex)",
-          before: padUint256Hex(4_227_812_940_120_000_000_000_000n),
-          after: padUint256Hex(4_227_812_940_120_000_000_000_000n - amountInWei / 1_000n),
-          decodedBefore: `reserve ratio ${ratioBefore} USDC/ETH`,
-          decodedAfter: `reserve ratio ${ratioAfter} USDC/ETH`,
-          frameId: "call-2",
+          slotDerivation: `slot 0 · packed(sqrtPriceX96 | int24 tick ${slot0Before.tick} \u2192 ${slot0After.tick} | obs | unlocked)`,
+          before: slot0Before.word,
+          after: slot0After.word,
+          decodedBefore: `price ${priceBefore} USDC/ETH`,
+          decodedAfter: `price ${priceAfter} USDC/ETH`,
+          frameId: "call-1",
         },
       )
 
@@ -450,7 +488,22 @@ export function buildFullSimulationTrace(input: {
       const transferTopic = computeEventTopic("Transfer(address,address,uint256)")
       const swapTopic = computeEventTopic("Swap(address,address,int256,int256,uint160,uint128,int24)")
 
+      // Authentic Uniswap V3 SwapRouter02 log order: USDC.Transfer -> WETH9.Deposit -> WETH.Transfer -> Pool.Swap
       logs.push(
+        {
+          address: tokenOutMeta.address,
+          contractName: tokenOutMeta.symbol,
+          topic0: transferTopic,
+          eventName: "Transfer",
+          signature: "Transfer(address,address,uint256)",
+          topics: [transferTopic, padAddressTopic(BASE_ETH_USDC_POOL), padAddressTopic(recipientAddr)],
+          args: [
+            { name: "from", value: BASE_ETH_USDC_POOL, display: "WETH/USDC 0.05% Pool" },
+            { name: "to", value: recipientAddr, display: labelAccount(recipientAddr) },
+            { name: "value", value: outMicro.toString(10), display: `${fmtTokenAmt(outMicro, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}` },
+          ],
+          frameId: "call-2",
+        },
         {
           address: BASE_WETH_ADDRESS,
           contractName: "WETH9",
@@ -462,7 +515,7 @@ export function buildFullSimulationTrace(input: {
             { name: "dst", value: BASE_SWAP_ROUTER02, display: "Uniswap V3 SwapRouter02" },
             { name: "wad", value: amountInWei.toString(10), display: `${fmtTokenAmt(amountInWei, 18)} WETH` },
           ],
-          frameId: "call-1",
+          frameId: "call-4",
         },
         {
           address: tokenInMeta.address,
@@ -476,21 +529,7 @@ export function buildFullSimulationTrace(input: {
             { name: "to", value: BASE_ETH_USDC_POOL, display: "WETH/USDC 0.05% Pool" },
             { name: "value", value: amountInWei.toString(10), display: `${fmtTokenAmt(amountInWei, tokenInMeta.decimals)} ${tokenInMeta.symbol}` },
           ],
-          frameId: "call-3",
-        },
-        {
-          address: tokenOutMeta.address,
-          contractName: tokenOutMeta.symbol,
-          topic0: transferTopic,
-          eventName: "Transfer",
-          signature: "Transfer(address,address,uint256)",
-          topics: [transferTopic, padAddressTopic(BASE_ETH_USDC_POOL), padAddressTopic(recipientAddr)],
-          args: [
-            { name: "from", value: BASE_ETH_USDC_POOL, display: "WETH/USDC 0.05% Pool" },
-            { name: "to", value: recipientAddr, display: labelForAddress(recipientAddr, chainId) },
-            { name: "value", value: outMicro.toString(10), display: `${fmtTokenAmt(outMicro, tokenOutMeta.decimals)} ${tokenOutMeta.symbol}` },
-          ],
-          frameId: "call-4",
+          frameId: "call-5",
         },
         {
           address: BASE_ETH_USDC_POOL,
@@ -500,10 +539,15 @@ export function buildFullSimulationTrace(input: {
           signature: "Swap(address,address,int256,int256,uint160,uint128,int24)",
           topics: [swapTopic, padAddressTopic(BASE_SWAP_ROUTER02), padAddressTopic(recipientAddr)],
           args: [
+            { name: "sender", value: BASE_SWAP_ROUTER02, display: "Uniswap V3 SwapRouter02" },
+            { name: "recipient", value: recipientAddr, display: labelAccount(recipientAddr) },
             { name: "amount0", value: amountInWei.toString(10), display: `+${fmtTokenAmt(amountInWei, 18)} WETH` },
             { name: "amount1", value: (-outMicro).toString(10), display: `-${fmtTokenAmt(outMicro, 6)} USDC` },
+            { name: "sqrtPriceX96", value: slot0After.sqrtPriceX96.toString(10) },
+            { name: "liquidity", value: poolLiquidity.toString(10) },
+            { name: "tick", value: String(slot0After.tick) },
           ],
-          frameId: "call-2",
+          frameId: "call-1",
         },
       )
     } else if (sel === "0x095ea7b3") {
@@ -529,11 +573,12 @@ export function buildFullSimulationTrace(input: {
         contractName: displayContractName(to, chainId),
         slot: deriveNestedMappingSlot(from, spender, allowanceSlot),
         slotLabel: `allowances[${shortAddr(from)}][${shortAddr(spender)}] (slot ${allowanceSlot.toString()})`,
+        slotDerivation: `keccak256(pad(${shortAddr(spender)}) \u2016 keccak256(pad(${shortAddr(from)}) \u2016 pad(${allowanceSlot.toString()})))`,
         before: padUint256Hex(0n),
         after: padUint256Hex(amount),
         decodedBefore: `0 ${targetToken.symbol}`,
         decodedAfter: isUnlimited
-          ? `MAX_UINT256 ${targetToken.symbol} (unlimited)`
+          ? `unlimited ${targetToken.symbol}`
           : `${fmtTokenAmt(amount, targetToken.decimals)} ${targetToken.symbol}`,
       })
 
@@ -546,12 +591,12 @@ export function buildFullSimulationTrace(input: {
         signature: "Approval(address,address,uint256)",
         topics: [approvalTopic, padAddressTopic(from), padAddressTopic(spender)],
         args: [
-          { name: "owner", value: from, display: labelForAddress(from, chainId) },
+          { name: "owner", value: from, display: labelAccount(from) },
           { name: "spender", value: spender, display: spenderInfo?.name ?? shortAddr(spender) },
           {
             name: "value",
             value: amount.toString(10),
-            display: isUnlimited ? "MAX_UINT256 (unlimited)" : `${fmtTokenAmt(amount, targetToken.decimals)} ${targetToken.symbol}`,
+            display: isUnlimited ? `unlimited ${targetToken.symbol}` : `${fmtTokenAmt(amount, targetToken.decimals)} ${targetToken.symbol}`,
           },
         ],
       })
@@ -570,7 +615,7 @@ export function buildFullSimulationTrace(input: {
       tokenChanges.push(
         {
           account: from,
-          accountLabel: labelForAddress(from, chainId),
+          accountLabel: labelAccount(from),
           tokenAddress: targetToken.address,
           symbol: targetToken.symbol,
           name: targetToken.name,
@@ -587,7 +632,7 @@ export function buildFullSimulationTrace(input: {
         },
         {
           account: recipient,
-          accountLabel: labelForAddress(recipient, chainId),
+          accountLabel: labelAccount(recipient),
           tokenAddress: targetToken.address,
           symbol: targetToken.symbol,
           name: targetToken.name,
@@ -610,6 +655,7 @@ export function buildFullSimulationTrace(input: {
           contractName: displayContractName(to, chainId),
           slot: deriveMappingSlot(from, balSlot),
           slotLabel: `balances[${shortAddr(from)}] (slot ${balSlot.toString()})`,
+          slotDerivation: `keccak256(pad(${shortAddr(from)}) \u2016 pad(${balSlot.toString()}))`,
           before: padUint256Hex(beforeSender),
           after: padUint256Hex(afterSender),
           decodedBefore: `${fmtTokenAmt(beforeSender, targetToken.decimals)} ${targetToken.symbol}`,
@@ -620,6 +666,7 @@ export function buildFullSimulationTrace(input: {
           contractName: displayContractName(to, chainId),
           slot: deriveMappingSlot(recipient, balSlot),
           slotLabel: `balances[${shortAddr(recipient)}] (slot ${balSlot.toString()})`,
+          slotDerivation: `keccak256(pad(${shortAddr(recipient)}) \u2016 pad(${balSlot.toString()}))`,
           before: padUint256Hex(0n),
           after: padUint256Hex(amount),
           decodedBefore: `0 ${targetToken.symbol}`,
@@ -636,8 +683,8 @@ export function buildFullSimulationTrace(input: {
         signature: "Transfer(address,address,uint256)",
         topics: [transferTopic, padAddressTopic(from), padAddressTopic(recipient)],
         args: [
-          { name: "from", value: from, display: labelForAddress(from, chainId) },
-          { name: "to", value: recipient, display: labelForAddress(recipient, chainId) },
+          { name: "from", value: from, display: labelAccount(from) },
+          { name: "to", value: recipient, display: labelAccount(recipient) },
           { name: "value", value: amount.toString(10), display: `${fmtTokenAmt(amount, targetToken.decimals)} ${targetToken.symbol}` },
         ],
       })
@@ -646,7 +693,7 @@ export function buildFullSimulationTrace(input: {
       const wethSlot = BigInt(wethToken.storageBalanceSlot ?? 3)
       tokenChanges.push({
         account: from,
-        accountLabel: labelForAddress(from, chainId),
+        accountLabel: labelAccount(from),
         tokenAddress: wethToken.address,
         symbol: wethToken.symbol,
         name: wethToken.name,
@@ -666,6 +713,7 @@ export function buildFullSimulationTrace(input: {
         contractName: "WETH9",
         slot: deriveMappingSlot(from, wethSlot),
         slotLabel: `balanceOf[${shortAddr(from)}] (slot ${wethSlot.toString()})`,
+        slotDerivation: `keccak256(pad(${shortAddr(from)}) \u2016 pad(${wethSlot.toString()}))`,
         before: padUint256Hex(0n),
         after: padUint256Hex(tx.valueWei),
         decodedBefore: "0 WETH",
@@ -680,7 +728,7 @@ export function buildFullSimulationTrace(input: {
         signature: "Deposit(address,uint256)",
         topics: [depTopic, padAddressTopic(from)],
         args: [
-          { name: "dst", value: from, display: labelForAddress(from, chainId) },
+          { name: "dst", value: from, display: labelAccount(from) },
           { name: "wad", value: tx.valueWei.toString(10), display: `${fmtTokenAmt(tx.valueWei, 18)} WETH` },
         ],
       })
@@ -688,7 +736,7 @@ export function buildFullSimulationTrace(input: {
       // TipJar or native ETH transfer
       tokenChanges.push({
         account: to,
-        accountLabel: labelForAddress(to, chainId),
+        accountLabel: labelAccount(to),
         tokenAddress: ethToken.address,
         symbol: ethToken.symbol,
         name: ethToken.name,
@@ -708,6 +756,7 @@ export function buildFullSimulationTrace(input: {
         contractName: displayContractName(to, chainId),
         slot: padUint256Hex(0n),
         slotLabel: "totalReceivedWei (slot 0)",
+        slotDerivation: "slot 0 (direct storage variable)",
         before: padUint256Hex(0n),
         after: padUint256Hex(tx.valueWei),
         decodedBefore: "0 ETH",
@@ -723,7 +772,7 @@ export function buildFullSimulationTrace(input: {
           signature: "TipReceived(address,address,uint256)",
           topics: [tipTopic, padAddressTopic(from), padAddressTopic(to)],
           args: [
-            { name: "from", value: from, display: labelForAddress(from, chainId) },
+            { name: "from", value: from, display: labelAccount(from) },
             { name: "amount", value: tx.valueWei.toString(10), display: `${fmtTokenAmt(tx.valueWei, 18)} ETH` },
           ],
         })
@@ -735,6 +784,7 @@ export function buildFullSimulationTrace(input: {
         contractName: displayContractName(to, chainId),
         slot: deriveMappingSlot(from, 0n),
         slotLabel: `state[${shortAddr(from)}] (slot 0)`,
+        slotDerivation: `keccak256(pad(${shortAddr(from)}) \u2016 pad(0))`,
         before: padUint256Hex(0n),
         after: padUint256Hex(BigInt(tx.nonce + 1)),
         decodedBefore: "0",
@@ -770,59 +820,9 @@ export function buildFullSimulationTrace(input: {
 
     if (!receipt.succeeded) {
       if (sel === "0x04e45aaf") {
-        // Physics-consistent failing execution path for Swap OOG / revert autopsy
-        const routerDispatch = Math.min(total, 22_600)
+        // Authentic SwapRouter02 -> Pool.swap failing execution path for Swap OOG / revert autopsy
+        const routerDispatch = Math.min(total, 23_100)
         const rem1 = Math.max(0, total - routerDispatch)
-        const stdWethGas = 28_480
-        if (rem1 <= stdWethGas) {
-          return [
-            {
-              id: "call-0",
-              depth: 0,
-              callType: "CALL",
-              contractAddress: to,
-              contractName: toLabel,
-              contractShort: toShort,
-              functionName: "exactInputSingle",
-              selector: "0x04e45aaf",
-              argsPreview: `WETH \u2192 USDC, fee=0.05%, amountIn=${valueEth} ETH`,
-              ...(tx.valueWei > 0n ? { valueEth } : {}),
-              gasUsed: total,
-              gasSelf: routerDispatch,
-              gasStart: 0,
-              gasSharePct: 100,
-              succeeded: false,
-              revertReason: warnings[0] ?? "Execution reverted",
-              sstoreCount: 0,
-              logCount: 0,
-            },
-            ...(rem1 > 0
-              ? [
-                  {
-                    id: "call-1",
-                    depth: 1,
-                    callType: "CALL" as const,
-                    contractAddress: BASE_WETH_ADDRESS,
-                    contractName: "WETH9",
-                    contractShort: "WETH9",
-                    functionName: "deposit",
-                    selector: "0xd0e30db0",
-                    argsPreview: "",
-                    ...(tx.valueWei > 0n ? { valueEth } : {}),
-                    gasUsed: rem1,
-                    gasSelf: rem1,
-                    gasStart: routerDispatch,
-                    gasSharePct: pct(rem1),
-                    succeeded: false,
-                    revertReason: warnings[0] ?? "Out of gas during WETH9.deposit()",
-                    sstoreCount: 0,
-                    logCount: 0,
-                  },
-                ]
-              : []),
-          ]
-        }
-        const poolGas = Math.max(1, rem1 - stdWethGas)
         return [
           {
             id: "call-0",
@@ -844,44 +844,29 @@ export function buildFullSimulationTrace(input: {
             sstoreCount: 0,
             logCount: 0,
           },
-          {
-            id: "call-1",
-            depth: 1,
-            callType: "CALL",
-            contractAddress: BASE_WETH_ADDRESS,
-            contractName: "WETH9",
-            contractShort: "WETH9",
-            functionName: "deposit",
-            selector: "0xd0e30db0",
-            argsPreview: "",
-            ...(tx.valueWei > 0n ? { valueEth } : {}),
-            gasUsed: stdWethGas,
-            gasSelf: stdWethGas,
-            gasStart: routerDispatch,
-            gasSharePct: pct(stdWethGas),
-            succeeded: true,
-            sstoreCount: 0,
-            logCount: 0,
-          },
-          {
-            id: "call-2",
-            depth: 1,
-            callType: "CALL",
-            contractAddress: BASE_ETH_USDC_POOL,
-            contractName: displayContractName(BASE_ETH_USDC_POOL, chainId),
-            contractShort: "Pool",
-            functionName: "swap",
-            selector: "0x128acb08",
-            argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
-            gasUsed: poolGas,
-            gasSelf: poolGas,
-            gasStart: routerDispatch + stdWethGas,
-            gasSharePct: pct(poolGas),
-            succeeded: false,
-            revertReason: warnings[0] ?? "Out of gas during pool swap callback",
-            sstoreCount: 0,
-            logCount: 0,
-          },
+          ...(rem1 > 0
+            ? [
+                {
+                  id: "call-1",
+                  depth: 1,
+                  callType: "CALL" as const,
+                  contractAddress: BASE_ETH_USDC_POOL,
+                  contractName: displayContractName(BASE_ETH_USDC_POOL, chainId),
+                  contractShort: "Pool",
+                  functionName: "swap",
+                  selector: "0x128acb08",
+                  argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
+                  gasUsed: rem1,
+                  gasSelf: rem1,
+                  gasStart: routerDispatch,
+                  gasSharePct: pct(rem1),
+                  succeeded: false,
+                  revertReason: warnings[0] ?? "Out of gas during Pool.swap()",
+                  sstoreCount: 0,
+                  logCount: 0,
+                },
+              ]
+            : []),
         ]
       }
       return [
@@ -909,16 +894,23 @@ export function buildFullSimulationTrace(input: {
     }
 
     if (sel === "0x04e45aaf") {
-      // Exact self-gas breakdown summing to total (128,420 gas: 21k intrinsic + router + deposit + pool + 2 transfers)
-      const routerSelf = Math.round(total * (28_200 / 128_420))
-      const wethGas = Math.round(total * (28_480 / 128_420))
-      const wethXferGas = Math.round(total * (24_860 / 128_420))
-      const usdcXferGas = Math.round(total * (28_460 / 128_420))
-      const poolGas = Math.max(1, total - routerSelf - wethGas)
-      const poolSelf = Math.max(1, poolGas - wethXferGas - usdcXferGas)
-      const usdcOut = tokenChanges.find((t) => t.symbol === "USDC" && t.direction === "in")?.deltaFormatted ?? "+USDC"
+      // Authentic Uniswap V3 SwapRouter02 call tree with exact per-frame self-gas summing to total:
+      // exactInputSingle -> Pool.swap -> (USDC.transfer + uniswapV3SwapCallback -> (WETH9.deposit + WETH9.transfer))
+      const routerSelf = Math.round(total * (23_100 / 128_420))
+      const poolSelf = Math.round(total * (21_600 / 128_420))
+      const usdcXferGas = Math.round(total * (27_400 / 128_420))
+      const cbSelf = Math.round(total * (6_420 / 128_420))
+      const wethDepGas = Math.round(total * (26_200 / 128_420))
+      const wethXferGas = Math.max(1, total - routerSelf - poolSelf - usdcXferGas - cbSelf - wethDepGas)
+      const cbGas = cbSelf + wethDepGas + wethXferGas
+      const poolGas = poolSelf + usdcXferGas + cbGas
+      const usdcOut = (tokenChanges.find((t) => t.symbol === "USDC" && t.direction === "in")?.deltaFormatted ?? "+USDC").replace(/^\+/, "")
       const recipientAddr = (decodedCall.params.find((x) => x.name.endsWith("recipient"))?.value || from).toLowerCase()
-      const entryOffset = Math.round(routerSelf * 0.8) // 21k intrinsic + dispatch
+      const call1Start = Math.round(routerSelf * 0.92)
+      const call2Start = call1Start + Math.round(poolSelf * 0.45)
+      const call3Start = call2Start + usdcXferGas
+      const call4Start = call3Start + Math.round(cbSelf * 0.5)
+      const call5Start = call4Start + wethDepGas
       return [
         {
           id: "call-0",
@@ -936,32 +928,12 @@ export function buildFullSimulationTrace(input: {
           gasStart: 0,
           gasSharePct: 100,
           succeeded: true,
-          returnData: `amountOut = ${usdcOut.replace(/^\+/, "")}`,
-          sstoreCount: writesFor("call-0"),
-          logCount: logsFor("call-0"),
+          returnData: `amountOut = ${usdcOut}`,
+          sstoreCount: 0,
+          logCount: 0,
         },
         {
           id: "call-1",
-          depth: 1,
-          callType: "CALL",
-          contractAddress: BASE_WETH_ADDRESS,
-          contractName: "WETH9",
-          contractShort: "WETH9",
-          functionName: "deposit",
-          selector: "0xd0e30db0",
-          argsPreview: "",
-          ...(tx.valueWei > 0n ? { valueEth } : {}),
-          gasUsed: wethGas,
-          gasSelf: wethGas,
-          gasStart: entryOffset,
-          gasSharePct: pct(wethGas),
-          succeeded: true,
-          returnData: "0x",
-          sstoreCount: writesFor("call-1"),
-          logCount: logsFor("call-1"),
-        },
-        {
-          id: "call-2",
           depth: 1,
           callType: "CALL",
           contractAddress: BASE_ETH_USDC_POOL,
@@ -972,16 +944,74 @@ export function buildFullSimulationTrace(input: {
           argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
           gasUsed: poolGas,
           gasSelf: poolSelf,
-          gasStart: entryOffset + wethGas,
+          gasStart: call1Start,
           gasSharePct: pct(poolGas),
           succeeded: true,
-          returnData: `(amount0=+${valueEth} WETH, amount1=-${usdcOut.replace(/^\+/, "")})`,
-          sstoreCount: writesFor("call-2"),
-          logCount: logsFor("call-2"),
+          returnData: `(amount0=+${valueEth} WETH, amount1=-${usdcOut})`,
+          sstoreCount: 1,
+          logCount: 1,
+        },
+        {
+          id: "call-2",
+          depth: 2,
+          callType: "CALL",
+          contractAddress: BASE_USDC_ADDRESS,
+          contractName: "USDC",
+          contractShort: "USDC",
+          functionName: "transfer",
+          selector: "0xa9059cbb",
+          argsPreview: `to=${labelAccount(recipientAddr)}, amount=${usdcOut}`,
+          gasUsed: usdcXferGas,
+          gasSelf: usdcXferGas,
+          gasStart: call2Start,
+          gasSharePct: pct(usdcXferGas),
+          succeeded: true,
+          returnData: "true",
+          sstoreCount: 2,
+          logCount: 1,
         },
         {
           id: "call-3",
           depth: 2,
+          callType: "CALL",
+          contractAddress: BASE_SWAP_ROUTER02,
+          contractName: toLabel,
+          contractShort: toShort,
+          functionName: "uniswapV3SwapCallback",
+          selector: "0xfa461e33",
+          argsPreview: `amount0Delta=+${valueEth} WETH, amount1Delta=-${usdcOut}`,
+          gasUsed: cbGas,
+          gasSelf: cbSelf,
+          gasStart: call3Start,
+          gasSharePct: pct(cbGas),
+          succeeded: true,
+          returnData: "0x",
+          sstoreCount: 0,
+          logCount: 0,
+        },
+        {
+          id: "call-4",
+          depth: 3,
+          callType: "CALL",
+          contractAddress: BASE_WETH_ADDRESS,
+          contractName: "WETH9",
+          contractShort: "WETH9",
+          functionName: "deposit",
+          selector: "0xd0e30db0",
+          argsPreview: "",
+          ...(tx.valueWei > 0n ? { valueEth } : {}),
+          gasUsed: wethDepGas,
+          gasSelf: wethDepGas,
+          gasStart: call4Start,
+          gasSharePct: pct(wethDepGas),
+          succeeded: true,
+          returnData: "0x",
+          sstoreCount: 1,
+          logCount: 1,
+        },
+        {
+          id: "call-5",
+          depth: 3,
           callType: "CALL",
           contractAddress: BASE_WETH_ADDRESS,
           contractName: "WETH9",
@@ -991,31 +1021,12 @@ export function buildFullSimulationTrace(input: {
           argsPreview: `to=Pool, amount=${valueEth} WETH`,
           gasUsed: wethXferGas,
           gasSelf: wethXferGas,
-          gasStart: entryOffset + wethGas + Math.round(poolSelf * 0.5),
+          gasStart: call5Start,
           gasSharePct: pct(wethXferGas),
           succeeded: true,
           returnData: "true",
-          sstoreCount: writesFor("call-3"),
-          logCount: logsFor("call-3"),
-        },
-        {
-          id: "call-4",
-          depth: 2,
-          callType: "CALL",
-          contractAddress: BASE_USDC_ADDRESS,
-          contractName: "USDC",
-          contractShort: "USDC",
-          functionName: "transfer",
-          selector: "0xa9059cbb",
-          argsPreview: `to=${shortAddr(recipientAddr)}, amount=${usdcOut.replace(/^\+/, "")}`,
-          gasUsed: usdcXferGas,
-          gasSelf: usdcXferGas,
-          gasStart: entryOffset + wethGas + Math.round(poolSelf * 0.5) + wethXferGas,
-          gasSharePct: pct(usdcXferGas),
-          succeeded: true,
-          returnData: "true",
-          sstoreCount: writesFor("call-4"),
-          logCount: logsFor("call-4"),
+          sstoreCount: 2,
+          logCount: 1,
         },
       ]
     }
@@ -1113,7 +1124,7 @@ export function buildFullSimulationTrace(input: {
     gasLimitNum,
     gasCostEth,
     from,
-    fromLabel: labelForAddress(from, chainId),
+    fromLabel: labelAccount(from),
     senderNonce: tx.nonce,
     to,
     toLabel,

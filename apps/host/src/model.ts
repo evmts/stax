@@ -179,6 +179,7 @@ export interface TraceStorageDiffModel {
   readonly contractName: string
   readonly slot: string
   readonly slotLabel: string
+  readonly slotDerivation?: string
   readonly before: string
   readonly after: string
   readonly decodedBefore: string
@@ -421,20 +422,20 @@ export const HostModelSchema = Schema.Struct({
 export type HostModel = typeof HostModelSchema.Type
 
 export const SLASH_COMMANDS = [
-  { command: "/connect", description: "Connect Claude Code, Codex, or any MCP agent for 2-way chat" },
-  { command: "/simulate", description: "Simulate any tx with storage slot diffs, token lists, ABI & WhatsABI" },
-  { command: "/abi", description: "Auto-encode or decode ABI calldata and inspect bytecode with WhatsABI" },
-  { command: "/swap", description: "Ask to swap ETH for USDC (install or build custom)" },
-  { command: "/testnet", description: "Manage your local testnet (+1 ETH faucet, reset, switch network)" },
+  { command: "/connect", description: "Chat with Claude Code, Codex, or MCP" },
+  { command: "/simulate", description: "Trace calls, storage diffs, and WhatsABI" },
+  { command: "/abi", description: "Encode/decode ABI and inspect WhatsABI" },
+  { command: "/swap", description: "Swap ETH for USDC (install or custom)" },
+  { command: "/testnet", description: "Faucet +1 ETH, reset, or switch network" },
   { command: "/faucet", description: "Mint +1 test ETH on your local testnet" },
-  { command: "/reset", description: "Reset your local testnet back to a fresh 1 ETH state" },
+  { command: "/reset", description: "Reset local testnet to a fresh 1 ETH" },
   { command: "/build", description: "Connect your coding agent to build apps" },
-  { command: "/new tip-jar", description: "Build a custom tip jar on your local testnet" },
-  { command: "/activity", description: "See your transactions from this session" },
-  { command: "/refuse", description: "Preview a risky permission you should refuse" },
+  { command: "/new tip-jar", description: "Build a custom tip jar on local testnet" },
+  { command: "/activity", description: "Transactions from this session" },
+  { command: "/refuse", description: "Preview a risky permission to refuse" },
   { command: "/browser", description: "Return to the browser conversation" },
   { command: "/theme", description: "Switch between Paper and Night" },
-  { command: "/about", description: "Version, security model, and audit report" },
+  { command: "/about", description: "Version, security model, and audit" },
 ] as const
 
 export const HostEvent = UiSchema.TaggedEnum({
@@ -1920,8 +1921,9 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         }
       }
       if (msg.kind === "whale-5x") {
-        const cur = Number.parseFloat(sim.valueEth || "0.1")
-        const nextVal = Number.isFinite(cur) && cur > 0 ? String(Number((cur * 5).toFixed(4))) : "0.5"
+        const basePreset = makeSimulatorPreset(sim.preset === "custom" ? "swap" : sim.preset)
+        const baseVal = Number.parseFloat(basePreset.valueEth || "0.1")
+        const nextVal = Number.isFinite(baseVal) && baseVal > 0 ? String(Number((baseVal * 5).toFixed(4))) : "0.5"
         return {
           ...model,
           simulator: {
@@ -2020,6 +2022,9 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           ...model.simulator,
           previousTrace: model.simulator.trace,
           trace: msg.trace,
+          ...(msg.trace.decodedCall.rawCalldata.startsWith("0x") && msg.trace.decodedCall.rawCalldata.length > 2
+            ? { calldata: msg.trace.decodedCall.rawCalldata }
+            : {}),
           decodedPreview: msg.trace.decodedCall,
           whatsAbiPreview: msg.trace.whatsAbi,
           selectedFrameId: defaultSelected,

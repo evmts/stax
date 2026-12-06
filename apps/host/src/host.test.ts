@@ -434,13 +434,19 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(simHtml).toContain("data-call-waterfall")
     expect(simHtml).toContain("data-run-diff")
 
-    // What-if OOG chip + Expanded 2-pane studio mode
+    // What-if OOG + idempotent 5x size chip + Expanded 2-pane studio mode + Copy cast call
+    m = updateHostModel(m, { _tag: "ApplySimulatorWhatIf", kind: "whale-5x" })
+    expect(m.simulator.valueEth).toBe("0.5")
+    m = updateHostModel(m, { _tag: "ApplySimulatorWhatIf", kind: "whale-5x" })
+    expect(m.simulator.valueEth).toBe("0.5")
     m = updateHostModel(m, { _tag: "ApplySimulatorWhatIf", kind: "oog" })
     expect(m.simulator.gasLimit).toBe("30000")
     expect(m.simulator.overridesOpen).toBe(true)
+    m = updateHostModel(m, { _tag: "SelectSimulatorTab", tab: "calldata" })
     m = updateHostModel(m, { _tag: "MaximizeFrame", frameId: "simulator-main", trigger: "user" })
     const expandedHtml = await renderHostModelToHtml(m)
     expect(expandedHtml).toContain('data-expanded="true"')
     expect(expandedHtml).toContain("What-if state overrides")
+    expect(expandedHtml).toContain("Copy cast call")
   })
 })

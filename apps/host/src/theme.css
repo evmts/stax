@@ -40,6 +40,7 @@
   --flame-0: #2b2621;
   --flame-1: #453e36;
   --flame-2: #5d554c;
+  --flame-3: #756b60;
   --flame-fg: #fffefb;
 }
 
@@ -76,11 +77,12 @@
   --kbd-muted-bg: rgba(241, 236, 225, 0.065);
   --kbd-muted-border: rgba(241, 236, 225, 0.14);
   --seg-on: #2b302e;
-  --seg-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --flame-0: #333a37;
-  --flame-1: #282e2c;
-  --flame-2: #202523;
-  --flame-fg: #f1ece1;
+  --seg-shadow: inset 0 0 0 1px var(--line-strong), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --flame-0: #6c7672;
+  --flame-1: #646e6a;
+  --flame-2: #5f6965;
+  --flame-3: #5b6561;
+  --flame-fg: #fffefb;
 }
 
 html:has(.stax-shell[data-theme="paper-dark"]),
@@ -93,6 +95,7 @@ html:has(.stax-shell[data-theme="paper-dark"]) body {
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: no-contextual;
   --r-tag: 4px;
   --r-ctl: 8px;
   --r-frame: 12px;
@@ -261,6 +264,19 @@ html:has(.stax-shell[data-theme="paper-dark"]) body {
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+code,
+pre,
+.stax-mono,
+.stax-code-line,
+.stax-source-box {
+  font-variant-ligatures: none;
 }
 
 html,
@@ -689,6 +705,11 @@ button {
   background: var(--hover);
 }
 
+.stax-text-btn[aria-pressed="true"] {
+  background: var(--well-hover);
+  color: var(--ink);
+}
+
 .stax-text-btn:active {
   transform: scale(0.97);
 }
@@ -795,7 +816,11 @@ button {
 }
 
 .stax-turn[data-role="system"] + .stax-turn[data-role="system"] {
-  margin-top: -12px;
+  margin-top: -18px;
+}
+
+.stax-turn[data-role="system"] + .stax-turn[data-role="system"] .stax-assistant-line {
+  padding-top: 8px;
 }
 
 .stax-turn[data-role="system"] .stax-choice-row,
@@ -831,6 +856,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  margin-bottom: 2px;
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
@@ -849,6 +875,7 @@ button {
 
 .stax-agent-p {
   margin: 0;
+  text-wrap: pretty;
 }
 
 .stax-agent-gap {
@@ -857,11 +884,12 @@ button {
 
 .stax-inline-code {
   font-family: var(--font-mono);
-  font-size: 13px;
-  padding: 0 4px;
-  margin: 0 1px;
+  font-size: 12.5px;
+  padding: 1px 4px;
+  margin: 0;
   border-radius: var(--r-tag);
   background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink);
 }
 
@@ -920,11 +948,31 @@ button {
 
 .stax-details summary {
   cursor: pointer;
+  list-style: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   padding: 2px 0;
   font-weight: 500;
+}
+
+.stax-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.stax-details summary::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 140ms var(--spring);
+  flex-shrink: 0;
+}
+
+.stax-details[open] summary::before {
+  transform: rotate(45deg);
 }
 
 .stax-details summary:hover {
@@ -1323,11 +1371,18 @@ button {
 .stax-source-box {
   margin: 0;
   padding: 12px 14px;
-  max-height: 176px;
+  max-height: 188px;
   overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   border: 1px solid var(--line);
   border-radius: var(--r-ctl);
-  background: var(--well);
+  background:
+    linear-gradient(var(--well) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--well) 70%) bottom / 100% 24px no-repeat local,
+    linear-gradient(var(--line-strong), transparent) top / 100% 6px no-repeat scroll,
+    linear-gradient(transparent, var(--line-strong)) bottom / 100% 6px no-repeat scroll,
+    var(--well);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
@@ -1493,6 +1548,7 @@ button {
   color: var(--faint);
   pointer-events: none;
   flex-shrink: 0;
+  transform: translateY(0.5px);
 }
 
 .stax-composer-stop {
@@ -1514,7 +1570,7 @@ button {
   color: var(--danger);
 }
 
-/* Inline Slash Command Menu */
+/* Inline Slash Command Menu (Raycast-grade fixed command col + sticky CSS keyboard footer) */
 .stax-cmd-menu {
   background: var(--lift);
   border-radius: var(--r-frame);
@@ -1523,16 +1579,31 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 290px;
+  max-height: 324px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   contain: layout style;
   animation: stax-menu-pop 140ms var(--spring-snappy) both;
+}
+
+.stax-cmd-menu::after {
+  content: "\2191\2193\00a0 navigate   \21b5\00a0 run   esc close" / "";
+  position: sticky;
+  bottom: -6px;
+  margin: 4px -6px -6px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  background: var(--lift);
+  font: 10px/14px var(--font-mono);
+  color: var(--faint);
+  white-space: pre;
 }
 
 .stax-cmd-option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 14px;
   width: 100%;
   padding: 8px 12px;
@@ -1544,14 +1615,34 @@ button {
   line-height: 18px;
 }
 
+.stax-cmd-option .stax-mono {
+  flex: 0 0 104px;
+}
+
+.stax-cmd-option .stax-row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
 .stax-cmd-option:hover,
 .stax-cmd-option[aria-selected="true"] {
   background: var(--well-hover);
 }
 
+.stax-cmd-option[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
 .stax-cmd-option[aria-selected="true"] .stax-mono {
   color: var(--accent);
   font-weight: 600;
+}
+
+.stax-cmd-option[aria-selected="true"] .stax-row-label {
+  color: var(--ink);
 }
 
 /* Approval, Network, Save & Agent Sheets — Lift surface + Straight 2px ::before Spine + Sticky Footer */
@@ -1596,6 +1687,8 @@ button {
 
 .stax-sheet-scroll {
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -1603,11 +1696,24 @@ button {
   gap: 10px;
 }
 
+.stax-agent-sheet .stax-flat-row,
+.stax-save-sheet .stax-flat-row {
+  grid-template-columns: 92px minmax(0, 1fr);
+}
+
 .stax-sheet-footer {
   flex-shrink: 0;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   justify-content: flex-end;
+}
+
+.stax-sheet-footer > .stax-text-btn:first-child {
+  margin-left: -8px;
+}
+
+.stax-sheet-trace-bar > .stax-text-btn:last-child {
+  margin-right: -8px;
 }
 
 .stax-sheet-footer .stax-sheet-prov {
@@ -1654,6 +1760,7 @@ button {
 .stax-sheet-meta {
   font-family: var(--font-mono);
   font-size: 11px;
+  font-weight: 400;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
@@ -1676,7 +1783,7 @@ button {
 
 .stax-code-inline-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
 }
@@ -1684,7 +1791,9 @@ button {
 .stax-code-inline-row .stax-code-line {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
   padding: 7px 10px;
 }
 
@@ -1694,8 +1803,17 @@ button {
 }
 
 .stax-sheet-name-input {
+  margin: 0;
+  padding: 2px 0;
   border-bottom: 1px solid var(--line-strong);
-  border-radius: var(--r-tag) var(--r-tag) 0 0;
+  border-radius: 0;
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.stax-sheet-name-input:focus {
+  background: transparent;
+  border-bottom-color: var(--accent);
 }
 
 .stax-sheet-prov {
@@ -1709,6 +1827,7 @@ button {
   font-size: 22px;
   line-height: 28px;
   letter-spacing: -0.015em;
+  font-variant-numeric: lining-nums;
   text-wrap: balance;
   color: var(--danger);
 }
@@ -1716,6 +1835,15 @@ button {
 .stax-approval-sheet[data-tone="danger"] .stax-figure {
   font-size: 17px;
   line-height: 24px;
+}
+
+.stax-approval-sheet[data-tone="danger"] .stax-figure.stax-mono {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.stax-approval-sheet .stax-approval-delta-block:has(+ .stax-details) .stax-flat-row:last-child {
+  border-bottom: 0;
 }
 
 .stax-sheet-trace-bar {
@@ -1755,8 +1883,23 @@ button {
 }
 
 .stax-approval-trace-scroll .stax-trace-tabbar,
-.stax-approval-trace-scroll .stax-ledger {
+.stax-approval-trace-scroll .stax-ledger,
+.stax-approval-trace-scroll .stax-slot-groups .stax-ledger-group-head,
+.stax-approval-trace-scroll .stax-slot-row,
+.stax-approval-trace-scroll .stax-abi-head,
+.stax-approval-trace-scroll .stax-param-head,
+.stax-approval-trace-scroll .stax-param-tr,
+.stax-approval-trace-scroll .stax-word-map,
+.stax-approval-trace-scroll .stax-log-row,
+.stax-approval-trace-scroll .stax-wabi-summary,
+.stax-approval-trace-scroll .stax-wabi-row,
+.stax-approval-trace-scroll .stax-wf-axis,
+.stax-approval-trace-scroll .stax-wf-row {
   padding-inline: 0;
+}
+
+.stax-ledger-group-head + .stax-slot-row {
+  border-top: 0;
 }
 
 .stax-approval-trace-scroll .stax-trace-tab-btn:first-child {
@@ -2016,27 +2159,30 @@ button {
   background: var(--well);
 }
 
-/* Interactive 18px Proportional Self-Gas Flamebar (opaque AAA depth ramp, hue=status only) */
+/* Interactive 22px Proportional Self-Gas Flamebar (opaque AAA depth ramp + 2px depth icicle, hue=status only) */
 .stax-flame {
   display: flex;
   gap: 1px;
-  height: 18px;
+  height: 22px;
   border-radius: var(--r-tag);
   overflow: hidden;
-  background: var(--well);
+  background: var(--surface);
 }
 
 .stax-flame-seg {
   all: unset;
+  box-sizing: border-box;
   position: relative;
   flex: var(--g) 0 0;
   min-width: 2px;
+  padding-top: calc(var(--d) * 2px);
   cursor: pointer;
   display: flex;
   align-items: center;
   overflow: hidden;
   background: var(--flame-0);
   color: var(--flame-fg);
+  box-shadow: inset 0 calc(var(--d) * 2px) 0 var(--surface);
 }
 
 .stax-flame-seg[data-d="1"] {
@@ -2045,6 +2191,10 @@ button {
 
 .stax-flame-seg[data-d="2"] {
   background: var(--flame-2);
+}
+
+.stax-flame-seg[data-d="3"] {
+  background: var(--flame-3);
 }
 
 .stax-flame-seg::after {
@@ -2068,13 +2218,13 @@ button {
 }
 
 .stax-flame-seg[aria-selected="true"] {
-  box-shadow: inset 0 -2px 0 var(--surface);
+  box-shadow: inset 0 calc(var(--d) * 2px) 0 var(--surface), inset 0 -2px 0 var(--surface);
 }
 
 .stax-flame-seg[data-status="ok"][aria-selected="true"] {
   background: var(--flame-0);
   color: var(--flame-fg);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 calc(var(--d) * 2px) 0 var(--surface), inset 0 -2px 0 var(--accent);
 }
 
 .stax-flame-lbl {
@@ -2085,7 +2235,7 @@ button {
   padding: 0 6px;
   font-family: var(--font-mono);
   font-size: 10px;
-  line-height: 18px;
+  line-height: 1;
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -2304,6 +2454,15 @@ button {
   overflow-y: auto;
 }
 
+.stax-sim-studio[data-expanded="true"] .stax-sim-main-col,
+.stax-sim-rail-scroll {
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 20px no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 20px no-repeat local,
+    linear-gradient(var(--line-strong), transparent) top / 100% 5px no-repeat scroll,
+    linear-gradient(transparent, var(--line-strong)) bottom / 100% 5px no-repeat scroll;
+}
+
 /* Flat Hairline Tab Bar + Raw Toggle (aligned on single 16px left edge, zero jitter) */
 .stax-trace-studio {
   display: flex;
@@ -2327,6 +2486,8 @@ button {
 
 .stax-trace-tab-btn {
   position: relative;
+  display: inline-flex;
+  align-items: baseline;
   border: 0;
   background: transparent;
   padding: 9px 10px;
@@ -2449,6 +2610,13 @@ button {
   animation: stax-pop 180ms var(--spring);
 }
 
+.stax-ledger-group-head .stax-copy,
+.stax-log-head .stax-copy,
+.stax-abi-sig-top .stax-copy:last-child,
+.stax-wabi-row > .stax-copy:last-child {
+  margin-inline-end: -13px;
+}
+
 .stax-trace-stage {
   display: flex;
   flex-direction: column;
@@ -2471,7 +2639,12 @@ button {
 }
 
 .stax-sim-studio[data-expanded="false"] .stax-wf-wrap {
-  --wf-cols: 40px minmax(0, 1fr) 112px 54px 80px;
+  --wf-cols: 40px minmax(0, 1fr) 56px 54px;
+}
+
+.stax-sim-studio[data-expanded="false"] .stax-wf-gasbar,
+.stax-sim-studio[data-expanded="false"] .stax-wf-axis-scale {
+  display: none;
 }
 
 .stax-wf-axis {
@@ -2622,6 +2795,14 @@ button {
   text-overflow: ellipsis;
 }
 
+.stax-wf-row[data-no-fx] .stax-wf-call {
+  grid-column: span 2;
+}
+
+.stax-wf-row[data-no-fx] .stax-wf-fx {
+  display: none;
+}
+
 .stax-wf-gasnum {
   text-align: right;
   color: var(--ink);
@@ -2736,9 +2917,9 @@ button {
 }
 
 .stax-ledger-compact {
-  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(66px, auto));
-  column-gap: 10px;
-  padding: 0 4px 8px;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(56px, auto));
+  column-gap: 16px;
+  padding: 0 0 8px;
 }
 
 .stax-ledger-colhead,
@@ -2900,6 +3081,18 @@ button {
   overflow: hidden;
 }
 
+[data-raw="true"] .stax-slot-id {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  white-space: normal;
+  overflow: visible;
+}
+
+[data-raw="true"] .stax-slot-hash {
+  word-break: break-all;
+}
+
 .stax-slot-var {
   font-weight: 600;
   color: var(--ink);
@@ -2937,6 +3130,20 @@ button {
 
 .stax-slot-after[data-danger="true"] {
   color: var(--danger);
+}
+
+.stax-slot-deriv {
+  display: none;
+  padding-left: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 15px;
+  color: var(--faint);
+  word-break: break-all;
+}
+
+[data-raw="true"] .stax-slot-deriv {
+  display: block;
 }
 
 .stax-slot-stack {
@@ -3168,6 +3375,7 @@ button {
 
 .stax-word-pad {
   color: var(--faint);
+  opacity: 0.55;
 }
 
 /* Pure-CSS Param-to-32-Byte-Word Hover Brushing */
@@ -3246,28 +3454,36 @@ button {
 .stax-log-head {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 7px;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: 12px;
 }
 
 .stax-log-idx {
   color: var(--faint);
+  flex-shrink: 0;
 }
 
 .stax-log-event {
   font-weight: 600;
   color: var(--ink);
+  flex-shrink: 0;
 }
 
 .stax-log-sig {
   color: var(--faint);
   font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stax-log-kv {
   padding-left: 20px;
+  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
 }
 
 /* WhatsABI Tab */
@@ -3312,11 +3528,15 @@ button {
   flex-direction: column;
 }
 
+.stax-wabi-list + .stax-wabi-list {
+  border-top: 1px solid var(--line);
+}
+
 .stax-wabi-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 80px 52px minmax(0, 1fr) auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   padding: 7px 16px;
   border-top: 1px solid var(--line);
   font-family: var(--font-mono);
@@ -3333,6 +3553,7 @@ button {
 }
 
 .stax-wabi-ev-tag {
+  justify-self: start;
   font-size: 10px;
   font-weight: 600;
   padding: 1px 5px;
@@ -3343,7 +3564,7 @@ button {
 
 .stax-wabi-sig {
   color: var(--ink);
-  flex: 1 1 180px;
+  min-width: 0;
   word-break: normal;
   overflow-wrap: anywhere;
 }
@@ -3465,6 +3686,7 @@ button {
   background: var(--well-hover);
   color: var(--ink);
   font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--ink);
 }
 
 .stax-whatif-row {
@@ -3553,31 +3775,43 @@ button {
   justify-content: center;
 }
 
-/* Night mode: keep Resimulate calm with a crisp visible keycap */
+/* Night mode: keep Resimulate unmistakably primary with crisp contrast */
 [data-theme="paper-dark"] .stax-sim-rail-run {
-  background: var(--well-hover);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: none;
 }
 
 [data-theme="paper-dark"] .stax-sim-rail-run .stax-keyhint {
-  background: var(--kbd-muted-bg);
-  border-color: var(--kbd-muted-border);
+  background: rgba(20, 23, 22, 0.16);
+  border-color: rgba(20, 23, 22, 0.28);
+  color: var(--surface);
 }
 
 .stax-kbd-legend {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 10px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 14px;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 4px;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  line-height: 16px;
   color: var(--faint);
 }
 
 .stax-kbd-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   white-space: nowrap;
+}
+
+.stax-kbd-legend .stax-keyhint {
+  min-width: 15px;
+  height: 16px;
+  padding: 0 3px;
+  font-size: 9.5px;
+  line-height: 14px;
 }
 
 /* Re-declare accessible focus rings after all:unset controls (WCAG AA keyboard nav) */
@@ -3626,6 +3860,7 @@ button {
   .stax-sim-rail,
   .stax-sim-rail-scroll {
     overflow: visible;
+    background: none;
   }
   .stax-sim-rail {
     border-left: 0;
@@ -3668,9 +3903,15 @@ button {
     display: none;
   }
   .stax-frame-head .stax-text-btn {
+    position: relative;
     padding: 0 5px;
     height: 28px;
     font-size: 12px;
+  }
+  .stax-frame-head .stax-text-btn::after {
+    content: "";
+    position: absolute;
+    inset: -8px -2px;
   }
   .stax-frame-body {
     padding: 14px 14px 16px;

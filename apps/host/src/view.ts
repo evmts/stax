@@ -450,9 +450,9 @@ function renderFrameBody(
             h.span.class("stax-row-label").children(item.matchedPreview ? "Matched" : "Changed"),
             h.div.children(
               h.div.children(item.summary),
-              h.div.class("stax-mono", "stax-row-avail").children(`${item.txDigest.slice(0, 18)}... · Gas ${item.gasUsed}`),
+              h.div.class("stax-mono", "stax-row-avail").children(`${item.txDigest.slice(0, 18)}\u2026 · Gas ${item.gasUsed}`),
               ...(item.replayed
-                ? [h.div.class("stax-mono").children(`Replayed locally · envelope ${item.envelopeDigest.slice(0, 22)}...`)]
+                ? [h.div.class("stax-mono").children(`Replayed locally · envelope ${item.envelopeDigest.slice(0, 22)}\u2026`)]
                 : []),
             ),
             h.button
@@ -528,8 +528,9 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
                   .class("stax-text-btn")
                   .attr("type", "button")
                   .attr("data-toggle-source", frame.id)
+                  .attr("aria-pressed", frame.sourceOpen ? "true" : "false")
                   .on("click", HostMsg.ToggleCustomSource({ frameId: frame.id }))
-                  .children(frame.sourceOpen ? "Hide source" : "Source"),
+                  .children("Source"),
               ]
             : []),
           ...(isCollapsed
@@ -866,7 +867,7 @@ function renderNetworkSheet(h: H, model: HostModel) {
       h.p.class("stax-line-fact").children(
         isTestnet
           ? "Runs locally on this computer with zero real funds at risk. Mint test ETH or reset state anytime."
-          : "Transactions use real funds and require Cmd+Enter confirmation. Switch back to Local testnet anytime.",
+          : "Transactions spend real funds. Switch back to Local testnet anytime.",
       ),
     ],
     footerLeft: isTestnet
@@ -929,6 +930,7 @@ function renderAgentSheet(h: H, model: HostModel) {
   const hasCodex = model.detectedClis.includes("codex")
   const mcpCmd = formatMcpCommand(model.mcpClient, model.mcpEndpoint)
 
+  const hasLocalConnect = model.agentBridgeAvailable && (hasClaude || hasCodex)
   return renderSheet(h, {
     tone: model.agentConnected ? "clear" : "plain",
     title: "Agent",
@@ -939,15 +941,15 @@ function renderAgentSheet(h: H, model: HostModel) {
     ariaLabel: "Agent connection",
     composerSheetAttr: "agent",
     body: [
-      ...(model.agentBridgeAvailable
+      ...(hasLocalConnect
         ? [
             h.div.class("stax-flat-row").children(
-              h.span.class("stax-row-label").children("On this computer"),
+              h.span.class("stax-row-label").children("Local CLI"),
               h.div.class("stax-choice-row").children(
                 ...(hasClaude
                   ? [
                       h.button
-                        .class("stax-secondary-btn")
+                        .class(!model.agentConnected ? "stax-primary-btn" : "stax-secondary-btn")
                         .attr("type", "button")
                         .attr("data-sheet-connect-claude", "")
                         .attr("aria-pressed", model.agentConnected && model.agentName === "Claude Code" ? "true" : "false")
@@ -962,7 +964,7 @@ function renderAgentSheet(h: H, model: HostModel) {
                 ...(hasCodex
                   ? [
                       h.button
-                        .class("stax-secondary-btn")
+                        .class(!model.agentConnected && !hasClaude ? "stax-primary-btn" : "stax-secondary-btn")
                         .attr("type", "button")
                         .attr("data-sheet-connect-codex", "")
                         .attr("aria-pressed", model.agentConnected && model.agentName === "Codex" ? "true" : "false")
@@ -975,12 +977,11 @@ function renderAgentSheet(h: H, model: HostModel) {
                     ]
                   : []),
               ),
-              h.div.class("stax-row-unit"),
             ),
           ]
         : []),
       h.div.class("stax-flat-row").children(
-        h.span.class("stax-row-label").children("Other agents"),
+        h.span.class("stax-row-label").children("MCP"),
         h.div.class("stax-code-inline-row").children(
           h.div.class("stax-code-line").children(mcpCmd),
           h.button
@@ -989,12 +990,11 @@ function renderAgentSheet(h: H, model: HostModel) {
             .on("click", HostMsg.RequestCopyMcp())
             .children(model.mcpCopied ? "Copied" : "Copy"),
         ),
-        h.div.class("stax-row-unit"),
       ),
       h.p.class("stax-line-fact").children(
         model.agentConnected
-          ? `Type in the composer to chat directly with ${model.agentName}. Wallet approvals remain human-only.`
-          : "Pair a local CLI above, or attach an external MCP client using chat/connect, chat/read, and chat/send.",
+          ? `Type in the composer to chat with ${model.agentName}. Approvals remain human-only.`
+          : "Pair a local CLI, or paste this command into any MCP client.",
       ),
     ],
     footerLeft: model.agentConnected
@@ -1009,7 +1009,7 @@ function renderAgentSheet(h: H, model: HostModel) {
       : [],
     footerRight: [
       h.button
-        .class("stax-primary-btn")
+        .class(model.agentConnected || !hasLocalConnect ? "stax-primary-btn" : "stax-text-btn")
         .attr("type", "button")
         .on("click", HostMsg.DismissOverlay())
         .children("Done", h.span.class("stax-keyhint").children("esc")),
@@ -1047,12 +1047,11 @@ function renderSaveOrShareSheet(h: H, model: HostModel) {
             .on("input", ({ value }) => HostMsg.UpdateCustomAppNameDraft({ value })),
           h.span.class("stax-row-avail", "stax-mono").children(`/open ${cleanSlug}`),
         ),
-        h.div.class("stax-row-unit"),
       ),
       h.p.class("stax-line-fact").children(
         isShare
           ? `Seals the exact files for "${cleanSlug}" so anyone opening the link verifies them before anything runs.`
-          : `Saved on this computer as "${cleanSlug}". Reopen anytime with /open ${cleanSlug}.`,
+          : "Saved on this computer only.",
       ),
     ],
     footerLeft: isShare

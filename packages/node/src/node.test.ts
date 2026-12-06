@@ -405,6 +405,25 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
         expect(swapTrace.storageDiffs.length).toBeGreaterThanOrEqual(3)
         expect(swapTrace.logs.some((l) => l.eventName === "Transfer" || l.eventName === "Swap")).toBe(true)
         expect(swapTrace.whatsAbi.selectorCount).toBeGreaterThanOrEqual(1)
+        // Wave 3 authentic SwapRouter02 V3 callback order + real slot0 tick & sqrtPriceX96 + 7-arg Swap log
+        expect(swapTrace.callTrace.map((f) => f.functionName)).toEqual([
+          "exactInputSingle",
+          "swap",
+          "transfer",
+          "uniswapV3SwapCallback",
+          "deposit",
+          "transfer",
+        ])
+        expect(swapTrace.callTrace.find((f) => f.id === "call-2")?.argsPreview).toContain("Your wallet")
+        expect(swapTrace.callTrace.find((f) => f.id === "call-4")?.sstoreCount).toBe(1)
+        expect(swapTrace.callTrace.find((f) => f.id === "call-5")?.sstoreCount).toBe(2)
+        expect(swapTrace.logs.map((l) => l.eventName)).toEqual(["Transfer", "Deposit", "Transfer", "Swap"])
+        expect(swapTrace.logs[3]!.args).toHaveLength(7)
+        const slot0Diff = swapTrace.storageDiffs.find((d) => d.slotLabel.startsWith("slot0"))
+        expect(slot0Diff?.decodedBefore).toMatch(/^price /)
+        expect(slot0Diff?.before).not.toBe(slot0Diff?.after)
+        expect(slot0Diff?.slotDerivation).toContain("int24 tick")
+        expect(swapTrace.storageDiffs.every((d) => Boolean(d.slotDerivation))).toBe(true)
 
         // Risky unlimited ERC-20 approval on unverified token -> flags both unlimited approval + unverified token
         const unlimitedApprove = encodeCalldataAuto("approve(address spender, uint256 amount)", [
@@ -432,6 +451,8 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
         expect(riskyTrace.warnings.some((w) => /unlimited/i.test(w))).toBe(true)
         expect(riskyTrace.warnings.some((w) => /unverified|not on/i.test(w))).toBe(true)
         expect(riskyTrace.storageDiffs.some((d) => /allowance/i.test(d.slotLabel))).toBe(true)
+        expect(riskyTrace.storageDiffs[0]!.decodedAfter).toMatch(/^unlimited /)
+        expect(riskyTrace.storageDiffs[0]!.slotDerivation).toContain("keccak256(")
       }).pipe(
         Effect.provide(
           StaxNodeLayer({

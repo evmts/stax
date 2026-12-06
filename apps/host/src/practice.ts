@@ -3,6 +3,7 @@ import type { EthAddress, HexString } from "@stax/core"
 import {
   StaxNode,
   buildFullSimulationTrace,
+  decodeCalldataAuto,
   encodeCalldataAuto,
   encodeUniswapV3ExactInputSingle,
   estimateExecutionGas,
@@ -234,11 +235,31 @@ export function runArbitraryTxSimulation(input: {
       Effect.mapError((e) => ({ message: e.reason })),
     )
     const now = Date.now()
+    let effectiveCalldata: HexString = input.calldata || "0x"
+    // Keep Uniswap V3 exactInputSingle calldata synchronized when Value (ETH) or `5x size` override changes amountIn
+    if (effectiveCalldata.toLowerCase().startsWith("0x04e45aaf") && input.valueWei > 0n) {
+      const dec = decodeCalldataAuto(effectiveCalldata)
+      const byName = (k: string) => dec.params.find((p) => p.name.endsWith(k))?.value
+      const curAmt = byName("amountIn")
+      if (curAmt && BigInt(curAmt) !== input.valueWei) {
+        const expectedOut = quoteEthForUsdcMicro(input.valueWei, input.pool)
+        const minOut = (expectedOut * 9950n) / 10_000n
+        effectiveCalldata = encodeUniswapV3ExactInputSingle({
+          tokenIn: (byName("tokenIn") || BASE_WETH_ADDRESS) as EthAddress,
+          tokenOut: (byName("tokenOut") || BASE_USDC_ADDRESS) as EthAddress,
+          fee: Number(byName("fee") ?? 500),
+          recipient: (byName("recipient") || account) as EthAddress,
+          amountIn: input.valueWei,
+          amountOutMinimum: minOut,
+          sqrtPriceLimitX96: BigInt(byName("sqrtPriceLimitX96") ?? 0),
+        })
+      }
+    }
     const tx: TransactionRequest = {
       chainId: node.chainId,
       from: account,
       to: input.to,
-      data: input.calldata || "0x",
+      data: effectiveCalldata,
       valueWei: input.valueWei,
       nonce: input.pool.nonce,
       gasLimit: input.gasLimit ?? 250_000n,

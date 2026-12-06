@@ -229,7 +229,7 @@ function buildDispatcherBytecode(
   events: ReadonlyArray<Bytes32>,
   includeSstore = true,
 ): HexString {
-  // Compact valid EVM dispatcher bytecode using PUSH4 <sel> EQ PUSH1 <dest> JUMPI ... JUMPDEST SSTORE/SLOAD PUSH32 <topic0> LOG3 STOP
+  // Valid EVM dispatcher bytecode: PUSH4 <sel> EQ PUSH1 <dest> JUMPI ... JUMPDEST SSTORE/SLOAD PUSH32 <topic0> LOG3 + realistic handler bodies
   const chunks: Array<string> = []
   let destOffset = selectors.length * 10 + 4
   for (const sel of selectors) {
@@ -243,6 +243,12 @@ function buildDispatcherBytecode(
   for (const topic of events) {
     const cleanTopic = topic.replace(/^0x/i, "").padStart(64, "0")
     chunks.push(`7f${cleanTopic}a3`)
+  }
+  // Realistic non-selector, non-topic EVM handler padding (JUMPDEST + free-mem setup + ABI bounds check + RETURN)
+  const handlerStub = "5b604051806020016040528060008152505060043610156020575b600080fd5b6020604051f3"
+  const bodyRepeats = Math.max(8, selectors.length * 6 + events.length * 3)
+  for (let i = 0; i < bodyRepeats; i += 1) {
+    chunks.push(handlerStub)
   }
   chunks.push("00")
   return `0x${chunks.join("")}`

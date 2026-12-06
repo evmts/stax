@@ -32,6 +32,45 @@ const OP_ABBR: Record<string, string> = {
   CREATE2: "CREAT2",
 }
 
+const ABI_SOURCE_LABEL: Record<string, string> = {
+  "known-abi": "known ABI",
+  "user-signature": "from your ABI",
+  "whatsabi-bytecode": "WhatsABI",
+  "raw-words": "raw words",
+}
+
+/** Largest-remainder rounding so flamebar percentages ALWAYS sum to exact 100%. */
+function pcts(gas: ReadonlyArray<number>, total: number): Array<number> {
+  if (gas.length === 0) return []
+  const denom = Math.max(1, total)
+  const raw = gas.map((g) => (Math.max(0, g) / denom) * 100)
+  const out = raw.map((r) => Math.floor(r))
+  const rem = Math.max(0, 100 - out.reduce((a, b) => a + b, 0))
+  raw
+    .map((r, i) => [r - out[i]!, i] as const)
+    .sort((a, b) => b[0] - a[0])
+    .slice(0, rem)
+    .forEach(([, i]) => {
+      out[i] = (out[i] ?? 0) + 1
+    })
+  return out
+}
+
+function castRepro(trace: FullSimulationTraceModel, sim: HostModel["simulator"] | null): string {
+  const valEth = sim?.valueEth?.trim() || (trace.valueEth !== "0" ? trace.valueEth : "")
+  const gasLim = sim?.gasLimit?.trim() || String(trace.gasLimitNum || 250000)
+  const blk = sim?.blockNumber?.trim() || trace.blockNumber || "latest"
+  return [
+    `cast call ${trace.to} ${trace.decodedCall.rawCalldata}`,
+    `--from ${trace.from}`,
+    valEth && valEth !== "0" ? `--value ${valEth}ether` : "",
+    `--gas-limit ${gasLim} --block ${blk}`,
+    `--trace --rpc-url $RPC_URL`,
+  ]
+    .filter(Boolean)
+    .join(" \\\n  ")
+}
+
 function shortHex(hex: string, head = 6, tail = 4): string {
   if (!hex || hex.length <= head + tail + 3) return hex
   const tailStr = tail > 0 ? hex.slice(-tail) : ""
@@ -273,10 +312,13 @@ function renderGasFlamebar(
   trace: FullSimulationTraceModel,
   selectedFrameId: string,
   allowInteractive: boolean,
+  expanded: boolean,
 ) {
   const frames = trace.callTrace ?? []
   if (frames.length === 0) return null
-  const totalGas = Math.max(1, trace.gasUsedNum || frames[0]!.gasUsed || 1)
+  const selfGases = frames.map((f) => Math.max(0, f.gasSelf ?? f.gasUsed))
+  const selfTotal = selfGases.reduce((a, b) => a + b, 0) || Math.max(1, trace.gasUsedNum || 1)
+  const selfPcts = pcts(selfGases, selfTotal)
   const hasWarnings = trace.warnings.length > 0
 
   return h.div
@@ -286,11 +328,12 @@ function renderGasFlamebar(
     .attr("data-gas-flamebar", "")
     .children(
       ...frames.map((frame, idx) => {
-        const selfGas = Math.max(0, frame.gasSelf ?? frame.gasUsed)
-        const selfPct = Math.round((selfGas / totalGas) * 100)
+        const selfGas = selfGases[idx] ?? 0
+        const selfPct = selfPcts[idx] ?? 0
         const selected = selectedFrameId === frame.id
         const shortName = frame.contractShort ?? frame.contractName.replace(/^Uniswap V3\s*/i, "").split(" ")[0] ?? frame.contractName
         const status = !frame.succeeded ? "revert" : idx === 0 && hasWarnings ? "risk" : "ok"
+        const segLabel = expanded && selfPct >= 20 ? `${shortName}.${frame.functionName}` : frame.functionName
         const tip = `${frame.contractName}.${frame.functionName}() · ${selfGas.toLocaleString("en-US")} self gas (${selfPct}%) · ${frame.gasUsed.toLocaleString("en-US")} total`
         return h.button
           .class("stax-flame-seg")
@@ -299,10 +342,10 @@ function renderGasFlamebar(
           .attr("title", tip)
           .attr("data-flame-frame", frame.id)
           .attr("data-i", String(idx))
-          .attr("data-d", String(Math.min(2, frame.depth)))
+          .attr("data-d", String(Math.min(3, frame.depth)))
           .attr("data-status", status)
           .attr("aria-selected", selected ? "true" : "false")
-          .attr("style", `--g:${Math.max(selfGas, 1)};--d:${frame.depth}`)
+          .attr("style", `--g:${Math.max(selfGas, 1)};--d:${Math.min(3, frame.depth)}`)
           .on(
             "click",
             allowInteractive
@@ -313,8 +356,8 @@ function renderGasFlamebar(
             ...(selfPct >= 5
               ? [
                   h.span.class("stax-flame-lbl").children(
-                    ...(selfPct >= 12
-                      ? [h.span.class("stax-flame-name").children(`${shortName}.${frame.functionName}`)]
+                    ...(selfPct >= 14
+                      ? [h.span.class("stax-flame-name").children(segLabel)]
                       : []),
                     h.span.class("stax-flame-pct").children(`${selfPct}%`),
                   ),
@@ -422,6 +465,7 @@ function renderCallWaterfallTab(
   expandedFrameId: string,
   copiedTag: string,
   allowInteractive: boolean,
+  compactFx: boolean,
 ) {
   const frames = trace.callTrace ?? []
   if (frames.length === 0) {
@@ -483,7 +527,13 @@ function renderCallWaterfallTab(
               h,
               dualValue(
                 h,
-                `${frame.callType} ${frame.functionName}${frame.valueEth ? `{${frame.valueEth} ETH}` : ""}()${frame.selector ? ` [${frame.selector}]` : ""}`,
+                [
+                  frame.callType,
+                  frame.selector,
+                  frame.valueEth ? `value ${frame.valueEth} ETH` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
                 `${frame.callType} ${frame.selector ?? "0x"} value=${frame.valueEth ?? "0"} ETH`,
               ),
               frame.selector ?? frame.functionName,
@@ -575,8 +625,8 @@ function renderCallWaterfallTab(
           const isOriginRevert = idx === failIdx
           const opDisplay = frame.succeeded ? (OP_ABBR[frame.callType] ?? frame.callType) : "REVERT"
           const fxParts: Array<string> = []
-          if (frame.sstoreCount > 0) fxParts.push(`${frame.sstoreCount} sstore`)
-          if (frame.logCount > 0) fxParts.push(`${frame.logCount} log`)
+          if (frame.sstoreCount > 0) fxParts.push(compactFx ? `${frame.sstoreCount}S` : `${frame.sstoreCount} sstore`)
+          if (frame.logCount > 0) fxParts.push(compactFx ? `${frame.logCount}L` : `${frame.logCount} log`)
 
           const rowNode = h.li
             .class("stax-wf-row")
@@ -588,6 +638,7 @@ function renderCallWaterfallTab(
             .attr("data-status", frame.succeeded ? "ok" : "revert")
             .attr("data-error-path", onErrorPath ? "true" : undefined)
             .attr("data-revert-origin", isOriginRevert ? "" : undefined)
+            .attr("data-no-fx", fxParts.length === 0 ? "" : undefined)
             .attr("aria-selected", isSelected ? "true" : "false")
             .attr("aria-expanded", isExpanded ? "true" : "false")
             .attr("style", `--d:${frame.depth};--g0:${g0.toFixed(4)};--gw:${gw.toFixed(4)}`)
@@ -809,6 +860,9 @@ function renderStorageTab(
                 .children(decAft),
             ),
           ),
+          ...(diff.slotDerivation
+            ? [h.div.class("stax-slot-deriv").children(diff.slotDerivation)]
+            : []),
           h.div.class("stax-slot-stack").children(
             h.div.class("stax-slot-wordline", "stax-slot-word-old").children(
               h.span.class("stax-slot-sign").children("\u2212"),
@@ -840,6 +894,7 @@ function renderStorageTab(
 
 function renderCalldataAbiTab(
   h: H,
+  trace: FullSimulationTraceModel | null,
   decoded: DecodedCalldataModel | null,
   rawCalldata: string,
   sim: HostModel["simulator"] | null,
@@ -849,6 +904,7 @@ function renderCalldataAbiTab(
   const { selector, words } = sliceCalldataWords(decoded?.rawCalldata ?? rawCalldata)
   const canBrushWords = Boolean(decoded && words.length === decoded.params.length)
   const wordOffset = (idx: number) => `0x${(4 + idx * 32).toString(16).padStart(2, "0")}`
+  const sourceLabel = decoded ? (ABI_SOURCE_LABEL[decoded.abiSource] ?? decoded.abiSource) : ""
 
   return h.div.class("stax-abi-pane").children(
     ...(decoded
@@ -857,8 +913,21 @@ function renderCalldataAbiTab(
             h.div.class("stax-abi-sig-top").children(
               h.span.class("stax-abi-sel-badge").children(decoded.selector),
               h.span.class("stax-abi-fn-name").children(decoded.functionName),
-              h.span.class("stax-abi-src-pill").children(decoded.abiSource),
+              h.span.class("stax-abi-src-pill").children(sourceLabel),
               h.span.class("stax-spacer"),
+              ...(trace
+                ? [
+                    copyEntity(
+                      h,
+                      "Copy cast call",
+                      castRepro(trace, sim),
+                      "cast",
+                      copiedTag,
+                      allowEncoder,
+                      "stax-copy stax-slot-hash",
+                    ),
+                  ]
+                : []),
               copyEntity(
                 h,
                 `Copy calldata (${Math.max(0, (decoded.rawCalldata.length - 2) / 2)} B)`,
@@ -1126,6 +1195,7 @@ function renderWhatsAbiTab(
             ...whatsAbi.events.map((e, idx) =>
               h.div.class("stax-wabi-row").children(
                 h.span.class("stax-wabi-ev-tag").children("EVENT"),
+                h.span.class("stax-wabi-mut").children(""),
                 h.span.class("stax-wabi-sig").children(e.signature ?? shortHex(e.topic0)),
                 copyEntity(
                   h,
@@ -1151,6 +1221,7 @@ export function renderTraceInspectorPro(
   onSelectTab: (tab: TraceTab) => HostMessage,
   options?: {
     readonly compact?: boolean
+    readonly expanded?: boolean
     readonly sim?: HostModel["simulator"] | null
     readonly copiedTag?: string
     readonly decodedFallback?: DecodedCalldataModel | null
@@ -1158,6 +1229,7 @@ export function renderTraceInspectorPro(
   },
 ) {
   const compact = options?.compact === true
+  const expanded = options?.expanded ?? !compact
   const copiedTag = options?.copiedTag ?? ""
   const sim = options?.sim ?? null
   const allowInteractive = sim !== null
@@ -1173,7 +1245,7 @@ export function renderTraceInspectorPro(
     ["storage", "Storage", trace?.storageDiffs.length ?? 0],
     ["calldata", "Calldata", null],
     ["logs", "Logs", trace?.logs.length ?? 0],
-    ["whatsabi", "WhatsABI", whatsAbi?.selectorCount ?? 0],
+    ["whatsabi", "WhatsABI", (whatsAbi?.selectorCount ?? 0) + (whatsAbi?.eventCount ?? 0)],
   ]
 
   return h.div
@@ -1236,7 +1308,7 @@ export function renderTraceInspectorPro(
       h.div.class("stax-trace-stage").children(
         activeTab === "trace"
           ? trace
-            ? renderCallWaterfallTab(h, trace, selectedFrameId, expandedFrameId, copiedTag, allowInteractive)
+            ? renderCallWaterfallTab(h, trace, selectedFrameId, expandedFrameId, copiedTag, allowInteractive, compact || !expanded)
             : h.p.class("stax-sim-empty").children("Run a simulation to inspect the EVM call tree.")
           : activeTab === "tokens"
             ? trace
@@ -1249,6 +1321,7 @@ export function renderTraceInspectorPro(
               : activeTab === "calldata"
                 ? renderCalldataAbiTab(
                     h,
+                    trace,
                     decoded,
                     decoded?.rawCalldata ?? sim?.calldata ?? "0x",
                     sim,
@@ -1295,7 +1368,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .attr("data-whatif", "whale-5x")
           .attr("aria-pressed", sim.activeWhatIf === "whale-5x" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "whale-5x" }))
-          .children("5\u00d7 size"),
+          .children(sim.activeWhatIf === "whale-5x" ? `5\u00d7 size · ${sim.valueEth} ETH` : "5\u00d7 size"),
         h.button
           .class("stax-whatif-chip")
           .attr("type", "button")
@@ -1380,11 +1453,18 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
         ),
       ),
       h.label.class("stax-sim-field").children(
-        h.span.class("stax-sim-field-label").children(toResolvedName ? `To · ${toResolvedName}` : "To"),
+        h.span.class("stax-sim-field-label").children(
+          toResolvedName
+            ? `To · ${toResolvedName} · ${shortHex(sim.to.trim(), 6, 4)}`
+            : sim.to.trim().length > 14
+              ? `To · ${shortHex(sim.to.trim(), 8, 6)}`
+              : "To",
+        ),
         h.input
           .class("stax-name-input", "stax-mono")
           .attr("type", "text")
           .attr("data-sim-to", "")
+          .attr("title", sim.to)
           .attr("placeholder", "0x...")
           .value(sim.to)
           .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "to", value })),
@@ -1442,11 +1522,16 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .on("click", HostMsg.RequestRunSimulator())
           .children("Resimulate", h.span.class("stax-keyhint").children("\u2318\u21b5")),
         h.div.class("stax-kbd-legend").children(
-          h.span.children("J/K step"),
-          h.span.children("Enter inspect"),
-          h.span.children("R raw"),
+          h.span.children(h.span.class("stax-keyhint").children("J"), h.span.class("stax-keyhint").children("K"), "step"),
+          h.span.children(h.span.class("stax-keyhint").children("\u21b5"), "inspect"),
+          h.span.children(h.span.class("stax-keyhint").children("R"), "raw"),
           ...(showRevertKeys
-            ? [h.span.children("E revert"), ...(trace?.suggestedFix ? [h.span.children("F fix")] : [])]
+            ? [
+                h.span.children(h.span.class("stax-keyhint").children("E"), "rev"),
+                ...(trace?.suggestedFix
+                  ? [h.span.children(h.span.class("stax-keyhint").children("F"), "fix")]
+                  : []),
+              ]
             : []),
         ),
       ),
@@ -1547,7 +1632,9 @@ export function renderSimulatorFramePro(h: H, model: HostModel, expanded: boolea
                 ]
               : []),
         ),
-        ...(renderGasFlamebar(h, trace, selectedFrameId, true) ? [renderGasFlamebar(h, trace, selectedFrameId, true)!] : []),
+        ...(renderGasFlamebar(h, trace, selectedFrameId, true, expanded)
+          ? [renderGasFlamebar(h, trace, selectedFrameId, true, expanded)!]
+          : []),
         h.div.class("stax-verdict-foot").children(
           renderNetWalletStrip(h, trace, sim.previousTrace, sim.showDiffGhosts),
           ...(!expanded
@@ -1619,6 +1706,7 @@ export function renderSimulatorFramePro(h: H, model: HostModel, expanded: boolea
             (tab) => HostMsg.SelectSimulatorTab({ tab }),
             {
               compact: false,
+              expanded,
               sim,
               copiedTag: sim.copiedTag,
               decodedFallback: sim.decodedPreview,

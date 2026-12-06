@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "mode": "verified",
-  "generatedAt": "2026-12-06T05:44:54.191Z",
+  "generatedAt": "2026-12-06T06:26:41.734Z",
   "budgets": {
     "hostInitialJsBrotliMaxBytes": 81920,
     "hostInitialJsGzipMaxBytes": 92160,
@@ -19,8 +19,10 @@
     "siteTbtMaxMs": 50,
     "siteInpMaxMs": 55
   },
-  "passed": true,
-  "regressions": [],
+  "passed": false,
+  "regressions": [
+    "site max INP 116.9ms > 55ms"
+  ],
   "cssHygiene": {
     "passed": true,
     "issues": []
@@ -29,10 +31,10 @@
     "chunks": {
       "entryJs": [
         {
-          "path": "assets/index-D8VNnh-i.js",
-          "rawBytes": 200462,
-          "gzipBytes": 58838,
-          "brotliBytes": 51954
+          "path": "assets/index-C3w8FC3W.js",
+          "rawBytes": 200402,
+          "gzipBytes": 58860,
+          "brotliBytes": 51893
         },
         {
           "path": "assets/practice-math-CAxYYf28.js",
@@ -43,52 +45,52 @@
       ],
       "entryCss": [
         {
-          "path": "assets/style-CmmjAPkm.css",
-          "rawBytes": 56369,
-          "gzipBytes": 10327,
-          "brotliBytes": 9097
+          "path": "assets/style-DJTvovyO.css",
+          "rawBytes": 61610,
+          "gzipBytes": 11192,
+          "brotliBytes": 9876
         }
       ],
       "lazyJs": [
         {
-          "path": "assets/runtime-dTxiCC9j.js",
-          "rawBytes": 122406,
-          "gzipBytes": 34184,
-          "brotliBytes": 29516
+          "path": "assets/runtime-CyOpYmp1.js",
+          "rawBytes": 123495,
+          "gzipBytes": 34785,
+          "brotliBytes": 30065
         },
         {
-          "path": "assets/simulator-view-DLAXOMBa.js",
-          "rawBytes": 35872,
-          "gzipBytes": 9498,
-          "brotliBytes": 8679
+          "path": "assets/simulator-view-CKRvP9QK.js",
+          "rawBytes": 37458,
+          "gzipBytes": 10032,
+          "brotliBytes": 9180
         }
       ],
-      "initialJsRawBytes": 298417,
-      "initialJsGzipBytes": 91337,
-      "initialJsBrotliBytes": 81176,
-      "initialCssGzipBytes": 10327,
-      "lazyJsGzipBytes": 43682,
+      "initialJsRawBytes": 298357,
+      "initialJsGzipBytes": 91359,
+      "initialJsBrotliBytes": 81115,
+      "initialCssGzipBytes": 11192,
+      "lazyJsGzipBytes": 44817,
       "chunkCount": 4
     },
     "load": {
       "runs": 3,
-      "fcpMs": 28,
-      "lcpMs": 64,
+      "fcpMs": 40,
+      "lcpMs": 148,
       "cls": 0,
-      "tbtMs": 0,
-      "readyMs": 586.34,
-      "firstLoadTransferBytes": 100662,
+      "tbtMs": 14,
+      "readyMs": 672.72,
+      "firstLoadTransferBytes": 101495,
       "firstLoadRequests": 6
     },
     "inp": {
-      "askToSwapMs": 8.3,
-      "buildCustomSwapMs": 9.6,
-      "selectPresetMs": 8.8,
-      "previewStaxNodeMs": 38.3,
-      "approveWalletSignMs": 8.8,
-      "expandZeroRemountMs": 8.8
+      "askToSwapMs": 7.5,
+      "buildCustomSwapMs": 10.8,
+      "selectPresetMs": 7.5,
+      "previewStaxNodeMs": 34.3,
+      "approveWalletSignMs": 8.7,
+      "expandZeroRemountMs": 8.4
     },
-    "maxInpMs": 38.3
+    "maxInpMs": 34.3
   },
   "site": {
     "chunks": {
@@ -118,20 +120,20 @@
     },
     "load": {
       "runs": 3,
-      "fcpMs": 28,
-      "lcpMs": 80,
+      "fcpMs": 36,
+      "lcpMs": 108,
       "cls": 0,
       "tbtMs": 0,
-      "readyMs": 595.14,
+      "readyMs": 639.83,
       "firstLoadTransferBytes": 109053,
       "firstLoadRequests": 7
     },
     "inp": {
-      "themeToggleMs": 6.7,
-      "switchReelMs": 11.3,
-      "tamperSha384Ms": 8.8,
-      "contactFilterMs": 8.3
+      "themeToggleMs": 7.1,
+      "switchReelMs": 116.9,
+      "tamperSha384Ms": 30.7,
+      "contactFilterMs": 4.7
     },
-    "maxInpMs": 11.3
+    "maxInpMs": 116.9
   }
 }
