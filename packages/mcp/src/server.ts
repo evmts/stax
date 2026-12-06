@@ -21,8 +21,21 @@ import {
   type InvocationTrigger,
 } from "@stax/core"
 import { verifyManifest, verifyResourceBytes } from "@stax/integrity"
-import { makeStaxNode, type NodeReadRequest, type StaxNodeShape } from "@stax/node"
+import {
+  decodeCalldataAuto,
+  encodeCalldataAuto,
+  extractWhatsAbi,
+  makeStaxNode,
+  type NodeReadRequest,
+  type StaxNodeShape,
+} from "@stax/node"
 import type { McpAuthServiceShape, McpTrustTier } from "./auth.ts"
+import {
+  createAgentChatChannel,
+  sanitizeSafeAgentAction,
+  type AgentChatChannel,
+  type AgentClientKind,
+} from "./chat-channel.ts"
 
 export const MAX_SCRIPT_BYTES = 32_768
 export const MAX_CALLS_PER_RUN = 32
@@ -890,6 +903,13 @@ export const BUILTIN_FLOWS: ReadonlyArray<McpFlowDescriptor> = [
   { name: "greenfield/plan", description: "Compute a typed Stax greenfield app plan", personOnly: false },
   { name: "integrity/verify", description: "Hard-fail verify a stax.json manifest and optional resource payload", personOnly: false },
   { name: "node/read", description: "Route and execute a read against the unified local-first StaxNode", personOnly: false },
+  { name: "abi/decode", description: "Auto-decode Ethereum calldata using known ABI, signature, or WhatsABI", personOnly: false },
+  { name: "abi/encode", description: "ABI-encode function calldata from a human-readable Solidity signature", personOnly: false },
+  { name: "whatsabi/inspect", description: "Extract selectors and events from EVM bytecode via Voltaire WhatsABI", personOnly: false },
+  { name: "chat/connect", description: "Register this agent on the 2-way Stax host chat channel", personOnly: false },
+  { name: "chat/read", description: "Read or long-poll incoming messages from the Stax user UI", personOnly: false },
+  { name: "chat/send", description: "Send a 2-way reply or safe UI action back to the Stax user UI", personOnly: false },
+  { name: "chat/disconnect", description: "Disconnect this agent from the 2-way Stax chat channel", personOnly: false },
   { name: "app/inspect", description: "Parse a stax:// URI and summarize declared manifest capabilities", personOnly: false },
   { name: "wallet/approve", description: "Approve and sign a transaction (personOnly)", personOnly: true },
   { name: "app/publish", description: "Publish an immutable app release on Base AppEntrypoint (personOnly)", personOnly: true },
@@ -908,6 +928,7 @@ export function isPersonOnlyFlow(flowName: string): boolean {
 export interface StaxMcpServerOptions {
   readonly workspaceRoot: string
   readonly node?: StaxNodeShape
+  readonly chatChannel?: AgentChatChannel
   readonly timeoutMs?: number
   readonly maxCallsPerRun?: number
   readonly auth?: McpAuthServiceShape
@@ -968,6 +989,7 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
   const maxJsonArrayLength = options.maxJsonArrayLength ?? MAX_JSON_ARRAY_LENGTH
   const maxHttpBodyBytes = options.maxHttpBodyBytes ?? MAX_HTTP_BODY_BYTES
   const getNow = options.nowMs ?? (() => Date.now())
+  const chatChannel = options.chatChannel ?? createAgentChatChannel(getNow)
 
   const allowedOtcScopeSet =
     options.allowedOtcScopes !== undefined
@@ -1211,6 +1233,90 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
         const target = await Effect.runPromise(node.route(req))
         const epoch = await Effect.runPromise(node.epoch())
         output = { mode: node.mode, chainId: node.chainId, epoch, target }
+        break
+      }
+
+      case "abi/decode": {
+        const calldata = String(safeInput.calldata ?? "0x")
+        const signature = typeof safeInput.signature === "string" ? safeInput.signature : undefined
+        const bytecode = typeof safeInput.bytecode === "string" ? safeInput.bytecode : undefined
+        const chainId = typeof safeInput.chainId === "number" ? safeInput.chainId : node.chainId
+        output = decodeCalldataAuto(calldata, {
+          ...(signature ? { signature } : {}),
+          ...(bytecode ? { bytecode } : {}),
+          chainId,
+        })
+        break
+      }
+
+      case "abi/encode": {
+        const signature = String(safeInput.signature ?? "")
+        const args = Array.isArray(safeInput.args) ? safeInput.args : []
+        output = encodeCalldataAuto(signature, args)
+        break
+      }
+
+      case "whatsabi/inspect": {
+        const bytecode = String(safeInput.bytecode ?? "0x")
+        output = extractWhatsAbi(bytecode)
+        break
+      }
+
+      case "chat/connect": {
+        const name = String(safeInput.name ?? "MCP Agent")
+        const rawClient = String(safeInput.client ?? "mcp")
+        const client: AgentClientKind =
+          rawClient === "claude" || rawClient === "codex" || rawClient === "antigravity" || rawClient === "cli"
+            ? rawClient
+            : "mcp"
+        const sessionId = typeof safeInput.sessionId === "string" ? safeInput.sessionId : undefined
+        const agent = chatChannel.connect({
+          name,
+          client,
+          mode: "mcp",
+          ...(sessionId ? { sessionId } : {}),
+        })
+        output = { connected: true, agent }
+        break
+      }
+
+      case "chat/read": {
+        const afterSeq = typeof safeInput.afterSeq === "number" && Number.isFinite(safeInput.afterSeq) ? safeInput.afterSeq : 0
+        const waitMs = typeof safeInput.waitMs === "number" && Number.isFinite(safeInput.waitMs) ? safeInput.waitMs : 0
+        const msgs =
+          waitMs > 0
+            ? await chatChannel.waitForUserMessage(afterSeq, waitMs)
+            : chatChannel.readMessages(afterSeq, "user")
+        const snap = chatChannel.snapshot()
+        output = { messages: msgs, lastSeq: snap.lastSeq, connected: snap.connected }
+        break
+      }
+
+      case "chat/send": {
+        const text = String(safeInput.text ?? "").trim()
+        if (!text) throw new Error("chat/send requires non-empty text")
+        const snap = chatChannel.snapshot()
+        const senderName =
+          typeof safeInput.agentName === "string" && safeInput.agentName.trim().length > 0
+            ? safeInput.agentName.trim().slice(0, 64)
+            : snap.agent?.name ?? "MCP Agent"
+        if (!snap.connected) {
+          chatChannel.connect({ name: senderName, client: "mcp", mode: "mcp" })
+        }
+        const action = sanitizeSafeAgentAction(safeInput.action)
+        const msg = chatChannel.appendMessage({
+          role: "agent",
+          text,
+          agentName: senderName,
+          ...(action ? { action } : {}),
+        })
+        output = { sent: true, message: msg }
+        break
+      }
+
+      case "chat/disconnect": {
+        chatChannel.disconnect()
+        output = { connected: false }
         break
       }
 
@@ -1912,6 +2018,7 @@ export function createStaxMcpServer(options: StaxMcpServerOptions) {
   return {
     tool: runTool,
     flows: BUILTIN_FLOWS,
+    chatChannel,
     callFlow,
     runCode,
     handleJsonRpc,

@@ -1,5 +1,15 @@
 import { Effect, Layer, Scope } from "effect"
-import type { EthAddress, IntegrityHash } from "@stax/core"
+import type { EthAddress, HexString, IntegrityHash } from "@stax/core"
+import {
+  decodeCalldataAuto,
+  encodeCalldataAuto,
+  extractWhatsAbi,
+  SEEDED_CONTRACT_BYTECODES,
+  type DecodedCalldataResult,
+  type FullSimulationTrace,
+  type SimulationOverrides,
+  type WhatsAbiReport,
+} from "@stax/node"
 import { sealAndVerifyAppBundle, type CustomSwapConfig, type SealedJitAppResult } from "./jit.ts"
 import { HostPlatform, makeWebHostLayers, type HostServices } from "./layers.ts"
 import {
@@ -9,7 +19,9 @@ import {
   PRACTICE_TIP_CONTRACT,
   executePracticeSwap,
   mintLocalTestnetEth,
+  parseEthToWei,
   resetLocalTestnet,
+  runArbitraryTxSimulation,
   runPracticeSwapPreview,
   type LocalTestnetMutationResult,
   type PracticePoolState,
@@ -19,7 +31,39 @@ import {
 
 export interface LazyHostRuntime {
   readonly origin: string
-  readonly previewSwap: (amountWei: bigint, isTip: boolean) => Promise<RealSwapPreview>
+  readonly previewSwap: (
+    amountWei: bigint,
+    isTip: boolean,
+    options?: { readonly slippageBps?: number; readonly overrides?: SimulationOverrides },
+  ) => Promise<RealSwapPreview>
+  readonly resimulateActivePreview: (options?: {
+    readonly amountEth?: string
+    readonly slippageBps?: number
+    readonly calldata?: HexString
+    readonly gasLimit?: string
+    readonly fromBalanceEth?: string
+    readonly blockNumber?: string
+    readonly signatureHint?: string
+  }) => Promise<RealSwapPreview | null>
+  readonly simulateCustomTx: (input: {
+    readonly to: EthAddress
+    readonly calldata: HexString
+    readonly valueEth: string
+    readonly gasLimit?: string
+    readonly signatureHint?: string
+    readonly customBytecode?: HexString
+    readonly fromBalanceEth?: string
+    readonly blockNumber?: string
+  }) => Promise<FullSimulationTrace>
+  readonly decodeCalldata: (
+    calldata: HexString,
+    options?: { readonly signature?: string; readonly to?: EthAddress; readonly bytecode?: HexString },
+  ) => DecodedCalldataResult
+  readonly encodeCalldata: (
+    signature: string,
+    args: ReadonlyArray<unknown>,
+  ) => { readonly selector: HexString; readonly calldata: HexString; readonly functionName: string }
+  readonly inspectWhatsAbi: (targetOrBytecode: string) => WhatsAbiReport
   readonly signActivePreview: (trigger: "user" | "agent") => Promise<{
     readonly executed: RealSwapExecution
     readonly isTip: boolean
@@ -39,8 +83,8 @@ export interface LazyHostRuntime {
 
 /**
  * Code-split lazy runtime housing all heavy blockchain & crypto layers
- * (`StaxNode`, `WalletService`, `VfsService`, `@tevm/effect`, `voltaire-effect`, `@stax/integrity`).
- * Speculatively prefetched after Second 0 paints so initial load stays tiny and interactions stay instant.
+ * (`StaxNode`, `WalletService`, `VfsService`, `@tevm/voltaire` ABI/WhatsABI, `@stax/integrity`).
+ * Speculatively prefetched after Second 0 paints so initial load stays lean and interactions stay instant.
  */
 export async function createLazyHostRuntime(origin: string): Promise<LazyHostRuntime> {
   const scope = Scope.makeUnsafe()
@@ -52,15 +96,102 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
 
   const platform = await runHost(HostPlatform)
   let pool: PracticePoolState = INITIAL_PRACTICE_POOL
-  let activePreview: { readonly preview: RealSwapPreview; readonly isTip: boolean } | null = null
+  let activePreview: {
+    readonly preview: RealSwapPreview
+    readonly isTip: boolean
+    readonly slippageBps: number
+    readonly runNumber: number
+  } | null = null
+  let customSimRunCount = 0
 
   return {
     origin: platform.origin,
-    async previewSwap(amountWei: bigint, isTip: boolean) {
+    async previewSwap(amountWei: bigint, isTip: boolean, options) {
       const target: EthAddress = isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
-      const preview = await runHost(runPracticeSwapPreview(amountWei, pool, target))
-      activePreview = { preview, isTip }
+      const slippageBps = options?.slippageBps ?? 50
+      const preview = await runHost(
+        runPracticeSwapPreview(amountWei, pool, target, {
+          slippageBps,
+          runNumber: 1,
+          ...(options?.overrides ? { overrides: options.overrides } : {}),
+        }),
+      )
+      activePreview = { preview, isTip, slippageBps, runNumber: 1 }
       return preview
+    },
+    async resimulateActivePreview(options) {
+      if (!activePreview) return null
+      const nextRun = activePreview.runNumber + 1
+      const target: EthAddress = activePreview.isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
+      const nextWei = options?.amountEth ? parseEthToWei(options.amountEth) ?? activePreview.preview.amountInWei : activePreview.preview.amountInWei
+      const slippageBps = options?.slippageBps ?? activePreview.slippageBps
+      const overrides: SimulationOverrides = {
+        valueWei: nextWei,
+        ...(options?.calldata && options.calldata.trim().startsWith("0x")
+          ? { calldata: options.calldata.trim() }
+          : {}),
+        ...(options?.gasLimit && /^\d+$/.test(options.gasLimit.trim())
+          ? { gasLimit: BigInt(options.gasLimit.trim()) }
+          : {}),
+        ...(options?.fromBalanceEth && parseEthToWei(options.fromBalanceEth) !== null
+          ? { fromBalanceWei: parseEthToWei(options.fromBalanceEth)! }
+          : {}),
+        ...(options?.blockNumber && /^\d+$/.test(options.blockNumber.trim())
+          ? { blockNumber: BigInt(options.blockNumber.trim()) }
+          : {}),
+        ...(options?.signatureHint ? { signatureHint: options.signatureHint } : {}),
+      }
+      const preview = await runHost(
+        runPracticeSwapPreview(nextWei, pool, target, {
+          slippageBps,
+          runNumber: nextRun,
+          overrides,
+        }),
+      )
+      activePreview = { preview, isTip: activePreview.isTip, slippageBps, runNumber: nextRun }
+      return preview
+    },
+    async simulateCustomTx(input) {
+      customSimRunCount += 1
+      const valueWei = input.valueEth.trim() === "" || input.valueEth.trim() === "0"
+        ? 0n
+        : (parseEthToWei(input.valueEth) ?? 0n)
+      const fromBal = input.fromBalanceEth ? parseEthToWei(input.fromBalanceEth) ?? undefined : undefined
+      const gasLimit = input.gasLimit && /^\d+$/.test(input.gasLimit.trim()) ? BigInt(input.gasLimit.trim()) : undefined
+      const blockNum = input.blockNumber && /^\d+$/.test(input.blockNumber.trim()) ? BigInt(input.blockNumber.trim()) : undefined
+      const res = await runHost(
+        runArbitraryTxSimulation({
+          to: input.to,
+          calldata: input.calldata || "0x",
+          valueWei,
+          ...(gasLimit !== undefined ? { gasLimit } : {}),
+          runNumber: customSimRunCount,
+          pool,
+          ...(input.signatureHint ? { signatureHint: input.signatureHint } : {}),
+          ...(input.customBytecode ? { customBytecode: input.customBytecode } : {}),
+          ...(fromBal !== undefined ? { fromBalanceWeiOverride: fromBal } : {}),
+          ...(blockNum !== undefined ? { blockNumberOverride: blockNum } : {}),
+        }),
+      )
+      return res.trace
+    },
+    decodeCalldata(calldata, options) {
+      const targetAddr = options?.to?.toLowerCase()
+      const bytecode = options?.bytecode ?? (targetAddr ? SEEDED_CONTRACT_BYTECODES[targetAddr] : undefined)
+      return decodeCalldataAuto(calldata, {
+        ...(options?.signature ? { signature: options.signature } : {}),
+        ...(bytecode ? { bytecode } : {}),
+      })
+    },
+    encodeCalldata(signature, args) {
+      return encodeCalldataAuto(signature, args)
+    },
+    inspectWhatsAbi(targetOrBytecode) {
+      const trimmed = targetOrBytecode.trim().toLowerCase()
+      const bc = /^0x[0-9a-f]{40}$/.test(trimmed)
+        ? SEEDED_CONTRACT_BYTECODES[trimmed] ?? "0x"
+        : trimmed
+      return extractWhatsAbi(bc)
     },
     async signActivePreview(trigger: "user" | "agent") {
       const current = activePreview

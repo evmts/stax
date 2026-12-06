@@ -4,6 +4,8 @@ import { ALL_CAPABILITIES, SyncFencingError, type Capability } from "@stax/core"
 import {
   ApprovalExpiredError,
   EnvelopeMismatchError,
+  ExplorerService,
+  ExplorerServiceMemory,
   JournalStore,
   JournalStoreMemory,
   OpaqueRawSignRefusedError,
@@ -22,11 +24,14 @@ import {
   computeTxDigest,
   createSimulationAttestation,
   envelopeToTransactionRequest,
+  formatTokenUnits,
   intersectCapabilities,
   makeInMemorySyncService,
   makeMemoryWalletService,
   normalizeTransactionEnvelope,
   requireCapability,
+  resolveIndexedContract,
+  resolveIndexedToken,
   verifySimulationAttestation,
   type SimulationReceipt,
   type SimulationReceiptUnsigned,
@@ -732,6 +737,39 @@ describe("@stax/services", () => {
         Effect.provide(JournalStoreMemory(OPENING_HASH)),
         Effect.provide(SettlementAdapterReference),
       ),
+    )
+  })
+
+  it("Token registry and ExplorerService resolve popular verified token lists and flag unverified tokens", async () => {
+    const baseUsdc = resolveIndexedToken("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 8453)
+    expect(baseUsdc.verified).toBe(true)
+    expect(baseUsdc.symbol).toBe("USDC")
+    expect(baseUsdc.decimals).toBe(6)
+    expect(baseUsdc.tokenLists.length).toBeGreaterThanOrEqual(2)
+    expect(baseUsdc.riskFlags).toEqual([])
+
+    const unknownToken = resolveIndexedToken("0xdead00000000000000000000000000000000beef", 8453)
+    expect(unknownToken.verified).toBe(false)
+    expect(unknownToken.tokenLists).toEqual([])
+    expect(unknownToken.riskFlags).toContain("unverified_token")
+
+    const router = resolveIndexedContract("0x2626664c2603336E57B271c5C0b26F421741e481", 8453)
+    expect(router).not.toBeNull()
+    expect(router?.verified).toBe(true)
+    expect(router?.protocol).toBe("Uniswap V3")
+
+    expect(formatTokenUnits(1_500_000n, 6, 4)).toBe("1.5")
+
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const explorer = yield* ExplorerService
+        const token = yield* explorer.resolveToken("0x4200000000000000000000000000000000000006", 8453)
+        expect(token.symbol).toBe("WETH")
+        expect(token.verified).toBe(true)
+        const contract = yield* explorer.resolveContract("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 8453)
+        expect(contract).not.toBeNull()
+        expect(contract?.verified).toBe(true)
+      }).pipe(Effect.provide(ExplorerServiceMemory)),
     )
   })
 })

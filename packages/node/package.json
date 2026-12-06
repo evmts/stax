@@ -7,6 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./router": "./src/router.ts",
+    "./abi-inspector": "./src/abi-inspector.ts",
+    "./trace-simulator": "./src/trace-simulator.ts",
     "./node": "./src/node.ts"
   },
   "scripts": {
@@ -17,6 +19,7 @@
     "@stax/core": "workspace:*",
     "@stax/services": "workspace:*",
     "@tevm/effect": "file:../../.packages/tevm-effect-0.1.0.tgz",
+    "@tevm/voltaire": "0.6.1",
     "effect": "4.1.6",
     "voltaire-effect": "file:../../.packages/voltaire-effect-2.0.0.tgz"
   }

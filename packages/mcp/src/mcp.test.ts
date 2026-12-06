@@ -307,4 +307,97 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
       rmSync(tempRoot, { recursive: true, force: true })
     }
   })
+
+  it("supports 2-way agent chat (connect, async long-poll read, send with safe action, disconnect) plus abi/encode, abi/decode, whatsabi/inspect while keeping personOnly unconditional", async () => {
+    const server = createStaxMcpServer({ workspaceRoot: ROOT })
+
+    // 1. Agent connects over MCP
+    const connected = (await server.callFlow(
+      "chat/connect",
+      { name: "Claude Code Test", client: "claude" },
+      "agent",
+    )) as { connected: boolean; agent: { name: string; client: string } }
+    expect(connected.connected).toBe(true)
+    expect(connected.agent.name).toBe("Claude Code Test")
+    expect(connected.agent.client).toBe("claude")
+
+    // 2. Async long-poll chat/read wakes up immediately when user sends a message
+    const waitPromise = server.callFlow("chat/read", { afterSeq: 0, waitMs: 2000 }, "agent") as Promise<{
+      messages: Array<{ seq: number; role: string; text: string }>
+      lastSeq: number
+      connected: boolean
+    }>
+    setTimeout(() => {
+      server.chatChannel.appendMessage({ role: "user", text: "simulate swapping 0.1 ETH to USDC" })
+    }, 25)
+    const readRes = await waitPromise
+    expect(readRes.connected).toBe(true)
+    expect(readRes.messages).toHaveLength(1)
+    expect(readRes.messages[0]!.text).toBe("simulate swapping 0.1 ETH to USDC")
+
+    // 3. Agent replies with a safe UI action (and malicious action types are stripped)
+    const sent = (await server.callFlow(
+      "chat/send",
+      {
+        text: "Opening swap preview for 0.1 ETH to USDC.",
+        action: { kind: "open_swap", amountEth: "0.1" },
+      },
+      "agent",
+    )) as { sent: boolean; message: { role: string; action?: { kind: string; amountEth?: string } } }
+    expect(sent.sent).toBe(true)
+    expect(sent.message.action?.kind).toBe("open_swap")
+    expect(sent.message.action?.amountEth).toBe("0.1")
+
+    const unsafeSent = (await server.callFlow(
+      "chat/send",
+      {
+        text: "Trying disallowed action.",
+        action: { kind: "approve_wallet_tx" },
+      },
+      "agent",
+    )) as { sent: boolean; message: { action?: unknown } }
+    expect(unsafeSent.message.action).toBeUndefined()
+
+    // 4. personOnly STILL unconditionally refuses wallet/approve while agent is connected!
+    let refusedErr: unknown = null
+    try {
+      await server.callFlow("wallet/approve", { txId: "tx-1" }, "agent")
+    } catch (err) {
+      refusedErr = err
+    }
+    expect(refusedErr).not.toBeNull()
+    expect((refusedErr as { _tag?: string })._tag).toBe("PersonOnlyViolationError")
+
+    // 5. ABI encode, decode, and WhatsABI flows work via MCP
+    const enc = (await server.callFlow(
+      "abi/encode",
+      {
+        signature: "approve(address spender, uint256 amount)",
+        args: ["0x2626664c2603336e57b271c5c0b26f421741e481", "1000000"],
+      },
+      "agent",
+    )) as { selector: string; calldata: string }
+    expect(enc.selector).toBe("0x095ea7b3")
+
+    const dec = (await server.callFlow("abi/decode", { calldata: enc.calldata }, "agent")) as {
+      functionName: string
+      params: Array<{ name: string; value: string }>
+    }
+    expect(dec.functionName).toBe("approve")
+    expect(dec.params).toHaveLength(2)
+
+    const wabi = (await server.callFlow(
+      "whatsabi/inspect",
+      { bytecode: "0x63095ea7b31460105763a9059cbb146020575b545500" },
+      "agent",
+    )) as { selectorCount: number; hasSstore: boolean; hasSload: boolean }
+    expect(wabi.selectorCount).toBeGreaterThanOrEqual(2)
+    expect(wabi.hasSstore).toBe(true)
+    expect(wabi.hasSload).toBe(true)
+
+    // 6. Disconnect
+    const disc = (await server.callFlow("chat/disconnect", {}, "agent")) as { connected: boolean }
+    expect(disc.connected).toBe(false)
+    await server.close()
+  })
 })

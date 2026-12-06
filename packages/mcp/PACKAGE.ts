@@ -5,7 +5,7 @@ export const units = [
   unit({
     id: "@stax/mcp/server",
     owner: "agent-protocol",
-    owns: ["src/server.ts"],
+    owns: ["src/server.ts", "src/chat-channel.ts"],
     deps: ["@stax/mcp/auth"],
     tier: "fable",
   }),

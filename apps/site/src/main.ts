@@ -811,12 +811,14 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
     btn.addEventListener("click", () => applyTheme(target))
   })
 
-  // Intent-based prefetch of the live Host app & Reel 01 on CTA hover/focus
-  root.querySelectorAll<HTMLAnchorElement>("[data-launch-app]").forEach((link) => {
-    const warmApp = () => prefetchDocumentOrAsset(appUrl, "document")
-    link.addEventListener("pointerenter", warmApp, { once: true })
-    link.addEventListener("focus", warmApp, { once: true })
-  })
+  // Intent-based prefetch of the live Host app (when co-hosted) & Reel 01 on CTA hover/focus
+  if (appUrl.startsWith("http")) {
+    root.querySelectorAll<HTMLAnchorElement>("[data-launch-app]").forEach((link) => {
+      const warmApp = () => prefetchDocumentOrAsset(appUrl, "document")
+      link.addEventListener("pointerenter", warmApp, { once: true })
+      link.addEventListener("focus", warmApp, { once: true })
+    })
+  }
   root.querySelectorAll<HTMLAnchorElement>('a[href="#theater"]').forEach((link) => {
     const warmReel0 = () => prefetchDocumentOrAsset(SPECIMENS[0]!.webm, "fetch")
     link.addEventListener("pointerenter", warmReel0, { once: true })

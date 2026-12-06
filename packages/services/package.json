@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./registry": "./src/registry.ts",
     "./wallet": "./src/wallet.ts",
+    "./token-registry": "./src/token-registry.ts",
     "./explorer": "./src/explorer.ts",
     "./vfs": "./src/vfs.ts",
     "./sync": "./src/sync.ts",

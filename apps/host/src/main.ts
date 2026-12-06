@@ -87,7 +87,7 @@ async function computeSha384Sri(bytes: ArrayBuffer): Promise<string> {
 async function verifyHostBundleRelease(
   send: (msg: HostMessage) => void,
   uri: string,
-): Promise<boolean> {
+): Promise<{ readonly ok: boolean; readonly bridgeHeader: boolean }> {
   const isSealedBuild =
     typeof document !== "undefined" && document.querySelector("script[data-stax-sri]") !== null
 
@@ -99,13 +99,14 @@ async function verifyHostBundleRelease(
           reason: "WebCrypto SHA-384 is required to verify a sealed Stax release.",
         }),
       )
-      return false
+      return { ok: false, bridgeHeader: false }
     }
-    return true
+    return { ok: true, bridgeHeader: false }
   }
 
   try {
     const manifestRes = await fetch("/stax.json", { cache: "no-store" })
+    const bridgeHeader = manifestRes.headers.get("x-stax-bridge") === "1"
     if (!manifestRes.ok) {
       if (isSealedBuild) {
         send(
@@ -114,9 +115,9 @@ async function verifyHostBundleRelease(
             reason: `/stax.json returned HTTP ${manifestRes.status}`,
           }),
         )
-        return false
+        return { ok: false, bridgeHeader }
       }
-      return true
+      return { ok: true, bridgeHeader }
     }
     const manifest = (await manifestRes.json()) as {
       readonly resources?: Record<string, string>
@@ -130,9 +131,9 @@ async function verifyHostBundleRelease(
             reason: "/stax.json is missing /index.html SHA-384 pin.",
           }),
         )
-        return false
+        return { ok: false, bridgeHeader }
       }
-      return true
+      return { ok: true, bridgeHeader }
     }
     const htmlRes = await fetch("/index.html", { cache: "no-store" })
     if (!htmlRes.ok) {
@@ -142,7 +143,7 @@ async function verifyHostBundleRelease(
           reason: `/index.html returned HTTP ${htmlRes.status}`,
         }),
       )
-      return false
+      return { ok: false, bridgeHeader }
     }
     const actualHtmlDigest = await computeSha384Sri(await htmlRes.arrayBuffer())
     if (actualHtmlDigest !== expectedHtmlDigest) {
@@ -152,10 +153,10 @@ async function verifyHostBundleRelease(
           reason: `Expected ${expectedHtmlDigest}, received ${actualHtmlDigest}`,
         }),
       )
-      return false
+      return { ok: false, bridgeHeader }
     }
     send(HostMsg.IntegrityVerified({ uri, digest: actualHtmlDigest }))
-    return true
+    return { ok: true, bridgeHeader }
   } catch (err) {
     if (isSealedBuild) {
       send(
@@ -164,9 +165,9 @@ async function verifyHostBundleRelease(
           reason: err instanceof Error ? err.message : String(err),
         }),
       )
-      return false
+      return { ok: false, bridgeHeader: false }
     }
-    return true
+    return { ok: true, bridgeHeader: false }
   }
 }
 
@@ -223,6 +224,8 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   let mountedSend: ((msg: HostMessage) => void) | null = null
   let scrollQueued = false
+  let bridgeSessionToken = ""
+  let agentEventSource: EventSource | null = null
 
   const scrollStreamToBottom = () => {
     if (scrollQueued || typeof window === "undefined") return
@@ -430,7 +433,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       }
       const isRealFunds = event.network === "base"
       void getRuntime()
-        .then((rt) => rt.previewSwap(wei, event.isTip))
+        .then((rt) => rt.previewSwap(wei, event.isTip, { slippageBps: event.slippageBps }))
         .then((preview) => {
           send(
             HostMsg.OpenWalletDrawer({
@@ -450,6 +453,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
                   : `Ran on your local testnet against Base as of ${preview.simulatedAtTime}.`,
                 envelopeDigest: preview.receipt.envelopeDigest,
                 blockHash: preview.receipt.blockHash,
+                trace: preview.trace,
                 ...(isRealFunds ? { armedAtMs: Date.now() } : {}),
               },
             }),
@@ -469,6 +473,260 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
           )
           scrollStreamToBottom()
         })
+      return
+    }
+
+    if (event._tag === "RequestedResimulateActivePreview") {
+      const isRealFunds = event.network === "base"
+      void getRuntime()
+        .then((rt) =>
+          rt.resimulateActivePreview({
+            amountEth: event.amountEth,
+            slippageBps: event.slippageBps,
+            gasLimit: event.gasLimit,
+            fromBalanceEth: event.fromBalanceEth,
+            blockNumber: event.blockNumber,
+            calldata: event.calldata,
+          }),
+        )
+        .then((preview) => {
+          if (!preview) return
+          const isTip = preview.tx.to.toLowerCase() === "0x8a3e000000000000000000000000000000004f91"
+          send(
+            HostMsg.OpenWalletDrawer({
+              simulation: {
+                receiptId: preview.receipt.receiptId,
+                to: preview.tx.to,
+                valueEth: preview.ethDisplay,
+                gasUsed: preview.gasUsedDisplay,
+                succeeded: preview.receipt.succeeded,
+                funds: isRealFunds ? "real" : "practice",
+                kind: isTip ? "tip" : "swap",
+                payLabel: `${preview.ethDisplay} ETH`,
+                ...(isTip ? {} : { receiveLabel: `${preview.usdcDisplay} USDC` }),
+                feeLabel: "less than $0.01",
+                provenanceLine: `Resimulated (Run #${preview.trace.runNumber}) on your local fork at ${preview.simulatedAtTime}.`,
+                envelopeDigest: preview.receipt.envelopeDigest,
+                blockHash: preview.receipt.blockHash,
+                trace: preview.trace,
+                traceOpen: true,
+                traceTab: "storage",
+                resimValueDraft: event.amountEth,
+                resimGasDraft: event.gasLimit,
+                resimBalanceDraft: event.fromBalanceEth,
+                resimBlockDraft: event.blockNumber,
+                resimCalldataDraft: preview.trace.decodedCall.rawCalldata,
+                ...(isRealFunds ? { armedAtMs: Date.now() } : {}),
+              },
+            }),
+          )
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(
+            HostMsg.AppendChat({
+              entry: {
+                id: `resim-err-${Date.now()}`,
+                role: "system",
+                text: `Resimulation failed. ${reason}`,
+                tone: "danger",
+              },
+            }),
+          )
+        })
+      return
+    }
+
+    if (event._tag === "RequestedRunSimulator") {
+      void getRuntime()
+        .then((rt) =>
+          rt.simulateCustomTx({
+            to: event.to,
+            calldata: event.calldata,
+            valueEth: event.valueEth,
+            gasLimit: event.gasLimit,
+            fromBalanceEth: event.fromBalanceEth,
+            blockNumber: event.blockNumber,
+            signatureHint: event.signatureHint,
+            customBytecode: event.customBytecode,
+          }),
+        )
+        .then((trace) => {
+          send(HostMsg.SimulatorTraceReceived({ trace }))
+          scrollStreamToBottom()
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(HostMsg.SimulatorError({ message: reason }))
+        })
+      return
+    }
+
+    if (event._tag === "RequestedEncodeAbi") {
+      void getRuntime()
+        .then((rt) => {
+          const parsedArgs = event.argsJson.trim() ? JSON.parse(event.argsJson) : []
+          if (!Array.isArray(parsedArgs)) throw new Error("ABI params must be a JSON array.")
+          const encoded = rt.encodeCalldata(event.signature, parsedArgs)
+          send(HostMsg.AbiEncodedResult(encoded))
+          const decoded = rt.decodeCalldata(encoded.calldata, { signature: event.signature })
+          send(HostMsg.AbiDecodedResult({ decoded }))
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(HostMsg.SimulatorError({ message: `ABI encode failed: ${reason}` }))
+        })
+      return
+    }
+
+    if (event._tag === "RequestedDecodeAbi") {
+      void getRuntime()
+        .then((rt) => {
+          const decoded = rt.decodeCalldata(event.calldata, {
+            ...(event.signature.trim() ? { signature: event.signature } : {}),
+            ...(event.to.trim() ? { to: event.to } : {}),
+            ...(event.bytecode.trim() ? { bytecode: event.bytecode } : {}),
+          })
+          send(HostMsg.AbiDecodedResult({ decoded }))
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(HostMsg.SimulatorError({ message: `ABI decode failed: ${reason}` }))
+        })
+      return
+    }
+
+    if (event._tag === "RequestedWhatsAbiExtract") {
+      void getRuntime()
+        .then((rt) => {
+          const report = rt.inspectWhatsAbi(event.targetOrBytecode)
+          send(HostMsg.WhatsAbiResultReceived({ report }))
+        })
+        .catch((err) => {
+          const reason = typeof err === "object" && err && "message" in err ? String(err.message) : String(err)
+          send(HostMsg.SimulatorError({ message: `WhatsABI extraction failed: ${reason}` }))
+        })
+      return
+    }
+
+    if (event._tag === "RequestedConnectAgent") {
+      if (!bridgeSessionToken) {
+        send(
+          HostMsg.AppendChat({
+            entry: {
+              id: `bridge-missing-${Date.now()}`,
+              role: "system",
+              text: "Start the local Stax host (`bun run dev:host`) to connect a live 2-way agent.",
+              tone: "danger",
+            },
+          }),
+        )
+        return
+      }
+      void fetch("/api/agent/connect", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-stax-session": bridgeSessionToken,
+        },
+        body: JSON.stringify({ client: event.client, mode: event.mode }),
+      })
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean
+            error?: string
+            agent?: { name: string; mode: "local-cli" | "mcp" }
+          }
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`)
+          }
+          if (data.agent) {
+            send(
+              HostMsg.AgentStatusUpdated({
+                connected: true,
+                agentName: data.agent.name,
+                mode: data.agent.mode,
+              }),
+            )
+            send(
+              HostMsg.AppendChat({
+                entry: {
+                  id: `agent-conn-${Date.now()}`,
+                  role: "system",
+                  text: `Connected 2-way to ${data.agent.name}. Ask anything in the composer below.`,
+                },
+              }),
+            )
+            scrollStreamToBottom()
+          }
+        })
+        .catch((err) => {
+          const reason = err instanceof Error ? err.message : String(err)
+          send(
+            HostMsg.AppendChat({
+              entry: {
+                id: `agent-conn-err-${Date.now()}`,
+                role: "system",
+                text: `Couldn't connect agent: ${reason}`,
+                tone: "danger",
+              },
+            }),
+          )
+        })
+      return
+    }
+
+    if (event._tag === "RequestedDisconnectAgent") {
+      if (!bridgeSessionToken) return
+      void fetch("/api/agent/disconnect", {
+        method: "POST",
+        headers: { "x-stax-session": bridgeSessionToken },
+      }).then(() => {
+        send(HostMsg.AgentStatusUpdated({ connected: false, agentName: "", mode: "none" }))
+      })
+      return
+    }
+
+    if (event._tag === "RequestedStopAgent") {
+      if (!bridgeSessionToken) return
+      void fetch("/api/agent/stop", {
+        method: "POST",
+        headers: { "x-stax-session": bridgeSessionToken },
+      }).then(() => {
+        send(HostMsg.AgentTypingUpdated({ typing: false }))
+      })
+      return
+    }
+
+    if (event._tag === "RequestedSendAgentMessage") {
+      if (!bridgeSessionToken) return
+      void fetch("/api/agent/message", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-stax-session": bridgeSessionToken,
+        },
+        body: JSON.stringify({
+          text: event.text,
+          context: {
+            network: "local-testnet",
+            savedApps: loadSavedAppsFromStorage().map((a) => a.slug),
+          },
+        }),
+      }).catch((err) => {
+        send(HostMsg.AgentTypingUpdated({ typing: false }))
+        send(
+          HostMsg.AppendChat({
+            entry: {
+              id: `agent-send-err-${Date.now()}`,
+              role: "system",
+              text: `Couldn't send message to agent: ${err instanceof Error ? err.message : String(err)}`,
+              tone: "danger",
+            },
+          }),
+        )
+      })
+      scrollStreamToBottom()
       return
     }
 
@@ -718,6 +976,13 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     // Keyboard handling inside the composer-slot Approval Sheet
     const sheet = rootElement.querySelector<HTMLElement>(".stax-wallet-drawer")
     if (sheet) {
+      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") {
+        if (key === "Enter" && !event.shiftKey) {
+          event.preventDefault()
+          mounted.send(HostMsg.RequestResimulateActivePreview())
+        }
+        return
+      }
       const isRisky =
         sheet.querySelector("[data-risk-warning]") !== null ||
         sheet.querySelector("[data-approval-use-testnet]") !== null ||
@@ -774,13 +1039,152 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     window.addEventListener("hashchange", openFromShareHash)
   }
 
-  // Verify sealed host release FIRST, then verify any `#app=...&integrity=...` share link in sequence
-  void verifyHostBundleRelease((msg) => mounted.send(msg), seed.addressBar).then((hostOk) => {
-    if (hostOk) openFromShareHash()
+  const connectLiveAgentBridge = async () => {
+    if (typeof fetch !== "function" || typeof EventSource === "undefined") return
+    try {
+      const res = await fetch("/api/agent/status", { cache: "no-store" })
+      if (!res.ok) return
+      const status = (await res.json()) as {
+        bridgeAvailable?: boolean
+        sessionToken?: string
+        detectedClis?: ReadonlyArray<string>
+        mcpEndpoint?: string
+        connected?: boolean
+        agent?: { name: string; mode: "local-cli" | "mcp" } | null
+      }
+      if (!status.bridgeAvailable || !status.sessionToken) return
+      bridgeSessionToken = status.sessionToken
+      mounted.send(
+        HostMsg.BridgeDetected({
+          available: true,
+          detectedClis: [...(status.detectedClis ?? [])],
+          ...(status.mcpEndpoint ? { mcpEndpoint: status.mcpEndpoint } : {}),
+        }),
+      )
+      if (status.connected && status.agent) {
+        mounted.send(
+          HostMsg.AgentStatusUpdated({
+            connected: true,
+            agentName: status.agent.name,
+            mode: status.agent.mode,
+          }),
+        )
+      }
+
+      const es = new EventSource("/api/agent/events")
+      agentEventSource = es
+
+      es.addEventListener("status", (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            connected: boolean
+            agent: { name: string; mode: "local-cli" | "mcp" } | null
+          }
+          mounted.send(
+            HostMsg.AgentStatusUpdated({
+              connected: data.connected,
+              agentName: data.agent?.name ?? "",
+              mode: data.agent?.mode ?? "none",
+            }),
+          )
+        } catch {}
+      })
+
+      es.addEventListener("typing", (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as { typing: boolean; agentName?: string }
+          mounted.send(
+            HostMsg.AgentTypingUpdated({
+              typing: data.typing,
+              ...(data.agentName ? { agentName: data.agentName } : {}),
+            }),
+          )
+          if (data.typing) scrollStreamToBottom()
+        } catch {}
+      })
+
+      es.addEventListener("delta", (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            messageId: string
+            delta: string
+            agentName: string
+          }
+          mounted.send(
+            HostMsg.AgentStreamDelta({
+              messageId: data.messageId,
+              delta: data.delta,
+              agentName: data.agentName,
+            }),
+          )
+          scrollStreamToBottom()
+        } catch {}
+      })
+
+      es.addEventListener("message", (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data) as {
+            message?: {
+              id: string
+              role: "user" | "agent" | "system"
+              text: string
+              agentName?: string
+              action?: { kind: string; amountEth?: string; slippageBps?: number; to?: string; calldata?: string; valueEth?: string }
+            }
+          }
+          const m = data.message
+          if (!m) return
+          if (m.role === "agent") {
+            mounted.send(
+              HostMsg.AgentMessageReceived({
+                id: m.id,
+                text: m.text,
+                agentName: m.agentName ?? "Agent",
+              }),
+            )
+            if (m.action?.kind === "open_swap") {
+              if (m.action.amountEth) {
+                mounted.send(HostMsg.UpdateSwapInput({ amountEth: m.action.amountEth }))
+              }
+              if (typeof m.action.slippageBps === "number") {
+                mounted.send(HostMsg.SetCustomSlippageBps({ bps: m.action.slippageBps }))
+              }
+              mounted.send(HostMsg.BuildCustomSwapJit())
+            } else if (m.action?.kind === "open_simulator") {
+              mounted.send(HostMsg.OpenSimulatorWorkbench({}))
+            } else if (m.action?.kind === "open_testnet") {
+              mounted.send(HostMsg.OpenNetworkSheet())
+            }
+            scrollStreamToBottom()
+          } else if (m.role === "system") {
+            mounted.send(
+              HostMsg.AppendChat({
+                entry: { id: m.id, role: "system", text: m.text },
+              }),
+            )
+            scrollStreamToBottom()
+          }
+        } catch {}
+      })
+    } catch {
+      // bridge unavailable (static deployment)
+    }
+  }
+
+  // Verify sealed host release FIRST, then connect live 2-way agent bridge (if present) and verify any share link
+  void verifyHostBundleRelease((msg) => mounted.send(msg), seed.addressBar).then(({ ok, bridgeHeader }) => {
+    if (ok) {
+      openFromShareHash()
+      if (bridgeHeader) {
+        void connectLiveAgentBridge()
+      }
+    }
   })
 
   return () => {
     if (idleTimer !== null) clearTimeout(idleTimer)
+    agentEventSource?.close()
+    agentEventSource = null
     rootElement.removeEventListener("pointerenter", onRootInteract, { capture: true })
     rootElement.removeEventListener("pointerdown", onRootInteract, { capture: true })
     rootElement.removeEventListener("click", onRootInteract)

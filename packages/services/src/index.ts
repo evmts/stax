@@ -1,5 +1,6 @@
 export * from "./registry.ts"
 export * from "./wallet.ts"
+export * from "./token-registry.ts"
 export * from "./explorer.ts"
 export * from "./vfs.ts"
 export * from "./sync.ts"

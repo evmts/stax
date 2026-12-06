@@ -324,4 +324,106 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(desktopPlatform.kind).toBe("electrobun")
     expect(desktopPlatform.supportsNativeKeychain).toBe(true)
   })
+
+  it("routes 2-way chat to a connected agent with streaming deltas and supports full trace inspection, resimulate, and /simulate ABI workbench", async () => {
+    let m = initialHostModel()
+    m = updateHostModel(m, {
+      _tag: "BridgeDetected",
+      available: true,
+      detectedClis: ["claude", "codex"],
+      mcpEndpoint: "http://127.0.0.1:4177/api/mcp",
+    })
+    m = updateHostModel(m, {
+      _tag: "AgentStatusUpdated",
+      connected: true,
+      agentName: "Claude Code",
+      mode: "local-cli",
+    })
+    expect(m.agentBridgeAvailable).toBe(true)
+    expect(m.agentConnected).toBe(true)
+    expect(m.agentName).toBe("Claude Code")
+
+    // Freeform message routes to connected agent instead of saying "No agent is connected"
+    m = updateHostModel(m, { _tag: "UpdateComposerDraft", value: "Explain USDC storage slot diffs" })
+    m = updateHostModel(m, { _tag: "SubmitComposer" })
+    expect(m.chat.at(-1)?.role).toBe("user")
+
+    // Streaming delta updates live draft, then final agent message appends an agent turn
+    m = updateHostModel(m, {
+      _tag: "AgentStreamDelta",
+      messageId: "agent-msg-1",
+      agentName: "Claude Code",
+      delta: "USDC balances live at ",
+    })
+    m = updateHostModel(m, {
+      _tag: "AgentStreamDelta",
+      messageId: "agent-msg-1",
+      agentName: "Claude Code",
+      delta: "slot 9.",
+    })
+    expect(m.agentStreamingText).toBe("USDC balances live at slot 9.")
+
+    m = updateHostModel(m, {
+      _tag: "AgentMessageReceived",
+      id: "agent-msg-1",
+      agentName: "Claude Code",
+      text: "USDC balances live at slot 9.",
+    })
+    expect(m.agentTyping).toBe(false)
+    expect(m.agentStreamingText).toBe("")
+    expect(m.chat.at(-1)?.role).toBe("agent")
+    expect(m.chat.at(-1)?.text).toContain("slot 9")
+
+    // Previewing a real local testnet swap populates full trace (tokens, storage slots, calldata, logs, WhatsABI)
+    const layers = makeWebHostLayers(ALICE)
+    const preview1 = await Effect.runPromise(
+      runPracticeSwapPreview(parseEthToWei("0.1")!, INITIAL_PRACTICE_POOL, undefined, {
+        slippageBps: 50,
+        runNumber: 1,
+      }).pipe(Effect.provide(layers)),
+    )
+    expect(preview1.trace.runNumber).toBe(1)
+    expect(preview1.trace.tokenChanges.length).toBeGreaterThanOrEqual(2)
+    expect(preview1.trace.storageDiffs.length).toBeGreaterThanOrEqual(3)
+    expect(preview1.trace.decodedCall.functionName).toBe("exactInputSingle")
+    expect(preview1.trace.whatsAbi.selectorCount).toBeGreaterThanOrEqual(1)
+
+    // Resimulating with overrides increments runNumber and reflects updated value
+    const preview2 = await Effect.runPromise(
+      runPracticeSwapPreview(parseEthToWei("0.25")!, INITIAL_PRACTICE_POOL, undefined, {
+        slippageBps: 50,
+        runNumber: 2,
+        overrides: { gasLimit: 300_000n, blockNumber: 25_000_042n },
+      }).pipe(Effect.provide(layers)),
+    )
+    expect(preview2.trace.runNumber).toBe(2)
+    expect(preview2.trace.gasLimit).toBe("300,000")
+    expect(preview2.trace.blockNumber).toBe("25000042")
+
+    // Opening trace inspector inside approval sheet + /simulate workbench renders cleanly
+    m = updateHostModel(m, {
+      _tag: "OpenWalletDrawer",
+      simulation: {
+        receiptId: preview1.receipt.receiptId,
+        to: preview1.tx.to,
+        valueEth: "0.1",
+        gasUsed: preview1.receipt.gasUsed.toString(),
+        succeeded: true,
+        funds: "practice",
+        kind: "swap",
+        trace: preview1.trace,
+        traceOpen: true,
+        traceTab: "storage",
+      },
+    })
+    const approvalHtml = await renderHostModelToHtml(m)
+    expect(approvalHtml).toContain("Resimulate")
+    expect(approvalHtml).toContain("Storage")
+
+    m = updateHostModel(m, { _tag: "OpenSimulatorWorkbench" })
+    m = updateHostModel(m, { _tag: "SimulatorTraceReceived", trace: preview2.trace })
+    const simHtml = await renderHostModelToHtml(m)
+    expect(simHtml).toContain("Uniswap V3 Swap")
+    expect(simHtml).toContain("WhatsABI")
+  })
 })

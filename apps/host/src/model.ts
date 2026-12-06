@@ -67,6 +67,7 @@ export const EmbeddedFrameSchema = Schema.Struct({
     "app",
     "custom-swap",
     "explorer",
+    "simulator",
     "wallet-sim",
     "greenfield",
     "mcp",
@@ -118,6 +119,132 @@ export const ChatEntrySchema = Schema.Struct({
 })
 export type ChatEntry = typeof ChatEntrySchema.Type
 
+export interface DecodedAbiParamModel {
+  readonly name: string
+  readonly type: string
+  readonly value: string
+  readonly display?: string
+}
+
+export interface DecodedCalldataModel {
+  readonly selector: string
+  readonly functionName: string
+  readonly signature: string
+  readonly abiSource: "known-abi" | "user-signature" | "whatsabi-bytecode" | "raw-words"
+  readonly params: ReadonlyArray<DecodedAbiParamModel>
+  readonly rawCalldata: string
+}
+
+export interface WhatsAbiReportModel {
+  readonly bytecodeBytes: number
+  readonly selectorCount: number
+  readonly eventCount: number
+  readonly hasSstore: boolean
+  readonly hasSload: boolean
+  readonly selectors: ReadonlyArray<{
+    readonly selector: string
+    readonly signature: string | null
+    readonly functionName: string | null
+    readonly stateMutability: string
+    readonly payable: boolean
+  }>
+  readonly events: ReadonlyArray<{
+    readonly topic0: string
+    readonly signature: string | null
+    readonly eventName: string | null
+  }>
+  readonly source: "voltaire-whatsabi"
+}
+
+export interface TraceTokenChangeModel {
+  readonly account: string
+  readonly accountLabel: string
+  readonly tokenAddress: string
+  readonly symbol: string
+  readonly name: string
+  readonly decimals: number
+  readonly standard: "native" | "erc20" | "erc721" | "erc1155"
+  readonly verified: boolean
+  readonly tokenLists: ReadonlyArray<string>
+  readonly riskFlags: ReadonlyArray<string>
+  readonly beforeRaw: string
+  readonly afterRaw: string
+  readonly deltaRaw: string
+  readonly deltaFormatted: string
+  readonly direction: "in" | "out"
+}
+
+export interface TraceStorageDiffModel {
+  readonly contractAddress: string
+  readonly contractName: string
+  readonly slot: string
+  readonly slotLabel: string
+  readonly before: string
+  readonly after: string
+  readonly decodedBefore: string
+  readonly decodedAfter: string
+}
+
+export interface TraceLogModel {
+  readonly address: string
+  readonly contractName: string
+  readonly topic0: string
+  readonly eventName: string
+  readonly signature: string
+  readonly topics: ReadonlyArray<string>
+  readonly args: ReadonlyArray<{
+    readonly name: string
+    readonly value: string
+    readonly display?: string
+  }>
+}
+
+export interface FullSimulationTraceModel {
+  readonly runNumber: number
+  readonly receiptId: string
+  readonly txDigest: string
+  readonly envelopeDigest: string
+  readonly blockNumber: string
+  readonly blockHash: string
+  readonly chainId: number
+  readonly succeeded: boolean
+  readonly revertReason?: string
+  readonly gasUsed: string
+  readonly gasLimit: string
+  readonly from: string
+  readonly fromLabel: string
+  readonly to: string
+  readonly toLabel: string
+  readonly toVerified: boolean
+  readonly toProtocol: string
+  readonly valueWei: string
+  readonly valueEth: string
+  readonly decodedCall: DecodedCalldataModel
+  readonly whatsAbi: WhatsAbiReportModel
+  readonly tokenChanges: ReadonlyArray<TraceTokenChangeModel>
+  readonly storageDiffs: ReadonlyArray<TraceStorageDiffModel>
+  readonly logs: ReadonlyArray<TraceLogModel>
+  readonly warnings: ReadonlyArray<string>
+}
+
+const isRecord = (u: unknown): u is Record<string, unknown> =>
+  typeof u === "object" && u !== null
+
+export const DecodedCalldataSchema = Schema.declare<DecodedCalldataModel>(
+  (u): u is DecodedCalldataModel => isRecord(u) && typeof u.selector === "string",
+)
+
+export const WhatsAbiReportSchema = Schema.declare<WhatsAbiReportModel>(
+  (u): u is WhatsAbiReportModel => isRecord(u) && typeof u.bytecodeBytes === "number",
+)
+
+export const FullSimulationTraceSchema = Schema.declare<FullSimulationTraceModel>(
+  (u): u is FullSimulationTraceModel => isRecord(u) && typeof u.receiptId === "string",
+)
+
+export const TraceTabSchema = Schema.Literals(["tokens", "storage", "calldata", "logs", "whatsabi"])
+export type TraceTab = typeof TraceTabSchema.Type
+
 export const PendingSimulationSchema = Schema.Struct({
   receiptId: Schema.String,
   to: Schema.String,
@@ -134,8 +261,34 @@ export const PendingSimulationSchema = Schema.Struct({
   envelopeDigest: Schema.optional(Schema.String),
   blockHash: Schema.optional(Schema.String),
   armedAtMs: Schema.optional(Schema.Number),
+  trace: Schema.optional(FullSimulationTraceSchema),
+  traceOpen: Schema.optional(Schema.Boolean),
+  traceTab: Schema.optional(TraceTabSchema),
+  resimValueDraft: Schema.optional(Schema.String),
+  resimGasDraft: Schema.optional(Schema.String),
+  resimBalanceDraft: Schema.optional(Schema.String),
+  resimBlockDraft: Schema.optional(Schema.String),
+  resimCalldataDraft: Schema.optional(Schema.String),
 })
 export type PendingSimulation = typeof PendingSimulationSchema.Type
+
+export const SimulatorWorkbenchSchema = Schema.Struct({
+  to: Schema.String,
+  valueEth: Schema.String,
+  gasLimit: Schema.String,
+  fromBalanceEth: Schema.String,
+  blockNumber: Schema.String,
+  calldata: Schema.String,
+  signature: Schema.String,
+  argsJson: Schema.String,
+  bytecodeInput: Schema.String,
+  activeTab: TraceTabSchema,
+  trace: Schema.NullOr(FullSimulationTraceSchema),
+  decodedPreview: Schema.NullOr(DecodedCalldataSchema),
+  whatsAbiPreview: Schema.NullOr(WhatsAbiReportSchema),
+  errorText: Schema.String,
+})
+export type SimulatorWorkbench = typeof SimulatorWorkbenchSchema.Type
 
 export const GreenfieldStatusSchema = Schema.Struct({
   appName: Schema.String,
@@ -156,7 +309,7 @@ export const ActivityEntrySchema = Schema.Struct({
 })
 export type ActivityEntry = typeof ActivityEntrySchema.Type
 
-export const ComposerSheetModeSchema = Schema.Literals(["none", "save-app", "share-app", "network"])
+export const ComposerSheetModeSchema = Schema.Literals(["none", "save-app", "share-app", "network", "agent"])
 export type ComposerSheetMode = typeof ComposerSheetModeSchema.Type
 
 export const HostModelSchema = Schema.Struct({
@@ -202,8 +355,15 @@ export const HostModelSchema = Schema.Struct({
   mcpEndpoint: Schema.String,
   mcpClient: McpClientSchema,
   mcpCopied: Schema.Boolean,
+  agentBridgeAvailable: Schema.Boolean,
+  agentBridgeMode: Schema.Literals(["none", "local-cli", "mcp"]),
+  detectedClis: Schema.Array(Schema.String),
   agentConnected: Schema.Boolean,
   agentName: Schema.String,
+  agentTyping: Schema.Boolean,
+  agentStreamingId: Schema.String,
+  agentStreamingText: Schema.String,
+  simulator: SimulatorWorkbenchSchema,
   projectName: Schema.String,
   greenfield: GreenfieldStatusSchema,
   toastMessage: Schema.String,
@@ -213,6 +373,9 @@ export const HostModelSchema = Schema.Struct({
 export type HostModel = typeof HostModelSchema.Type
 
 export const SLASH_COMMANDS = [
+  { command: "/connect", description: "Connect Claude Code, Codex, or any MCP agent for 2-way chat" },
+  { command: "/simulate", description: "Simulate any tx with storage slot diffs, token lists, ABI & WhatsABI" },
+  { command: "/abi", description: "Auto-encode or decode ABI calldata and inspect bytecode with WhatsABI" },
   { command: "/swap", description: "Ask to swap ETH for USDC (install or build custom)" },
   { command: "/testnet", description: "Manage your local testnet (+1 ETH faucet, reset, switch network)" },
   { command: "/faucet", description: "Mint +1 test ETH on your local testnet" },
@@ -231,6 +394,48 @@ export const HostEvent = UiSchema.TaggedEnum({
     amountEth: Schema.String,
     isTip: Schema.Boolean,
     network: NetworkModeSchema,
+    slippageBps: Schema.Number,
+  },
+  RequestedResimulateActivePreview: {
+    amountEth: Schema.String,
+    slippageBps: Schema.Number,
+    gasLimit: Schema.String,
+    fromBalanceEth: Schema.String,
+    blockNumber: Schema.String,
+    calldata: Schema.String,
+    network: NetworkModeSchema,
+  },
+  RequestedRunSimulator: {
+    to: Schema.String,
+    calldata: Schema.String,
+    valueEth: Schema.String,
+    gasLimit: Schema.String,
+    fromBalanceEth: Schema.String,
+    blockNumber: Schema.String,
+    signatureHint: Schema.String,
+    customBytecode: Schema.String,
+  },
+  RequestedEncodeAbi: {
+    signature: Schema.String,
+    argsJson: Schema.String,
+  },
+  RequestedDecodeAbi: {
+    calldata: Schema.String,
+    signature: Schema.String,
+    to: Schema.String,
+    bytecode: Schema.String,
+  },
+  RequestedWhatsAbiExtract: {
+    targetOrBytecode: Schema.String,
+  },
+  RequestedConnectAgent: {
+    client: McpClientSchema,
+    mode: Schema.Literals(["local-cli", "mcp"]),
+  },
+  RequestedDisconnectAgent: {},
+  RequestedStopAgent: {},
+  RequestedSendAgentMessage: {
+    text: Schema.String,
   },
   RequestedSignActivePreview: { trigger: Schema.Literals(["user", "agent"]) },
   RequestedInstallPublishedSwap: {},
@@ -304,6 +509,64 @@ export const HostMsg = UiSchema.TaggedEnum({
   RequestCopyMcp: {},
   RequestHostReverify: {},
   OpenWalletDrawer: { simulation: PendingSimulationSchema },
+  ToggleApprovalTrace: {},
+  SelectApprovalTraceTab: { tab: TraceTabSchema },
+  UpdateResimDraft: {
+    field: Schema.Literals(["value", "gas", "balance", "block", "calldata"]),
+    value: Schema.String,
+  },
+  RequestResimulateActivePreview: {},
+  OpenTraceInSimulator: {},
+  OpenSimulatorWorkbench: { preset: Schema.optional(Schema.String) },
+  SelectSimulatorPreset: { preset: Schema.String },
+  UpdateSimulatorField: {
+    field: Schema.Literals([
+      "to",
+      "valueEth",
+      "gasLimit",
+      "fromBalanceEth",
+      "blockNumber",
+      "calldata",
+      "signature",
+      "argsJson",
+      "bytecodeInput",
+    ]),
+    value: Schema.String,
+  },
+  SelectSimulatorTab: { tab: TraceTabSchema },
+  RequestRunSimulator: {},
+  SimulatorTraceReceived: { trace: FullSimulationTraceSchema },
+  RequestEncodeAbi: {},
+  AbiEncodedResult: { calldata: Schema.String, selector: Schema.String, functionName: Schema.String },
+  RequestDecodeAbi: {},
+  AbiDecodedResult: { decoded: DecodedCalldataSchema },
+  RequestWhatsAbiExtract: {},
+  WhatsAbiResultReceived: { report: WhatsAbiReportSchema },
+  SimulatorError: { message: Schema.String },
+  OpenAgentSheet: {},
+  BridgeDetected: {
+    available: Schema.Boolean,
+    detectedClis: Schema.Array(Schema.String),
+    mcpEndpoint: Schema.optional(Schema.String),
+  },
+  AgentStatusUpdated: {
+    connected: Schema.Boolean,
+    agentName: Schema.String,
+    mode: Schema.Literals(["none", "local-cli", "mcp"]),
+  },
+  AgentTypingUpdated: { typing: Schema.Boolean, agentName: Schema.optional(Schema.String) },
+  AgentStreamDelta: { messageId: Schema.String, delta: Schema.String, agentName: Schema.String },
+  AgentMessageReceived: {
+    id: Schema.String,
+    text: Schema.String,
+    agentName: Schema.String,
+  },
+  RequestConnectAgent: {
+    client: McpClientSchema,
+    mode: Schema.Literals(["local-cli", "mcp"]),
+  },
+  RequestDisconnectAgent: {},
+  RequestStopAgent: {},
   ShowRiskyApprovalBeat: { nowMs: Schema.Number },
   RequestPublishReview: { nowMs: Schema.Number },
   CancelWalletTx: {},
@@ -497,6 +760,105 @@ export function formatMcpCommand(client: McpClient, endpoint: string): string {
   }
 }
 
+export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
+  if (preset === "risky-approve") {
+    return {
+      to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      valueEth: "0",
+      gasLimit: "65000",
+      fromBalanceEth: "",
+      blockNumber: "",
+      calldata:
+        "0x095ea7b30000000000000000000000003f91a04c8b201e77d41c92a1e8f0043b9a2c0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      signature: "function approve(address spender, uint256 amount) returns (bool)",
+      argsJson: '["0x3f91a04c8b201e77d41c92a1e8f0043b9a2c0000", "MAX_UINT256"]',
+      bytecodeInput: "",
+      activeTab: "storage",
+      trace: null,
+      decodedPreview: null,
+      whatsAbiPreview: null,
+      errorText: "",
+    }
+  }
+  if (preset === "usdc-transfer") {
+    return {
+      to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      valueEth: "0",
+      gasLimit: "65000",
+      fromBalanceEth: "",
+      blockNumber: "",
+      calldata:
+        "0xa9059cbb0000000000000000000000008a3e000000000000000000000000000000004f910000000000000000000000000000000000000000000000000000000005f5e100",
+      signature: "function transfer(address to, uint256 amount) returns (bool)",
+      argsJson: '["0x8a3e000000000000000000000000000000004f91", "100000000"]',
+      bytecodeInput: "",
+      activeTab: "tokens",
+      trace: null,
+      decodedPreview: null,
+      whatsAbiPreview: null,
+      errorText: "",
+    }
+  }
+  if (preset === "unverified-token") {
+    return {
+      to: "0xdead00000000000000000000000000000000babe",
+      valueEth: "0",
+      gasLimit: "85000",
+      fromBalanceEth: "",
+      blockNumber: "",
+      calldata:
+        "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000de0b6b3a7640000",
+      signature: "function transfer(address to, uint256 amount) returns (bool)",
+      argsJson: '["0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "1000000000000000000"]',
+      bytecodeInput:
+        "0x63a9059cbb1460105763095ea7b3146020575b55547fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3efa300",
+      activeTab: "tokens",
+      trace: null,
+      decodedPreview: null,
+      whatsAbiPreview: null,
+      errorText: "",
+    }
+  }
+  if (preset === "weth-deposit") {
+    return {
+      to: "0x4200000000000000000000000000000000000006",
+      valueEth: "0.25",
+      gasLimit: "55000",
+      fromBalanceEth: "",
+      blockNumber: "",
+      calldata: "0xd0e30db0",
+      signature: "function deposit() payable",
+      argsJson: "[]",
+      bytecodeInput: "",
+      activeTab: "tokens",
+      trace: null,
+      decodedPreview: null,
+      whatsAbiPreview: null,
+      errorText: "",
+    }
+  }
+  // Default: Uniswap V3 SwapRouter02 exactInputSingle (0.1 ETH -> USDC)
+  return {
+    to: "0x2626664c2603336e57b271c5c0b26f421741e481",
+    valueEth: "0.1",
+    gasLimit: "185000",
+    fromBalanceEth: "",
+    blockNumber: "",
+    calldata:
+      "0x04e45aaf0000000000000000000000004200000000000000000000000000000000000006000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000001f400000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000016345785d8a00000000000000000000000000000000000000000000000000000000000010d97e200000000000000000000000000000000000000000000000000000000000000000",
+    signature:
+      "function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)",
+    argsJson:
+      '[["0x4200000000000000000000000000000000000006","0x833589fcd6edb6e08f4c7c32d4f71b54bda02913","500","0x70997970c51812dc3a010c7d01b50e0d17dc79c8","100000000000000000","282857500","0"]]',
+    bytecodeInput: "",
+    activeTab: "tokens",
+    trace: null,
+    decodedPreview: null,
+    whatsAbiPreview: null,
+    errorText: "",
+  }
+}
+
 export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): HostModel {
   return {
     mode: "normal",
@@ -551,8 +913,15 @@ export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): Host
     mcpEndpoint: `${platformOrigin}/api/mcp`,
     mcpClient: "claude",
     mcpCopied: false,
+    agentBridgeAvailable: false,
+    agentBridgeMode: "none",
+    detectedClis: [],
     agentConnected: false,
     agentName: "",
+    agentTyping: false,
+    agentStreamingId: "",
+    agentStreamingText: "",
+    simulator: makeSimulatorPreset("swap"),
     projectName: "",
     greenfield: {
       appName: "tip-jar",
@@ -640,6 +1009,34 @@ function runCommand(model: HostModel, rawCommand: string): HostModel {
   if (cmd === "/browser") {
     return { ...base, mode: "normal", maximizedFrameId: null }
   }
+  if (cmd === "/connect") {
+    const mcpFrame: EmbeddedFrame = {
+      id: "mcp-connect",
+      mountKey: "mount:mcp-connect",
+      kind: "mcp",
+      title: "Connect your agent",
+      uri: base.mcpEndpoint,
+      collapsed: false,
+      versionLabel: base.agentConnected ? "2-way live" : "local",
+    }
+    const stream = activeStream(base)
+    const alreadyShown = stream.some((e) => e.cardFrameId === "mcp-connect")
+    const withFrames: HostModel = { ...base, frames: openSingleView(base.frames, mcpFrame) }
+    if (alreadyShown) return withFrames
+    return appendSystemLine(
+      withFrames,
+      base.agentBridgeAvailable
+        ? "Connect a local Claude Code or Codex session for instant 2-way chat, or pair any external agent via MCP."
+        : "Paste this into Claude Code, Codex, or any agent that speaks MCP.",
+      { cardFrameId: mcpFrame.id },
+    )
+  }
+  if (cmd === "/simulate" || cmd === "/abi" || cmd === "/whatsabi") {
+    return updateHostModel(base, {
+      _tag: "OpenSimulatorWorkbench",
+      preset: cmd === "/abi" ? "usdc-transfer" : cmd === "/whatsabi" ? "unverified-token" : "swap",
+    })
+  }
   if (cmd === "/build" || cmd === "/mcp") {
     const next: HostModel = { ...base, mode: "creator", maximizedFrameId: null }
     if (next.creatorChat.length === 0) {
@@ -650,11 +1047,13 @@ function runCommand(model: HostModel, rawCommand: string): HostModel {
         title: "Connect your agent",
         uri: next.mcpEndpoint,
         collapsed: false,
-        versionLabel: "local",
+        versionLabel: next.agentConnected ? "2-way live" : "local",
       }
       return appendSystemLine(
         { ...next, frames: openSingleView(next.frames, mcpFrame) },
-        "Paste this into Claude Code, Codex, or any agent that speaks MCP.",
+        next.agentBridgeAvailable
+          ? "Connect Claude Code or Codex for live 2-way chat, or paste this into any external MCP agent."
+          : "Paste this into Claude Code, Codex, or any agent that speaks MCP.",
         { cardFrameId: mcpFrame.id },
       )
     }
@@ -1155,11 +1554,281 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       return {
         ...model,
         walletDrawerOpen: true,
-        pendingSimulation: msg.simulation,
+        pendingSimulation: {
+          ...msg.simulation,
+          traceOpen: msg.simulation.traceOpen ?? false,
+          traceTab: msg.simulation.traceTab ?? "tokens",
+          resimValueDraft: msg.simulation.resimValueDraft ?? msg.simulation.valueEth,
+          resimGasDraft: msg.simulation.resimGasDraft ?? "185000",
+          resimBalanceDraft: msg.simulation.resimBalanceDraft ?? "",
+          resimBlockDraft: msg.simulation.resimBlockDraft ?? "",
+          resimCalldataDraft:
+            msg.simulation.resimCalldataDraft ?? msg.simulation.trace?.decodedCall.rawCalldata ?? "",
+        },
         commandPaletteOpen: false,
         composerSheet: "none",
         lastPolicyError: "",
       }
+
+    case "ToggleApprovalTrace": {
+      if (!model.pendingSimulation) return model
+      return {
+        ...model,
+        pendingSimulation: {
+          ...model.pendingSimulation,
+          traceOpen: !(model.pendingSimulation.traceOpen === true),
+        },
+      }
+    }
+
+    case "SelectApprovalTraceTab": {
+      if (!model.pendingSimulation) return model
+      return {
+        ...model,
+        pendingSimulation: {
+          ...model.pendingSimulation,
+          traceOpen: true,
+          traceTab: msg.tab,
+        },
+      }
+    }
+
+    case "UpdateResimDraft": {
+      if (!model.pendingSimulation) return model
+      const sim = model.pendingSimulation
+      return {
+        ...model,
+        pendingSimulation: {
+          ...sim,
+          ...(msg.field === "value" ? { resimValueDraft: msg.value } : {}),
+          ...(msg.field === "gas" ? { resimGasDraft: msg.value } : {}),
+          ...(msg.field === "balance" ? { resimBalanceDraft: msg.value } : {}),
+          ...(msg.field === "block" ? { resimBlockDraft: msg.value } : {}),
+          ...(msg.field === "calldata" ? { resimCalldataDraft: msg.value } : {}),
+        },
+      }
+    }
+
+    case "RequestResimulateActivePreview":
+      return model
+
+    case "OpenTraceInSimulator": {
+      const sim = model.pendingSimulation
+      const trace = sim?.trace
+      const baseSim = trace
+        ? {
+            ...model.simulator,
+            to: trace.to,
+            valueEth: trace.valueEth,
+            gasLimit: trace.gasLimit.replace(/,/g, ""),
+            calldata: trace.decodedCall.rawCalldata,
+            signature: trace.decodedCall.signature,
+            trace,
+            decodedPreview: trace.decodedCall,
+            whatsAbiPreview: trace.whatsAbi,
+            activeTab: "storage" as const,
+            errorText: "",
+          }
+        : model.simulator
+      const next = updateHostModel(
+        { ...model, walletDrawerOpen: false, pendingSimulation: null, simulator: baseSim },
+        { _tag: "OpenSimulatorWorkbench" },
+      )
+      return next
+    }
+
+    case "OpenSimulatorWorkbench": {
+      const nextSim = msg.preset ? makeSimulatorPreset(msg.preset) : model.simulator
+      const simFrame: EmbeddedFrame = {
+        id: "simulator-main",
+        mountKey: "mount:simulator-main",
+        kind: "simulator",
+        title: "Transaction Simulator & ABI",
+        uri: "stax://local/simulator",
+        collapsed: false,
+        versionLabel: "local fork",
+      }
+      const stream = activeStream(model)
+      const alreadyInChat = stream.some((e) => e.cardFrameId === "simulator-main")
+      const nextModel: HostModel = {
+        ...model,
+        walletActive: true,
+        simulator: nextSim,
+        frames: openSingleView(model.frames, simFrame),
+        composerDraft: "",
+        commandPaletteOpen: false,
+        composerSheet: "none",
+      }
+      if (alreadyInChat) return nextModel
+      return appendSystemLine(
+        nextModel,
+        "Simulate any transaction against your local fork. Inspect storage slot diffs, token list provenance, auto-encode/decode ABI params, extract WhatsABI selectors, and resimulate with overrides.",
+        { cardFrameId: "simulator-main" },
+      )
+    }
+
+    case "SelectSimulatorPreset":
+      return {
+        ...model,
+        simulator: makeSimulatorPreset(msg.preset),
+      }
+
+    case "UpdateSimulatorField":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          [msg.field]: msg.value,
+          errorText: "",
+        },
+      }
+
+    case "SelectSimulatorTab":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          activeTab: msg.tab,
+        },
+      }
+
+    case "RequestRunSimulator":
+    case "RequestEncodeAbi":
+    case "RequestDecodeAbi":
+    case "RequestWhatsAbiExtract":
+      return { ...model, simulator: { ...model.simulator, errorText: "" } }
+
+    case "SimulatorTraceReceived":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          trace: msg.trace,
+          decodedPreview: msg.trace.decodedCall,
+          whatsAbiPreview: msg.trace.whatsAbi,
+          errorText: "",
+        },
+      }
+
+    case "AbiEncodedResult":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          calldata: msg.calldata,
+          errorText: "",
+        },
+      }
+
+    case "AbiDecodedResult":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          decodedPreview: msg.decoded,
+          signature:
+            msg.decoded.abiSource !== "raw-words" ? msg.decoded.signature : model.simulator.signature,
+          activeTab: "calldata",
+          errorText: "",
+        },
+      }
+
+    case "WhatsAbiResultReceived":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          whatsAbiPreview: msg.report,
+          activeTab: "whatsabi",
+          errorText: "",
+        },
+      }
+
+    case "SimulatorError":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          errorText: msg.message,
+        },
+      }
+
+    case "OpenAgentSheet":
+      return {
+        ...model,
+        composerSheet: model.composerSheet === "agent" ? "none" : "agent",
+        walletDrawerOpen: false,
+        commandPaletteOpen: false,
+        lastPolicyError: "",
+      }
+
+    case "BridgeDetected":
+      return {
+        ...model,
+        agentBridgeAvailable: msg.available,
+        detectedClis: msg.detectedClis,
+        mcpEndpoint: msg.mcpEndpoint ?? model.mcpEndpoint,
+      }
+
+    case "AgentStatusUpdated":
+      return {
+        ...model,
+        agentConnected: msg.connected,
+        agentName: msg.connected ? msg.agentName : "",
+        agentBridgeMode: msg.connected ? msg.mode : "none",
+        agentTyping: msg.connected ? model.agentTyping : false,
+        agentStreamingText: msg.connected ? model.agentStreamingText : "",
+        agentStreamingId: msg.connected ? model.agentStreamingId : "",
+        composerSheet: msg.connected && model.composerSheet === "agent" ? "none" : model.composerSheet,
+        frames: model.frames.map((f) =>
+          f.id === "mcp-connect" ? { ...f, versionLabel: msg.connected ? "2-way live" : "local" } : f,
+        ),
+      }
+
+    case "AgentTypingUpdated":
+      return {
+        ...model,
+        agentTyping: msg.typing,
+        ...(msg.typing ? {} : { agentStreamingId: "", agentStreamingText: "" }),
+      }
+
+    case "AgentStreamDelta":
+      return {
+        ...model,
+        agentTyping: true,
+        agentStreamingId: msg.messageId,
+        agentStreamingText:
+          model.agentStreamingId === msg.messageId
+            ? `${model.agentStreamingText}${msg.delta}`
+            : msg.delta,
+      }
+
+    case "AgentMessageReceived": {
+      const stream = activeStream(model)
+      if (stream.some((e) => e.id === msg.id)) {
+        return { ...model, agentTyping: false, agentStreamingId: "", agentStreamingText: "" }
+      }
+      const nextStream: ReadonlyArray<ChatEntry> = [
+        ...stream,
+        {
+          id: msg.id,
+          role: "agent",
+          text: msg.text,
+          agentName: msg.agentName,
+        },
+      ]
+      return {
+        ...withActiveStream(model, nextStream),
+        agentTyping: false,
+        agentStreamingId: "",
+        agentStreamingText: "",
+      }
+    }
+
+    case "RequestConnectAgent":
+    case "RequestDisconnectAgent":
+    case "RequestStopAgent":
+      return model
 
     case "ShowRiskyApprovalBeat":
       return {
@@ -1477,9 +2146,12 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         { ...model, composerDraft: "", commandPaletteOpen: false },
         [...stream, { id: `u-${stream.length + 1}`, role: "user", text: parsed.text }],
       )
+      if (model.agentConnected) {
+        return { ...withUser, agentTyping: true, agentStreamingId: "", agentStreamingText: "" }
+      }
       return appendSystemLine(
         withUser,
-        "No agent is connected, so Stax cannot answer freeform questions. Ask to swap, open an address, or pair your coding agent with /build.",
+        "No agent is connected, so Stax cannot answer freeform questions. Ask to swap, open an address, or pair your coding agent with /connect or /build.",
       )
     }
 

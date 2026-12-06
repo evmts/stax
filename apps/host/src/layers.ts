@@ -12,7 +12,7 @@ import {
   WalletService,
   WalletServiceMemory,
 } from "@stax/services"
-import { StaxNode, StaxNodeLayer } from "@stax/node"
+import { SEEDED_CONTRACT_BYTECODES, StaxNode, StaxNodeLayer } from "@stax/node"
 
 export type HostPlatformKind = "web" | "electrobun"
 
@@ -74,6 +74,12 @@ export function makeHostLayers(options: HostLayersOptions): Layer.Layer<HostServ
       chainId: options.chainId ?? 8453,
       attestationSecret,
       initialAccounts: {
+        ...Object.fromEntries(
+          Object.entries(SEEDED_CONTRACT_BYTECODES).map(([addr, bytecode]) => [
+            addr,
+            { balanceWei: 0n, nonce: 1, bytecode },
+          ]),
+        ),
         [options.account]: {
           balanceWei: options.initialBalanceWei ?? 1_000_000_000_000_000_000n,
           nonce: 0,

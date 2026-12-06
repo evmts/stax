@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { Cause, Effect, Exit } from "effect"
+import * as VoltaireAbiRef from "@tevm/voltaire/Abi"
+import * as VoltaireBytecodeRef from "@tevm/voltaire/Bytecode"
 import { NodeReadError } from "@stax/core"
 import {
   EnvelopeMismatchError,
@@ -9,9 +11,18 @@ import {
 } from "@stax/services"
 import {
   EpochStateCache,
+  SEEDED_CONTRACT_BYTECODES,
   StaxNode,
   StaxNodeLayer,
   TevmBaseCommonLayer,
+  buildFullSimulationTrace,
+  computeSelector,
+  decodeCalldataAuto,
+  deriveMappingSlot,
+  deriveNestedMappingSlot,
+  encodeCalldataAuto,
+  encodeUniswapV3ExactInputSingle,
+  extractWhatsAbi,
   formatImmutableCacheKey,
   routeNodeRead,
   type NodeReadRequest,
@@ -248,6 +259,187 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
           }),
         ),
         Effect.provide(WalletServiceMemory(ALICE)),
+      ),
+    )
+  })
+
+  it("auto-encodes/decodes ABI via Voltaire, extracts WhatsABI from EVM bytecode, derives Solidity mapping slots, and traces full token/storage/log diffs", async () => {
+    // 1. Voltaire ABI auto-encode & decode (ERC-20 approve + Uniswap V3 exactInputSingle)
+    const usdcAddr = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    const routerAddr = "0x2626664c2603336e57b271c5c0b26f421741e481"
+    const wethAddr = "0x4200000000000000000000000000000000000006"
+
+    expect(computeSelector("approve(address,uint256)")).toBe("0x095ea7b3")
+    const encodedApprove = encodeCalldataAuto("approve(address spender, uint256 amount)", [
+      routerAddr,
+      "1000000",
+    ])
+    expect(encodedApprove.selector).toBe("0x095ea7b3")
+    const decodedApprove = decodeCalldataAuto(encodedApprove.calldata)
+    expect(decodedApprove.functionName).toBe("approve")
+    expect(decodedApprove.abiSource).toBe("known-abi")
+    expect(decodedApprove.params).toHaveLength(2)
+    expect(decodedApprove.params[0]!.value.toLowerCase()).toBe(routerAddr)
+
+    const swapCalldata = encodeUniswapV3ExactInputSingle({
+      tokenIn: wethAddr,
+      tokenOut: usdcAddr,
+      fee: 500,
+      recipient: ALICE,
+      amountIn: 100_000_000_000_000_000n,
+      amountOutMinimum: 247_500_000n,
+      sqrtPriceLimitX96: 0n,
+    })
+    expect(swapCalldata.slice(0, 10)).toBe("0x04e45aaf")
+    const decodedSwap = decodeCalldataAuto(swapCalldata)
+    expect(decodedSwap.functionName).toBe("exactInputSingle")
+    expect(decodedSwap.params.length).toBeGreaterThanOrEqual(7)
+
+    // Differential byte-for-byte equivalence check vs @tevm/voltaire/Abi reference implementation
+    const toHexRef = (b: Uint8Array) =>
+      `0x${Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")}`
+    const refApproveAbi = VoltaireAbiRef.Abi(
+      VoltaireAbiRef.parseHumanReadable(["function approve(address spender, uint256 amount)"]) as never,
+    )
+    const refApproveHex = toHexRef(refApproveAbi.encode("approve" as never, [routerAddr, 1_000_000n] as never) as Uint8Array)
+    expect(encodedApprove.calldata.toLowerCase()).toBe(refApproveHex.toLowerCase())
+
+    const refSwapAbi = VoltaireAbiRef.Abi(
+      VoltaireAbiRef.parseHumanReadable([
+        "function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)",
+      ]) as never,
+    )
+    const refSwapHex = toHexRef(
+      refSwapAbi.encode("exactInputSingle" as never, [
+        [wethAddr, usdcAddr, 500n, ALICE, 100_000_000_000_000_000n, 247_500_000n, 0n],
+      ] as never) as Uint8Array,
+    )
+    expect(swapCalldata.toLowerCase()).toBe(refSwapHex.toLowerCase())
+
+    const encodedMulticall = encodeCalldataAuto("multicall(uint256 deadline, bytes[] data)", [
+      "1765000000",
+      [encodedApprove.calldata, swapCalldata],
+    ])
+    const refMulticallAbi = VoltaireAbiRef.Abi(
+      VoltaireAbiRef.parseHumanReadable(["function multicall(uint256 deadline, bytes[] data)"]) as never,
+    )
+    const refMulticallHex = toHexRef(
+      refMulticallAbi.encode("multicall" as never, [
+        1_765_000_000n,
+        [encodedApprove.calldata, swapCalldata],
+      ] as never) as Uint8Array,
+    )
+    expect(encodedMulticall.calldata.toLowerCase()).toBe(refMulticallHex.toLowerCase())
+    const decodedMulticall = decodeCalldataAuto(encodedMulticall.calldata)
+    expect(decodedMulticall.functionName).toBe("multicall")
+    expect(decodedMulticall.params).toHaveLength(2)
+
+    // 2. WhatsABI extraction + differential equivalence vs @tevm/voltaire/Bytecode.toAbi
+    const usdcBytecode = SEEDED_CONTRACT_BYTECODES[usdcAddr]!
+    const whatsAbi = extractWhatsAbi(usdcBytecode)
+    expect(whatsAbi.source).toBe("voltaire-whatsabi")
+    expect(whatsAbi.selectorCount).toBeGreaterThanOrEqual(4)
+    expect(whatsAbi.selectors.some((s) => s.selector === "0x095ea7b3" && s.functionName === "approve")).toBe(true)
+    expect(whatsAbi.hasSstore).toBe(true)
+    expect(whatsAbi.hasSload).toBe(true)
+    expect(whatsAbi.events.length).toBeGreaterThanOrEqual(1)
+    const refToAbi = VoltaireBytecodeRef.toAbi(VoltaireBytecodeRef.fromHex(usdcBytecode)) as ReadonlyArray<{
+      readonly type: string
+      readonly selector?: string
+      readonly hash?: string
+    }>
+    const refSelectors = refToAbi
+      .filter((i) => i.type === "function")
+      .map((i) => i.selector?.toLowerCase())
+      .filter((x): x is string => Boolean(x))
+      .sort()
+    const gotSelectors = whatsAbi.selectors.map((s) => s.selector.toLowerCase()).sort()
+    expect(gotSelectors).toEqual(refSelectors)
+    const refEvents = refToAbi
+      .filter((i) => i.type === "event")
+      .map((i) => i.hash?.toLowerCase())
+      .filter((x): x is string => Boolean(x))
+      .sort()
+    const gotEvents = whatsAbi.events.map((e) => e.topic0.toLowerCase()).sort()
+    expect(gotEvents).toEqual(refEvents)
+
+    // 3. Exact Keccak-256 Solidity mapping slot derivation
+    const balSlot = deriveMappingSlot(ALICE, 9n)
+    const allowSlot = deriveNestedMappingSlot(ALICE, routerAddr, 10n)
+    expect(balSlot).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(allowSlot).toMatch(/^0x[0-9a-f]{64}$/)
+    expect(balSlot).not.toBe(allowSlot)
+
+    // 4. Full trace simulation (swap + risky unlimited approval + unverified token warning)
+    const now = 1_765_000_000_000
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const node = yield* StaxNode
+        yield* node.deployBytecode(routerAddr, SEEDED_CONTRACT_BYTECODES[routerAddr]!)
+        yield* node.deployBytecode(usdcAddr, usdcBytecode)
+        const unverifiedAddr = "0x3f91a04c8b201e77d41c92a1e8f0043b9a2c0000"
+        yield* node.deployBytecode(unverifiedAddr, SEEDED_CONTRACT_BYTECODES[unverifiedAddr]!)
+
+        const swapTx = {
+          from: ALICE,
+          to: routerAddr,
+          valueWei: 100_000_000_000_000_000n,
+          data: swapCalldata,
+          nonce: 0,
+          chainId: 8453,
+          gasLimit: 220_000n,
+        }
+        const swapReceipt = yield* node.simulateTransaction(swapTx, now)
+        const swapTrace = buildFullSimulationTrace({
+          tx: swapTx,
+          receipt: swapReceipt,
+          runNumber: 1,
+          targetBytecode: SEEDED_CONTRACT_BYTECODES[routerAddr]!,
+          senderEthBeforeWei: 5_000_000_000_000_000_000n,
+          senderUsdcBeforeMicro: 500_000_000n,
+          expectedOutUsdcMicro: 250_000_000n,
+        })
+        expect(swapTrace.succeeded).toBe(true)
+        expect(swapTrace.tokenChanges.length).toBeGreaterThanOrEqual(2)
+        expect(swapTrace.tokenChanges.some((t) => t.symbol === "USDC" && t.verified && t.tokenLists.length >= 2)).toBe(true)
+        expect(swapTrace.storageDiffs.length).toBeGreaterThanOrEqual(3)
+        expect(swapTrace.logs.some((l) => l.eventName === "Transfer" || l.eventName === "Swap")).toBe(true)
+        expect(swapTrace.whatsAbi.selectorCount).toBeGreaterThanOrEqual(1)
+
+        // Risky unlimited ERC-20 approval on unverified token -> flags both unlimited approval + unverified token
+        const unlimitedApprove = encodeCalldataAuto("approve(address spender, uint256 amount)", [
+          "0x9999999999999999999999999999999999999999",
+          "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+        ])
+        const riskyTx = {
+          from: ALICE,
+          to: unverifiedAddr,
+          valueWei: 0n,
+          data: unlimitedApprove.calldata,
+          nonce: 1,
+          chainId: 8453,
+          gasLimit: 120_000n,
+        }
+        const riskyReceipt = yield* node.simulateTransaction(riskyTx, now + 1)
+        const riskyTrace = buildFullSimulationTrace({
+          tx: riskyTx,
+          receipt: riskyReceipt,
+          runNumber: 2,
+          targetBytecode: SEEDED_CONTRACT_BYTECODES[unverifiedAddr]!,
+          senderEthBeforeWei: 5_000_000_000_000_000_000n,
+        })
+        expect(riskyTrace.toVerified).toBe(false)
+        expect(riskyTrace.warnings.some((w) => /unlimited/i.test(w))).toBe(true)
+        expect(riskyTrace.warnings.some((w) => /unverified|not on/i.test(w))).toBe(true)
+        expect(riskyTrace.storageDiffs.some((d) => /allowance/i.test(d.slotLabel))).toBe(true)
+      }).pipe(
+        Effect.provide(
+          StaxNodeLayer({
+            mode: "trusted_fork",
+            chainId: 8453,
+            initialAccounts: { [ALICE]: { balanceWei: 5_000_000_000_000_000_000n } },
+          }),
+        ),
       ),
     )
   })

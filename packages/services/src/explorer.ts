@@ -1,5 +1,11 @@
 import { Context, Effect, Layer } from "effect"
 import { NodeReadError, type EthAddress, type HexString } from "@stax/core"
+import {
+  resolveIndexedContract,
+  resolveIndexedToken,
+  type IndexedContractMetadata,
+  type IndexedTokenMetadata,
+} from "./token-registry.ts"
 
 export type ExplorerTier = "l1_memory_lru" | "l2_local_fork" | "l3_minimal_indexer" | "l4_upstream_rpc"
 
@@ -21,6 +27,14 @@ export interface ExplorerServiceShape {
   readonly getBlock: (blockNumber: bigint) => Effect.Effect<BlockSummary, NodeReadError>
   readonly getAddressActivity: (address: EthAddress) => Effect.Effect<AddressActivity, NodeReadError>
   readonly seedBlock: (block: Omit<BlockSummary, "source">, tier?: ExplorerTier) => Effect.Effect<void>
+  readonly resolveToken: (
+    address: EthAddress,
+    chainId?: number,
+  ) => Effect.Effect<IndexedTokenMetadata>
+  readonly resolveContract: (
+    address: EthAddress,
+    chainId?: number,
+  ) => Effect.Effect<IndexedContractMetadata | null>
 }
 
 export class ExplorerService extends Context.Service<ExplorerService, ExplorerServiceShape>()(
@@ -70,6 +84,12 @@ export function makeMemoryExplorerService(): ExplorerServiceShape {
         else if (tier === "l2_local_fork") l2.set(block.number, entry)
         else l4.set(block.number, entry)
       }),
+
+    resolveToken: (address, chainId = 8453) =>
+      Effect.sync(() => resolveIndexedToken(address, chainId)),
+
+    resolveContract: (address, chainId = 8453) =>
+      Effect.sync(() => resolveIndexedContract(address, chainId)),
   }
 }
 

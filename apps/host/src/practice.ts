@@ -1,7 +1,16 @@
 import { Effect } from "effect"
 import type { EthAddress, HexString } from "@stax/core"
-import { StaxNode } from "@stax/node"
 import {
+  StaxNode,
+  buildFullSimulationTrace,
+  encodeCalldataAuto,
+  encodeUniswapV3ExactInputSingle,
+  type FullSimulationTrace,
+  type SimulationOverrides,
+} from "@stax/node"
+import {
+  BASE_USDC_ADDRESS,
+  BASE_WETH_ADDRESS,
   WalletService,
   type SignedTransactionResult,
   type SimulationReceipt,
@@ -36,6 +45,7 @@ export {
 export interface RealSwapPreview {
   readonly tx: TransactionRequest
   readonly receipt: SimulationReceipt
+  readonly trace: FullSimulationTrace
   readonly amountInWei: bigint
   readonly expectedOutUsdcMicro: bigint
   readonly ethDisplay: string
@@ -62,11 +72,27 @@ export interface LocalTestnetMutationResult {
   readonly epoch: number
 }
 
-function encodeSwapCalldata(amountInWei: bigint, minOutMicro: bigint): HexString {
-  const selector = "04e45aaf"
-  const a = amountInWei.toString(16).padStart(64, "0")
-  const b = minOutMicro.toString(16).padStart(64, "0")
-  return `0x${selector}${a}${b}`
+function encodeSwapCalldata(
+  recipient: EthAddress,
+  amountInWei: bigint,
+  minOutMicro: bigint,
+): HexString {
+  return encodeUniswapV3ExactInputSingle({
+    tokenIn: BASE_WETH_ADDRESS,
+    tokenOut: BASE_USDC_ADDRESS,
+    fee: 500,
+    recipient,
+    amountIn: amountInWei,
+    amountOutMinimum: minOutMicro,
+    sqrtPriceLimitX96: 0n,
+  })
+}
+
+function encodeTipCalldata(recipient: EthAddress, amountInWei: bigint): HexString {
+  return encodeCalldataAuto("function tip(address recipient, uint256 minTipWei) payable", [
+    recipient,
+    amountInWei,
+  ]).calldata
 }
 
 function formatWallClock(ms: number): string {
@@ -85,6 +111,11 @@ export function runPracticeSwapPreview(
   amountInWei: bigint,
   pool: PracticePoolState,
   targetContract: EthAddress = PRACTICE_SWAP_CONTRACT,
+  options?: {
+    readonly slippageBps?: number
+    readonly runNumber?: number
+    readonly overrides?: SimulationOverrides
+  },
 ): Effect.Effect<RealSwapPreview, { readonly message: string }, HostServices> {
   return Effect.gen(function* () {
     const node = yield* StaxNode
@@ -93,7 +124,9 @@ export function runPracticeSwapPreview(
     const snapshot = yield* node.getAccount(account).pipe(
       Effect.mapError((e) => ({ message: e.reason })),
     )
-    if (amountInWei > snapshot.balanceWei) {
+    const effectiveBalance = options?.overrides?.fromBalanceWei ?? snapshot.balanceWei
+    const effectiveValue = options?.overrides?.valueWei ?? amountInWei
+    if (effectiveValue > effectiveBalance && !options?.overrides) {
       return yield* Effect.fail({
         message: `You have ${formatWeiToEth(snapshot.balanceWei)} ETH on your local testnet. Run /faucet or open Local testnet to mint +1 test ETH.`,
       })
@@ -101,24 +134,57 @@ export function runPracticeSwapPreview(
 
     const expectedOutUsdcMicro =
       targetContract === PRACTICE_SWAP_CONTRACT
-        ? quoteEthForUsdcMicro(amountInWei, pool)
+        ? quoteEthForUsdcMicro(effectiveValue, pool)
+        : 0n
+    const slippageBps = BigInt(options?.slippageBps ?? 50)
+    const minOutMicro =
+      expectedOutUsdcMicro > 0n
+        ? (expectedOutUsdcMicro * (10_000n - slippageBps)) / 10_000n
         : 0n
     const now = Date.now()
+    const calldata =
+      options?.overrides?.calldata ??
+      (targetContract === PRACTICE_SWAP_CONTRACT
+        ? encodeSwapCalldata(account, effectiveValue, minOutMicro)
+        : encodeTipCalldata(targetContract, effectiveValue))
+
     const tx: TransactionRequest = {
       chainId: node.chainId,
       from: account,
       to: targetContract,
-      data: encodeSwapCalldata(amountInWei, expectedOutUsdcMicro),
-      valueWei: amountInWei,
+      data: calldata,
+      valueWei: effectiveValue,
       nonce: pool.nonce,
-      gasLimit: 150_000n,
+      gasLimit: options?.overrides?.gasLimit ?? 185_000n,
       expiresAt: now + 60_000,
     }
 
     const receipt = yield* node.simulateBeforeSign(tx, now).pipe(
       Effect.mapError((e) => ({ message: e.reason })),
     )
-    if (!receipt.succeeded) {
+
+    const targetCode = yield* node.getBytecode(targetContract).pipe(
+      Effect.map((r) => r.bytecode),
+      Effect.catch(() => Effect.succeed("0x" as HexString)),
+    )
+
+    const trace = buildFullSimulationTrace({
+      tx,
+      receipt,
+      runNumber: options?.runNumber ?? 1,
+      senderEthBeforeWei: effectiveBalance,
+      senderUsdcBeforeMicro: pool.userUsdcMicro,
+      poolEthBeforeWei: pool.ethReserveWei,
+      poolUsdcBeforeMicro: pool.usdcReserveMicro,
+      expectedOutUsdcMicro,
+      targetBytecode: options?.overrides?.customBytecode ?? targetCode,
+      ...(options?.overrides?.signatureHint ? { signatureHint: options.overrides.signatureHint } : {}),
+      ...(options?.overrides?.blockNumber !== undefined
+        ? { blockNumberOverride: options.overrides.blockNumber }
+        : {}),
+    })
+
+    if (!receipt.succeeded && !options?.overrides) {
       return yield* Effect.fail({
         message: "This transaction would revert on the local fork.",
       })
@@ -127,14 +193,76 @@ export function runPracticeSwapPreview(
     return {
       tx,
       receipt,
-      amountInWei,
+      trace,
+      amountInWei: effectiveValue,
       expectedOutUsdcMicro,
-      ethDisplay: formatWeiToEth(amountInWei),
+      ethDisplay: formatWeiToEth(effectiveValue),
       usdcDisplay: formatMicroToUsdc(expectedOutUsdcMicro),
       gasUsedDisplay: receipt.gasUsed.toLocaleString("en-US"),
-      blockNumberDisplay: receipt.forkBlockNumber.toLocaleString("en-US"),
+      blockNumberDisplay: (options?.overrides?.blockNumber ?? receipt.forkBlockNumber).toLocaleString("en-US"),
       simulatedAtTime: formatWallClock(receipt.simulatedAtMs),
     }
+  })
+}
+
+/**
+ * Simulates ANY arbitrary transaction (custom target contract, calldata, value, gasLimit, or overrides)
+ * against StaxNode and returns the full storage/token/log/WhatsABI trace for interactive inspection & resimulation.
+ */
+export function runArbitraryTxSimulation(input: {
+  readonly to: EthAddress
+  readonly calldata: HexString
+  readonly valueWei: bigint
+  readonly gasLimit?: bigint
+  readonly runNumber?: number
+  readonly pool: PracticePoolState
+  readonly signatureHint?: string
+  readonly customBytecode?: HexString
+  readonly fromBalanceWeiOverride?: bigint
+  readonly blockNumberOverride?: bigint
+}): Effect.Effect<
+  { readonly tx: TransactionRequest; readonly receipt: SimulationReceipt; readonly trace: FullSimulationTrace },
+  { readonly message: string },
+  HostServices
+> {
+  return Effect.gen(function* () {
+    const node = yield* StaxNode
+    const wallet = yield* WalletService
+    const account = yield* wallet.getAccount()
+    const snapshot = yield* node.getAccount(account).pipe(
+      Effect.mapError((e) => ({ message: e.reason })),
+    )
+    const now = Date.now()
+    const tx: TransactionRequest = {
+      chainId: node.chainId,
+      from: account,
+      to: input.to,
+      data: input.calldata || "0x",
+      valueWei: input.valueWei,
+      nonce: input.pool.nonce,
+      gasLimit: input.gasLimit ?? 250_000n,
+      expiresAt: now + 60_000,
+    }
+    const receipt = yield* node.simulateBeforeSign(tx, now).pipe(
+      Effect.mapError((e) => ({ message: e.reason })),
+    )
+    const targetCode = yield* node.getBytecode(input.to).pipe(
+      Effect.map((r) => r.bytecode),
+      Effect.catch(() => Effect.succeed("0x" as HexString)),
+    )
+    const trace = buildFullSimulationTrace({
+      tx,
+      receipt,
+      runNumber: input.runNumber ?? 1,
+      senderEthBeforeWei: input.fromBalanceWeiOverride ?? snapshot.balanceWei,
+      senderUsdcBeforeMicro: input.pool.userUsdcMicro,
+      poolEthBeforeWei: input.pool.ethReserveWei,
+      poolUsdcBeforeMicro: input.pool.usdcReserveMicro,
+      targetBytecode: input.customBytecode && input.customBytecode.length > 2 ? input.customBytecode : targetCode,
+      ...(input.signatureHint ? { signatureHint: input.signatureHint } : {}),
+      ...(input.blockNumberOverride !== undefined ? { blockNumberOverride: input.blockNumberOverride } : {}),
+    })
+    return { tx, receipt, trace }
   })
 }
 
