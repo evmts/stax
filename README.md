@@ -32,7 +32,10 @@ Stax sits at the **application and framework layer of the Tevm Ethereum stack**:
 - **`apps/site/`** (`@stax/site`) — Archival Instrument Folio marketing site with live Chromium AVIF/WebM specimens, 2x contact sheet, and interactive WebCrypto SHA-384 Tamper Lab.
 - **`apps/desktop/`** (`@stax/desktop`) — Electrobun native host wrapper with loopback-only server, single-instance token auth, OS Keychain wallet isolation, and `stax://` custom scheme integrity verifier.
 - **`infra/`** (`@stax/infra`) — Alchemy-Effect IaC for `stack.tevm.sh` (`StaxEdge` Worker, `SyncRoom` Durable Object, `AppArtifacts` R2 bucket) with private `DeploymentConfig` Effect service isolation.
-- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth` — 115 theorems with zero `sorry`s) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`).
+- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth`, `Wallet`, `NonVacuity` — 178 theorems with zero `sorry`s, axiom-audited by `formal/AuditAxioms.lean`) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`, `fuzz/lean-oracle.fuzz.test.ts`).
+- **`verify/smt/`** — Fail-closed Z3 SMT-LIB2 suite. Every theorem models production functions whose exact source text is hash-pinned in `model_pins.json`, so source drift fails CI until the model is reviewed.
+- **`fuzz/`** — Seeded model-based and adversarial fuzzers for the wallet, MCP auth, capabilities and broker grants, sync journal, simulator and untrusted-input parsers.
+- **[`SAFETY.md`](./SAFETY.md)** — Zero-drift audit of every security boundary operation, enforced by `scripts/check-safety-audit.py`.
 
 ## Quick Start
 
@@ -41,8 +44,12 @@ pnpm install
 bun run typecheck
 bun run test
 bun run test:contracts
-bun run test:formal
-bun test scripts/diff-oracle.test.ts
+bun run test:formal            # Lean build, zero sorry, axiom audit
+bun run test:oracle            # Lean <-> TypeScript differential oracle
+bun run test:smt               # Z3 theorems, vacuity checks, source pins
+bun run check:safety           # SAFETY.md zero-drift audit
+bun run fuzz                   # Seeded fuzzers (STAX_FUZZ_SEED, STAX_FUZZ_SCALE)
+bun run bench:parity           # Warm/cold benchmark with zero-tolerance parity gate
 bun run build:host
 bun run build:site
 bun run dev:host              # Serve sealed host + Simulator Studio v2 + local SSE/MCP bridge on 127.0.0.1:4177
@@ -52,6 +59,49 @@ bun run check:graph
 bun run check:uphill
 ```
 
+## Verification, Testing, Safety Audit & Benchmarks
+
+Every number below was measured by one run of the listed command in a 4 vCPU Linux container
+(Node 26.5.0, Bun 1.4.4, Lean 4.35.0, Z3 4.8.12, Foundry 1.10.1). Fuzzers used the default seed
+`1470689314` at scale 1.
+
+| Gate | Command | Measured result |
+| --- | --- | --- |
+| Unit, integration and regression tests | `bun run test` | 86 tests pass, 0 fail |
+| Foundry unit, fuzz and invariant suites | `bun run test:contracts` | 31 tests pass, 0 fail |
+| Lean 4 proofs | `bun run test:formal` | 8 modules, 178 named theorems, 0 `sorry`, warnings are errors |
+| Lean axiom audit | `lake env lean AuditAxioms.lean` | 483 theorem constants, 0 disallowed axioms |
+| Lean differential oracle | `bun run test:oracle` | 16,305 randomized wallet, capability and sync transitions plus 3,094 vectors across 6 domains, 0 discrepancies |
+| Z3 SMT suite | `bun run test:smt` | 15 theorems `unsat`, 15 vacuity checks `sat`, 14 production source pins |
+| Safety audit | `bun run check:safety` | 179 audited scopes, 798 boundary operations, 0 drift |
+| Seeded fuzzers | `bun run fuzz` | 121,585 vectors across 7 suites, 0 failures |
+| Parity benchmark | `bun run bench:parity` | 8 targets, 288,072 parity checks, 0 mismatches |
+| Typecheck | `bun run typecheck` | 0 errors, fuzzers included |
+
+| Fuzz suite | Target | Vectors |
+| --- | --- | ---: |
+| `fuzz/wallet.fuzz.test.ts` | `WalletService` simulation-before-sign gate | 8,550 |
+| `fuzz/mcp-auth.fuzz.test.ts` | MCP codes, tokens, delegation, revocation, eviction | 37,248 |
+| `fuzz/capabilities.fuzz.test.ts` | Capability intersection and broker grant lifecycle | 8,189 |
+| `fuzz/sync-journal.fuzz.test.ts` | Sync fencing, SQLite journal, reorg rollback, hash chain | 20,275 |
+| `fuzz/simulator.fuzz.test.ts` | Trace simulator, ABI codec, node, read router | 11,035 |
+| `fuzz/boundary-parsers.fuzz.test.ts` | SSRF guard, integrity verifier, HTML and JS scanners, JSON boundary | 19,983 |
+| `fuzz/lean-oracle.fuzz.test.ts` | Production TypeScript against the Lean 4 models | 16,305 |
+
+The audit behind [`SAFETY.md`](./SAFETY.md) found and fixed 17 defects, each with a
+regression test. The most severe let an agent Code-Mode script escape its sandbox and reach
+the network. `SAFETY.md` lists every fix and the findings that are still open.
+
+Reproduce a fuzz failure with the seed it prints:
+
+```bash
+STAX_FUZZ_SEED=<seed> bun test fuzz/<suite>.fuzz.test.ts
+```
+
+CI runs these gates in [`verify.yml`](./.github/workflows/verify.yml),
+[`fuzz.yml`](./.github/workflows/fuzz.yml) (nightly with a fresh seed at 20x scale) and
+[`uphill.yml`](./.github/workflows/uphill.yml).
+
 ## Documentation
 
 - [Quickstart Guide](./docs/quickstart.md)
@@ -59,6 +109,7 @@ bun run check:uphill
 - [Effect Services, EIP-6963 & v1.1 Channels](./docs/effect-services.md)
 - [Code-Mode MCP Protocol](./docs/code-mode-mcp.md)
 - [Formal Verification & Uphill Quality](./docs/formal-verification.md)
+- [Security Boundary Audit](./SAFETY.md)
 - [Base Prepaid Billing Vault](./docs/billing-vault.md)
 - Agent reference bundles: [docs/llms.txt](./docs/llms.txt) and [docs/llms-full.txt](./docs/llms-full.txt)
 

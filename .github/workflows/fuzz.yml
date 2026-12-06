@@ -1,0 +1,93 @@
+name: Continuous Fuzzing
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Nightly deep campaign at 03:17 UTC with a fresh seed.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: "Iteration multiplier (STAX_FUZZ_SCALE)"
+        required: false
+        default: "1"
+      seed:
+        description: "Seed (STAX_FUZZ_SEED). Empty uses the default seed."
+        required: false
+        default: ""
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  typescript-fuzz:
+    name: Seeded Model-Based & Adversarial Fuzzers
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install elan (the Lean oracle fuzzer needs the native binary)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build the native Lean oracle
+        run: lake --dir formal build
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Pull requests and pushes run the fixed default seed, so a failure is reproducible from
+      # the commit alone. The nightly run picks a fresh seed and a 20x campaign. Every fuzzer
+      # prints its seed, so a nightly failure is reproducible with STAX_FUZZ_SEED.
+      - name: Select seed and scale
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_SCALE: ${{ inputs.scale }}
+          INPUT_SEED: ${{ inputs.seed }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            echo "STAX_FUZZ_SCALE=20" >> "$GITHUB_ENV"
+            echo "STAX_FUZZ_SEED=$(date +%s)" >> "$GITHUB_ENV"
+          else
+            echo "STAX_FUZZ_SCALE=${INPUT_SCALE:-1}" >> "$GITHUB_ENV"
+            if [ -n "${INPUT_SEED:-}" ]; then echo "STAX_FUZZ_SEED=${INPUT_SEED}" >> "$GITHUB_ENV"; fi
+          fi
+
+      - name: Run every fuzzer
+        run: bun test fuzz --timeout 600000
+
+  foundry-fuzz:
+    name: Foundry Fuzz & Stateful Invariants
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Run Foundry fuzz and invariant suites
+        env:
+          FOUNDRY_FUZZ_RUNS: ${{ github.event_name == 'schedule' && '5000' || '256' }}
+          FOUNDRY_INVARIANT_RUNS: ${{ github.event_name == 'schedule' && '512' || '128' }}
+        run: forge test --root contracts

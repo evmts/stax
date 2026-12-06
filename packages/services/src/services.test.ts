@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test"
 import { Cause, Effect, Exit } from "effect"
-import { ALL_CAPABILITIES, SyncFencingError, type Capability } from "@stax/core"
+import { ALL_CAPABILITIES, NodeReadError, SyncFencingError, type Capability } from "@stax/core"
 import {
   ApprovalExpiredError,
   EnvelopeMismatchError,
   ExplorerService,
   ExplorerServiceMemory,
+  makeMemoryExplorerService,
   JournalStore,
   JournalStoreMemory,
   OpaqueRawSignRefusedError,
@@ -771,5 +772,39 @@ describe("@stax/services", () => {
         expect(contract?.verified).toBe(true)
       }).pipe(Effect.provide(ExplorerServiceMemory)),
     )
+  })
+})
+
+describe("@stax/services ExplorerService.getBlock tiers", () => {
+  it("reads L1, L2 and L4 in order, promotes hits to L1, and fails typed for an unknown block", async () => {
+    const explorer = makeMemoryExplorerService()
+    const hash = (n: number) => `0x${n.toString(16).padStart(64, "0")}`
+    await Effect.runPromise(explorer.seedBlock({ number: 10n, hash: hash(10), timestamp: 100, txCount: 1 }))
+    await Effect.runPromise(
+      explorer.seedBlock({ number: 11n, hash: hash(11), timestamp: 101, txCount: 2 }, "l2_local_fork"),
+    )
+    await Effect.runPromise(
+      explorer.seedBlock({ number: 12n, hash: hash(12), timestamp: 102, txCount: 3 }, "l1_memory_lru"),
+    )
+
+    // First read reports the tier that held the block.
+    expect((await Effect.runPromise(explorer.getBlock(10n))).source).toBe("l4_upstream_rpc")
+    expect((await Effect.runPromise(explorer.getBlock(11n))).source).toBe("l2_local_fork")
+    expect((await Effect.runPromise(explorer.getBlock(12n))).source).toBe("l1_memory_lru")
+
+    // The hit was promoted, so the second read comes from L1 with the same content.
+    const again = await Effect.runPromise(explorer.getBlock(10n))
+    expect(again.source).toBe("l1_memory_lru")
+    expect(again.hash).toBe(hash(10))
+    expect(again.txCount).toBe(1)
+
+    // A block no tier holds is a typed failure, never a fabricated summary.
+    const missing = await Effect.runPromiseExit(explorer.getBlock(999n))
+    expect(Exit.isFailure(missing)).toBe(true)
+    if (Exit.isFailure(missing)) {
+      const err = Cause.squash(missing.cause)
+      expect(err).toBeInstanceOf(NodeReadError)
+      expect((err as NodeReadError).method).toBe("explorer_getBlock")
+    }
   })
 })

@@ -91,8 +91,9 @@ export function computeEventTopic(canonicalSignature: string): Bytes32 {
 }
 
 export function padUint256Hex(value: bigint): Bytes32 {
-  const masked = value < 0n ? (1n << 256n) + value : value
-  return `0x${masked.toString(16).padStart(64, "0")}`
+  // An EVM word is exactly 256 bits. Wrap like the EVM does, so a sum or product that exceeds
+  // 2^256 - 1 can never render as a 33-byte "word".
+  return `0x${BigInt.asUintN(256, value).toString(16).padStart(64, "0")}`
 }
 
 export function deriveMappingSlot(keyAddress: EthAddress, baseSlot: bigint): Bytes32 {
@@ -640,6 +641,61 @@ function encodeWordUint(value: bigint): Uint8Array {
   return hexToBytes(`0x${value.toString(16).padStart(64, "0")}`)
 }
 
+/** Largest dynamic or fixed array length the decoder accepts. */
+const MAX_ABI_ARRAY_LENGTH = 4096
+
+/**
+ * Parses the bit width of a `uintN` / `intN` type. Solidity allows 8..256 in steps of 8.
+ * Rejecting anything else keeps `1n << BigInt(bits)` bounded: a signature such as
+ * `uint1000000000` would otherwise allocate a gigabit integer.
+ */
+function abiIntegerBits(type: string, prefix: "uint" | "int"): number {
+  const suffix = type.slice(prefix.length)
+  if (suffix === "") return 256
+  if (!/^[1-9][0-9]{0,2}$/.test(suffix)) throw new Error(`Unsupported Solidity ABI type: ${type}`)
+  const bits = Number.parseInt(suffix, 10)
+  if (bits < 8 || bits > 256 || bits % 8 !== 0) throw new Error(`Unsupported Solidity ABI type: ${type}`)
+  return bits
+}
+
+/**
+ * Work budget for one decode. Canonical ABI data never aliases, so the number of decoded
+ * values is bounded by the calldata size. Hostile calldata can point every nested array at the
+ * same bytes: 9.5 KB decoded as `uint256[][][]` used to expand to 16.7 million values and
+ * block the caller for about 20 seconds. The budget makes that fail fast.
+ */
+interface AbiDecodeBudget {
+  remaining: number
+  /** Bytes that `string` and `bytes` values may still copy out of the calldata. */
+  remainingBytes: number
+}
+
+function makeAbiDecodeBudget(byteLength: number): AbiDecodeBudget {
+  // Canonical data copies each byte at most once. Aliased `bytes[]` elements that all point at
+  // one blob used to turn 12 KB of calldata into 11 MB of output. Allow 2x for slack.
+  return { remaining: 1024 + Math.ceil(byteLength / 16), remainingBytes: 1024 + byteLength * 2 }
+}
+
+/** Returns `bytes[start, start + length)` or throws when the range is out of bounds or over budget. */
+function readAbiBytes(bytes: Uint8Array, start: number, length: number, budget: AbiDecodeBudget): Uint8Array {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0) {
+    throw new Error("ABI calldata truncated")
+  }
+  if (start + length > bytes.length) throw new Error("ABI calldata truncated")
+  budget.remainingBytes -= length
+  if (budget.remainingBytes < 0) {
+    throw new Error("ABI calldata exceeds the decode work budget for its size")
+  }
+  return bytes.slice(start, start + length)
+}
+
+function spendAbiDecodeBudget(budget: AbiDecodeBudget): void {
+  budget.remaining -= 1
+  if (budget.remaining < 0) {
+    throw new Error("ABI calldata exceeds the decode work budget for its size")
+  }
+}
+
 function encodeWordInt(value: bigint, bits: number): Uint8Array {
   const min = -(1n << BigInt(bits - 1))
   const max = (1n << BigInt(bits - 1)) - 1n
@@ -659,7 +715,8 @@ function encodePaddedBytes(raw: Uint8Array): Uint8Array {
 }
 
 const utf8Enc = new TextEncoder()
-const utf8Dec = new TextDecoder()
+// `ignoreBOM: true` keeps a leading U+FEFF: a Solidity string is arbitrary bytes, not a text file.
+const utf8Dec = new TextDecoder("utf-8", { ignoreBOM: true })
 
 function encodeAbiValue(param: AbiParamSpec, value: unknown): Uint8Array {
   const t = param.type
@@ -707,13 +764,13 @@ function encodeAbiValue(param: AbiParamSpec, value: unknown): Uint8Array {
     return encodeWordUint(value ? 1n : 0n)
   }
   if (t.startsWith("uint")) {
-    const bits = Number.parseInt(t.slice(4) || "256", 10)
+    const bits = abiIntegerBits(t, "uint")
     const v = typeof value === "bigint" ? value : BigInt(String(value))
     if (v < 0n || v >= 1n << BigInt(bits)) throw new Error(`${t} out of range: ${v.toString()}`)
     return encodeWordUint(v)
   }
   if (t.startsWith("int")) {
-    const bits = Number.parseInt(t.slice(3) || "256", 10)
+    const bits = abiIntegerBits(t, "int")
     const v = typeof value === "bigint" ? value : BigInt(String(value))
     return encodeWordInt(v, bits)
   }
@@ -766,7 +823,9 @@ function encodeAbiParams(params: ReadonlyArray<AbiParamSpec>, values: ReadonlyAr
 }
 
 function readWordUint(bytes: Uint8Array, offset: number): bigint {
-  if (offset + 32 > bytes.length) throw new Error("ABI calldata truncated")
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset + 32 > bytes.length) {
+    throw new Error("ABI calldata truncated")
+  }
   let hex = ""
   for (let i = 0; i < 32; i += 1) {
     hex += bytes[offset + i]!.toString(16).padStart(2, "0")
@@ -790,7 +849,13 @@ function staticByteLength(param: AbiParamSpec): number {
   return 32
 }
 
-function decodeAbiValue(param: AbiParamSpec, bytes: Uint8Array, offset: number): unknown {
+function decodeAbiValue(
+  param: AbiParamSpec,
+  bytes: Uint8Array,
+  offset: number,
+  budget: AbiDecodeBudget,
+): unknown {
+  spendAbiDecodeBudget(budget)
   const t = param.type
   if (t.endsWith("[]")) {
     const elemParam: AbiParamSpec = {
@@ -798,11 +863,12 @@ function decodeAbiValue(param: AbiParamSpec, bytes: Uint8Array, offset: number):
       ...(param.components ? { components: param.components } : {}),
     }
     const len = Number(readWordUint(bytes, offset))
-    if (len > 4096) throw new Error(`ABI array too large: ${len}`)
+    if (len > MAX_ABI_ARRAY_LENGTH) throw new Error(`ABI array too large: ${len}`)
     return decodeAbiParams(
       Array.from({ length: len }, () => elemParam),
       bytes,
       offset + 32,
+      budget,
     )
   }
   const fixedArr = t.match(/^(.+)\[(\d+)\]$/)
@@ -812,61 +878,69 @@ function decodeAbiValue(param: AbiParamSpec, bytes: Uint8Array, offset: number):
       ...(param.components ? { components: param.components } : {}),
     }
     const len = Number.parseInt(fixedArr[2]!, 10)
+    // The length comes from the caller-supplied signature. Bound it before allocating.
+    if (!Number.isSafeInteger(len) || len > MAX_ABI_ARRAY_LENGTH) {
+      throw new Error(`ABI array too large: ${fixedArr[2]!}`)
+    }
     return decodeAbiParams(
       Array.from({ length: len }, () => elemParam),
       bytes,
       offset,
+      budget,
     )
   }
   if (t === "tuple" && param.components) {
-    return decodeAbiParams(param.components, bytes, offset)
+    return decodeAbiParams(param.components, bytes, offset, budget)
   }
   if (t === "address") {
-    const slice = bytes.slice(offset + 12, offset + 32)
-    return bytesToHex(slice)
+    // Read the whole word so that truncated calldata fails instead of yielding a short address.
+    return bytesToHex(readAbiBytes(bytes, offset, 32, budget).slice(12))
   }
   if (t === "bool") {
     return readWordUint(bytes, offset) !== 0n
   }
   if (t.startsWith("uint")) {
+    abiIntegerBits(t, "uint")
     return readWordUint(bytes, offset)
   }
   if (t.startsWith("int")) {
-    const bits = Number.parseInt(t.slice(3) || "256", 10)
+    const bits = abiIntegerBits(t, "int")
     const raw = readWordUint(bytes, offset)
     const signBit = 1n << BigInt(bits - 1)
     return raw >= signBit ? raw - (1n << 256n) : raw
   }
   if (t === "string") {
     const len = Number(readWordUint(bytes, offset))
-    return utf8Dec.decode(bytes.slice(offset + 32, offset + 32 + len))
+    return utf8Dec.decode(readAbiBytes(bytes, offset + 32, len, budget))
   }
   if (t === "bytes") {
     const len = Number(readWordUint(bytes, offset))
-    return bytes.slice(offset + 32, offset + 32 + len)
+    return readAbiBytes(bytes, offset + 32, len, budget)
   }
   const fixedBytes = t.match(/^bytes(\d+)$/)
   if (fixedBytes) {
     const size = Number.parseInt(fixedBytes[1]!, 10)
-    return bytes.slice(offset, offset + size)
+    if (size < 1 || size > 32) throw new Error(`Unsupported Solidity ABI type: ${t}`)
+    return readAbiBytes(bytes, offset, 32, budget).slice(0, size)
   }
-  return bytesToHex(bytes.slice(offset, offset + 32))
+  return bytesToHex(readAbiBytes(bytes, offset, 32, budget))
 }
 
 function decodeAbiParams(
   params: ReadonlyArray<AbiParamSpec>,
   bytes: Uint8Array,
   baseOffset = 0,
+  budget: AbiDecodeBudget = makeAbiDecodeBudget(bytes.length),
 ): Array<unknown> {
   const results: Array<unknown> = []
   let cursor = baseOffset
   for (const p of params) {
     if (isDynamicAbiType(p)) {
       const relOffset = Number(readWordUint(bytes, cursor))
-      results.push(decodeAbiValue(p, bytes, baseOffset + relOffset))
+      results.push(decodeAbiValue(p, bytes, baseOffset + relOffset, budget))
       cursor += 32
     } else {
-      results.push(decodeAbiValue(p, bytes, cursor))
+      results.push(decodeAbiValue(p, bytes, cursor, budget))
       cursor += staticByteLength(p)
     }
   }
@@ -891,6 +965,18 @@ function coerceAbiArg(param: AbiParamSpec, raw: unknown): unknown {
     const innerType = t.slice(0, -2)
     const arr = Array.isArray(raw) ? raw : typeof raw === "string" ? JSON.parse(raw) : []
     return (arr as ReadonlyArray<unknown>).map((item) =>
+      coerceAbiArg({ type: innerType, ...(param.components ? { components: param.components } : {}) }, item),
+    )
+  }
+  const fixedArray = t.match(/^(.+)\[(\d+)\]$/)
+  if (fixedArray) {
+    const innerType = fixedArray[1]!
+    const expected = Number.parseInt(fixedArray[2]!, 10)
+    const arr = Array.isArray(raw) ? raw : typeof raw === "string" ? JSON.parse(raw) : undefined
+    if (!Array.isArray(arr) || arr.length !== expected) {
+      throw new Error(`${t} argument must be an array of exactly ${expected} items`)
+    }
+    return arr.map((item: unknown) =>
       coerceAbiArg({ type: innerType, ...(param.components ? { components: param.components } : {}) }, item),
     )
   }

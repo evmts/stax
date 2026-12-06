@@ -7,12 +7,12 @@ open StaxFormal.NodeRouter
 open StaxFormal.SyncJournal
 open StaxFormal.McpAuth
 
-/-- Native batch differential oracle for all 6 formally verified Stax models.
+/-- Native batch differential oracle for all 7 formally verified Stax models.
     Reads newline-delimited, tab-separated commands from stdin and emits
     one deterministic output line per input line.
 
     Invocation:
-      stax-oracle [batch | integrity | capability | vault | router | sync | auth]
+      stax-oracle [batch | integrity | capability | vault | router | sync | auth | wallet]
 -/
 
 -- ---------------------------------------------------------------------------
@@ -158,6 +158,90 @@ private def showMcpAuthError : StaxFormal.McpAuth.AuthError → String
   | StaxFormal.McpAuth.AuthError.delegationExpiryExceeded => "delegationExpiryExceeded"
   | StaxFormal.McpAuth.AuthError.scopeEscalation => "scopeEscalation"
 
+private def showWalletError : StaxFormal.Wallet.WalletError → String
+  | StaxFormal.Wallet.WalletError.personOnly => "personOnly"
+  | StaxFormal.Wallet.WalletError.unsupportedTxType => "unsupportedTxType"
+  | StaxFormal.Wallet.WalletError.approvalExpired => "approvalExpired"
+  | StaxFormal.Wallet.WalletError.envelopeMismatch => "envelopeMismatch"
+  | StaxFormal.Wallet.WalletError.simulationRequired => "simulationRequired"
+  | StaxFormal.Wallet.WalletError.opaqueRawSignRefused => "opaqueRawSignRefused"
+
+private def parseWalletTrigger (s : String) : StaxFormal.Wallet.Trigger :=
+  if s == "user" then StaxFormal.Wallet.Trigger.user else StaxFormal.Wallet.Trigger.agent
+
+private def natAt (xs : List String) (i : Nat) : Nat :=
+  ((xs[i]?).bind String.toNat?).getD 0
+
+private def boolAt (xs : List String) (i : Nat) : Bool :=
+  (xs[i]?) == some "1"
+
+private def optNatAt (xs : List String) (i : Nat) : Option Nat :=
+  (xs[i]?).bind parseOptNat
+
+/-- account,chainId,txTypeSupported,expiresAtValid,chainNonceValid,amountsValid,expiresAt,
+    simBlockHash,digest,txDigest -/
+private def parseWalletEnvelope (s : String) : StaxFormal.Wallet.Envelope :=
+  let xs := s.splitOn ","
+  { account := natAt xs 0
+    chainId := natAt xs 1
+    txTypeSupported := boolAt xs 2
+    expiresAtValid := boolAt xs 3
+    chainNonceValid := boolAt xs 4
+    amountsValid := boolAt xs 5
+    expiresAt := natAt xs 6
+    simBlockHash := natAt xs 7
+    digest := natAt xs 8
+    txDigest := natAt xs 9 }
+
+/-- receiptId,verifierOk,forkExecution,succeeded,numericsValid,expiresAtMs,expiresAt,blockHash,
+    simBlockHashAgrees,envelopeDigestValid,canonicalAgrees,envelopeDigest,chainId,attestationOk,
+    txDigest. The literal `none` means that no receipt was supplied. -/
+private def parseWalletReceipt (s : String) : Option StaxFormal.Wallet.Receipt :=
+  if s == "none" then
+    none
+  else
+    let xs := s.splitOn ","
+    some
+      { receiptId := natAt xs 0
+        verifierOk := boolAt xs 1
+        forkExecution := boolAt xs 2
+        succeeded := boolAt xs 3
+        numericsValid := boolAt xs 4
+        expiresAtMs := natAt xs 5
+        expiresAt := natAt xs 6
+        blockHash := natAt xs 7
+        simBlockHashAgrees := boolAt xs 8
+        envelopeDigestValid := boolAt xs 9
+        canonicalAgrees := boolAt xs 10
+        envelopeDigest := natAt xs 11
+        chainId := natAt xs 12
+        attestationOk := boolAt xs 13
+        txDigest := natAt xs 14 }
+
+/-- approvalId,digest,approvedBy,timestampsValid,expiresAt -/
+private def parseWalletClaim (s : String) : StaxFormal.Wallet.ApprovalClaim :=
+  let xs := s.splitOn ","
+  { approvalId := natAt xs 0
+    digest := natAt xs 1
+    approvedBy := natAt xs 2
+    timestampsValid := boolAt xs 3
+    expiresAt := natAt xs 4 }
+
+/-- fromAccount,chainId,txTypeSupported,chainNonceValid,expiresAtValid,amountsValid,
+    expiresAt|none,simBlockHash|none,digest,txDigest -/
+private def parseWalletTx (s : String) : StaxFormal.Wallet.TxRequest :=
+  let xs := s.splitOn ","
+  { fromAccount := natAt xs 0
+    chainId := natAt xs 1
+    txTypeSupported := boolAt xs 2
+    chainNonceValid := boolAt xs 3
+    expiresAtValid := boolAt xs 4
+    amountsValid := boolAt xs 5
+    expiresAt := optNatAt xs 6
+    simBlockHash := optNatAt xs 7
+    digest := natAt xs 8
+    txDigest := natAt xs 9 }
+
 -- ---------------------------------------------------------------------------
 -- Unified Batch Execution State
 -- ---------------------------------------------------------------------------
@@ -168,13 +252,15 @@ private structure BatchState where
   genesisHash : String
   sync : JournalState
   auth : AuthState
+  wallet : StaxFormal.Wallet.WalletState
 
 private def initialBatchState : BatchState :=
   { vault := emptyVault [0, 1] []
     cache := TwoTierCache.empty
     genesisHash := "0x00"
     sync := StaxFormal.SyncJournal.initial "0x00"
-    auth := StaxFormal.McpAuth.initial }
+    auth := StaxFormal.McpAuth.initial
+    wallet := StaxFormal.Wallet.initial 1 }
 
 private def handleIntegrity (args : List String) : String :=
   match args with
@@ -363,6 +449,33 @@ private def handleAuth (s : AuthState) (args : List String) : AuthState × Strin
       (s, s!"err:{showMcpAuthError e}")
   | _ => (s, "err:badCommand")
 
+private def handleWallet (w : StaxFormal.Wallet.WalletState) (args : List String) :
+    StaxFormal.Wallet.WalletState × String :=
+  match args with
+  | ["reset", acctS] =>
+    (StaxFormal.Wallet.initial (acctS.toNat?.getD 0), "ok")
+  | ["approve", trigS, nowValidS, nowS, envS, rcptS] =>
+    match StaxFormal.Wallet.approve w (parseWalletEnvelope envS) (parseWalletReceipt rcptS)
+        (parseWalletTrigger trigS) (nowValidS == "1") (nowS.toNat?.getD 0) with
+    | Except.ok (w', a) => (w', s!"ok\t{a.approvalId}\t{a.expiresAt}\t{w'.approvals.length}")
+    | Except.error e => (w, s!"err:{showWalletError e}")
+  | ["sign", trigS, nowValidS, nowS, envS, claimS, rcptS] =>
+    match StaxFormal.Wallet.signApproved w (parseWalletEnvelope envS) (parseWalletClaim claimS)
+        (parseWalletReceipt rcptS) (parseWalletTrigger trigS) (nowValidS == "1")
+        (nowS.toNat?.getD 0) with
+    | Except.ok sig => (w, s!"ok\t{sig.approvalId.getD 0}\t{sig.receiptId}\t{sig.digest}")
+    | Except.error e => (w, s!"err:{showWalletError e}")
+  | ["direct", trigS, nowValidS, nowS, txS, rcptS] =>
+    match StaxFormal.Wallet.directVerdict w (parseWalletTx txS) (parseWalletReceipt rcptS)
+        (parseWalletTrigger trigS) (nowValidS == "1") (nowS.toNat?.getD 0) with
+    | none => (w, "ok")
+    | some e => (w, s!"err:{showWalletError e}")
+  | ["raw", payloadS] =>
+    match StaxFormal.Wallet.opaqueRawSign (payloadS.toNat?.getD 0) with
+    | Except.ok _ => (w, "ok")
+    | Except.error e => (w, s!"err:{showWalletError e}")
+  | _ => (w, "err:badCommand")
+
 private def stepBatch (st : BatchState) (parts : List String) : BatchState × String :=
   match parts with
   | "integrity" :: rest => (st, handleIntegrity rest)
@@ -379,6 +492,9 @@ private def stepBatch (st : BatchState) (parts : List String) : BatchState × St
   | "auth" :: rest =>
     let (a', out) := handleAuth st.auth rest
     ({ st with auth := a' }, out)
+  | "wallet" :: rest =>
+    let (w', out) := handleWallet st.wallet rest
+    ({ st with wallet := w' }, out)
   | _ => (st, "err:unknownDomain")
 
 private def runLines (defaultDomain : Option String) (lines : List String) : List String :=
@@ -408,6 +524,7 @@ def main (args : List String) : IO Unit := do
     | ["router"] => runLines (some "router") lines
     | ["sync"] => runLines (some "sync") lines
     | ["auth"] => runLines (some "auth") lines
-    | _ => ["usage: stax-oracle [batch | integrity | capability | vault | router | sync | auth]"]
+    | ["wallet"] => runLines (some "wallet") lines
+    | _ => ["usage: stax-oracle [batch | integrity | capability | vault | router | sync | auth | wallet]"]
   for line in out do
     IO.println line

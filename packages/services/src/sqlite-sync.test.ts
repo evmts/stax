@@ -785,3 +785,202 @@ describe("@stax/services Real node:sqlite Persistent Sync & Reorg Rollback Engin
     }
   })
 })
+
+describe("@stax/services recordBlockCheckpoint header-chain linkage (regression)", () => {
+  // A checkpoint below the latest recorded one has no link this store can verify. It used to be
+  // accepted, and `rollbackTo()` then adopted the unverified hash as the canonical ancestor.
+  async function storeWithEventsAt1And10() {
+    const store = openSqliteSyncStore({ path: ":memory:" })
+    const b1 = makeBlockHash(1, 0)
+    const b10 = makeBlockHash(10, 0)
+    await Effect.runPromise(
+      store.appendEvent({
+        operationId: "op-1",
+        generation: 1,
+        blockHeight: 1,
+        blockHash: b1,
+        parentHash: GENESIS_BLOCK_HASH,
+        actor: ALICE,
+        payload: { step: 1 },
+        timestampMs: 1_000,
+      }),
+    )
+    await Effect.runPromise(
+      store.appendEvent({
+        operationId: "op-10",
+        generation: 1,
+        blockHeight: 10,
+        blockHash: b10,
+        parentHash: b1,
+        actor: ALICE,
+        payload: { step: 10 },
+        timestampMs: 1_010,
+      }),
+    )
+    return { store, b1, b10 }
+  }
+
+  it("refuses a checkpoint between recorded heights, so rollback cannot adopt it", async () => {
+    const { store } = await storeWithEventsAt1And10()
+    try {
+      const evil = makeBlockHash(5, 666)
+      const insertExit = await Effect.runPromiseExit(
+        store.recordBlockCheckpoint({ blockHeight: 5, blockHash: evil, parentHash: makeBlockHash(4, 666) }),
+      )
+      expect(Exit.isFailure(insertExit)).toBe(true)
+      if (Exit.isFailure(insertExit)) {
+        expect(Cause.squash(insertExit.cause)).toBeInstanceOf(SyncFencingError)
+      }
+
+      const rollbackExit = await Effect.runPromiseExit(store.rollbackTo(5, evil, 2_000))
+      expect(Exit.isFailure(rollbackExit)).toBe(true)
+      if (Exit.isFailure(rollbackExit)) {
+        expect(Cause.squash(rollbackExit.cause)).toBeInstanceOf(SyncFencingError)
+      }
+
+      const snapshot = await Effect.runPromise(store.getSnapshot())
+      expect(snapshot.meta.generation).toBe(1)
+      expect(snapshot.meta.tipBlockHeight).toBe(10)
+    } finally {
+      store.close()
+    }
+  })
+
+  it("still accepts an exact replay and a linked checkpoint above the latest one", async () => {
+    const { store, b1, b10 } = await storeWithEventsAt1And10()
+    try {
+      const replay = await Effect.runPromise(
+        store.recordBlockCheckpoint({ blockHeight: 1, blockHash: b1, parentHash: GENESIS_BLOCK_HASH }),
+      )
+      expect(replay.blockHash).toBe(b1)
+
+      const b12 = makeBlockHash(12, 0)
+      const linked = await Effect.runPromise(
+        store.recordBlockCheckpoint({ blockHeight: 12, blockHash: b12, parentHash: b10 }),
+      )
+      expect(linked.blockHeight).toBe(12)
+
+      const unlinkedExit = await Effect.runPromiseExit(
+        store.recordBlockCheckpoint({
+          blockHeight: 14,
+          blockHash: makeBlockHash(14, 0),
+          parentHash: makeBlockHash(13, 9),
+        }),
+      )
+      expect(Exit.isFailure(unlinkedExit)).toBe(true)
+
+      const conflictExit = await Effect.runPromiseExit(
+        store.recordBlockCheckpoint({ blockHeight: 1, blockHash: makeBlockHash(1, 9), parentHash: GENESIS_BLOCK_HASH }),
+      )
+      expect(Exit.isFailure(conflictExit)).toBe(true)
+    } finally {
+      store.close()
+    }
+  })
+})
+
+describe("@stax/services rollbackTo ancestor-only (regression)", () => {
+  // appendEvent used to link a new block to the event tip even when checkpoints were recorded
+  // above that tip. The new block then sat on a different branch from those checkpoints, and
+  // rollbackTo() adopted one of them as "ancestor" although it was not on the tip's chain.
+  it("refuses a block that links past recorded checkpoints, so every checkpoint stays an ancestor", async () => {
+    const store = openSqliteSyncStore({ path: ":memory:" })
+    try {
+      const b1 = makeBlockHash(1, 0)
+      const b2 = makeBlockHash(2, 0)
+      const c3 = makeBlockHash(3, 0)
+      const c6 = makeBlockHash(6, 0)
+      const append = (height: number, hash: string, parentHash: string, op: string) =>
+        store.appendEvent({
+          operationId: op,
+          generation: 1,
+          blockHeight: height,
+          blockHash: hash,
+          parentHash,
+          actor: ALICE,
+          payload: { height },
+          timestampMs: 1_000 + height,
+        })
+      await Effect.runPromise(append(1, b1, GENESIS_BLOCK_HASH, "op-1"))
+      await Effect.runPromise(append(2, b2, b1, "op-2"))
+      await Effect.runPromise(store.recordBlockCheckpoint({ blockHeight: 3, blockHash: c3, parentHash: b2 }))
+      await Effect.runPromise(store.recordBlockCheckpoint({ blockHeight: 6, blockHash: c6, parentHash: c3 }))
+
+      // Block 7 claims block 2 as parent. That forks away from checkpoints 3 and 6.
+      const forkExit = await Effect.runPromiseExit(append(7, makeBlockHash(7, 9), b2, "op-7-fork"))
+      expect(Exit.isFailure(forkExit)).toBe(true)
+      if (Exit.isFailure(forkExit)) {
+        expect(Cause.squash(forkExit.cause)).toBeInstanceOf(SyncFencingError)
+      }
+      // A block between recorded checkpoints that is not itself a checkpoint is unverifiable.
+      const betweenExit = await Effect.runPromiseExit(append(4, makeBlockHash(4, 9), c3, "op-4"))
+      expect(Exit.isFailure(betweenExit)).toBe(true)
+      expect((await Effect.runPromise(store.getSnapshot())).meta.tipBlockHeight).toBe(2)
+
+      // Block 7 on top of the newest checkpoint is accepted, and so is an event for a recorded
+      // checkpoint height... but only before the tip has moved past it.
+      const b7 = makeBlockHash(7, 0)
+      const ok7 = await Effect.runPromise(append(7, b7, c6, "op-7"))
+      expect(ok7.applied).toBe(true)
+
+      // Both recorded checkpoints are now real ancestors of the tip, so rollback to them is valid.
+      const rb = await Effect.runPromise(store.rollbackTo(6, c6, 2_000))
+      expect(rb.tipBlockHeight).toBe(6)
+      expect(rb.tipBlockHash).toBe(c6)
+      expect(rb.rolledBackCount).toBe(1)
+      expect(await Effect.runPromise(store.verifyReplayEquivalence())).toBe(true)
+    } finally {
+      store.close()
+    }
+  })
+
+  it("accepts an event for a recorded checkpoint height when hash and parent match the record", async () => {
+    const store = openSqliteSyncStore({ path: ":memory:" })
+    try {
+      const b1 = makeBlockHash(1, 0)
+      const c3 = makeBlockHash(3, 0)
+      await Effect.runPromise(
+        store.appendEvent({
+          operationId: "op-1",
+          generation: 1,
+          blockHeight: 1,
+          blockHash: b1,
+          parentHash: GENESIS_BLOCK_HASH,
+          actor: ALICE,
+          payload: { n: 1 },
+          timestampMs: 1_000,
+        }),
+      )
+      await Effect.runPromise(store.recordBlockCheckpoint({ blockHeight: 3, blockHash: c3, parentHash: b1 }))
+      const wrongHash = await Effect.runPromiseExit(
+        store.appendEvent({
+          operationId: "op-3-bad",
+          generation: 1,
+          blockHeight: 3,
+          blockHash: makeBlockHash(3, 7),
+          parentHash: b1,
+          actor: ALICE,
+          payload: { n: 3 },
+          timestampMs: 1_003,
+        }),
+      )
+      expect(Exit.isFailure(wrongHash)).toBe(true)
+      const ok = await Effect.runPromise(
+        store.appendEvent({
+          operationId: "op-3",
+          generation: 1,
+          blockHeight: 3,
+          blockHash: c3,
+          parentHash: b1,
+          actor: ALICE,
+          payload: { n: 3 },
+          timestampMs: 1_003,
+        }),
+      )
+      expect(ok.applied).toBe(true)
+      expect((await Effect.runPromise(store.getSnapshot())).meta.tipBlockHash).toBe(c3)
+    } finally {
+      store.close()
+    }
+  })
+})

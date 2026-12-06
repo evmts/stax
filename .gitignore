@@ -16,3 +16,5 @@ formal/.lake/
 .env.local
 .env.*.local
 *.log
+__pycache__/
+*.pyc

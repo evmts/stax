@@ -15,7 +15,11 @@
   "scripts": {
     "test": "bun test packages apps infra",
     "test:contracts": "forge test --root contracts",
-    "test:formal": "sh -c 'PATH=\"$HOME/.elan/bin:$PATH\" lake --dir formal build && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean'",
+    "test:formal": "sh -c 'PATH=\"$HOME/.elan/bin:$PATH\" lake --dir formal build && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean && (cd formal && PATH=\"$HOME/.elan/bin:$PATH\" lake env lean AuditAxioms.lean)'",
+    "test:oracle": "bun test scripts/diff-oracle.test.ts fuzz/lean-oracle.fuzz.test.ts",
+    "test:smt": "python3 verify/smt/run_smt_suite.py --self-test && python3 verify/smt/run_smt_suite.py",
+    "fuzz": "bun test fuzz",
+    "check:safety": "python3 scripts/check-safety-audit.py --self-test && python3 scripts/check-safety-audit.py",
     "typecheck": "vibelang -p tsconfig.json --noEmit",
     "check:graph": "node .smithers/check-graph.mjs",
     "check:uphill": "node .agents/uphill/metrics/verification.mjs && node .agents/uphill/metrics/security.mjs && node .agents/uphill/metrics/documentation.mjs",
@@ -23,6 +27,7 @@
     "build:site": "pnpm --filter @stax/site build",
     "dev:host": "bun run scripts/stax-local-host.mjs",
     "bench": "bun benchmarks/bench.mjs",
+    "bench:parity": "bun benchmarks/parity-bench.mjs",
     "bench:frontend": "node benchmarks/frontend-perf.mjs"
   },
   "dependencies": {

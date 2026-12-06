@@ -208,6 +208,22 @@ function padAddressTopic(addr: EthAddress): Bytes32 {
   return `0x${addr.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`
 }
 
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000"
+
+/**
+ * Address argument of a decoded call. Calldata too short for the known ABI decodes to raw
+ * 32-byte words, which are not addresses. Take the low 20 bytes of a full word, as the EVM
+ * does, and fall back to the zero address for anything else, so a malformed dapp transaction
+ * still produces a trace instead of throwing "Invalid address".
+ */
+function decodedAddressParam(value: string | undefined): EthAddress {
+  if (value === undefined) return ZERO_ADDRESS
+  const lower = value.toLowerCase()
+  if (/^0x[0-9a-f]{40}$/.test(lower)) return lower
+  if (/^0x[0-9a-f]{64}$/.test(lower)) return `0x${lower.slice(26)}`
+  return ZERO_ADDRESS
+}
+
 function isqrtBigInt(n: bigint): bigint {
   if (n <= 0n) return 0n
   let x = n
@@ -563,7 +579,7 @@ export function buildFullSimulationTrace(input: {
       )
     } else if (sel === "0x095ea7b3") {
       // ERC-20 approve(address spender, uint256 amount)
-      const spender = (decodedCall.params[0]?.value ?? "0x0000000000000000000000000000000000000000").toLowerCase()
+      const spender = decodedAddressParam(decodedCall.params[0]?.value)
       const amount = decodedCall.params[1]?.value ? BigInt(decodedCall.params[1]!.value) : 0n
       const isUnlimited = amount >= (1n << 255n)
       const spenderInfo = resolveIndexedContract(spender, chainId)
@@ -613,7 +629,7 @@ export function buildFullSimulationTrace(input: {
       })
     } else if (sel === "0xa9059cbb") {
       // ERC-20 transfer(address to, uint256 amount)
-      const recipient = (decodedCall.params[0]?.value ?? "0x0000000000000000000000000000000000000000").toLowerCase()
+      const recipient = decodedAddressParam(decodedCall.params[0]?.value)
       const amount = decodedCall.params[1]?.value ? BigInt(decodedCall.params[1]!.value) : 0n
       const balSlot = BigInt(targetToken.storageBalanceSlot ?? 0)
       const beforeSender = to === BASE_USDC_ADDRESS ? senderUsdcBefore : amount * 2n

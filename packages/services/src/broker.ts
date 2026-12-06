@@ -207,6 +207,9 @@ const EXECUTABLE_SINK_PATTERNS: ReadonlyArray<{ readonly name: string; readonly 
 
 const textDecoder = new TextDecoder()
 
+/** Upper bound on decoded JSON nodes that `assertNoExecutableSink` scans before it refuses. */
+export const MAX_SINK_SCAN_NODES = 10_000
+
 /**
  * Enforces the strict outbound request header allowlist and strips CR/LF/NUL injection attempts.
  */
@@ -244,7 +247,16 @@ export function assertNoExecutableSink(opId: string, rawText: string, parsed?: u
   if (parsed !== undefined) {
     const stack: Array<unknown> = [parsed]
     let visitedNodes = 0
-    while (stack.length > 0 && visitedNodes < 10_000) {
+    while (stack.length > 0) {
+      // Fail closed when the node budget runs out. Returning here would let a payload hide a
+      // JSON-escaped sink (`\u003cscript`) behind more than MAX_SINK_SCAN_NODES filler values.
+      if (visitedNodes >= MAX_SINK_SCAN_NODES) {
+        throw new BrokerExecutableSinkError({
+          opId,
+          pattern: "scan-budget-exceeded",
+          reason: `Decoded JSON payload exceeds the ${MAX_SINK_SCAN_NODES}-node executable sink scan budget`,
+        })
+      }
       const current = stack.pop()
       visitedNodes += 1
       if (typeof current === "string") {

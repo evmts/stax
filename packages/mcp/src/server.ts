@@ -371,6 +371,13 @@ async function readBoundedBodyText(request: Request, maxBytes: number): Promise<
  *    and `done` payload to a bounded UTF-8 JSON string inside the worker before `postMessage`.
  * 5. Never passes an outer-realm Promise or callback to guest code; settles strictly inside the
  *    inner realm using pre-captured `Promise.prototype.then`.
+ * 6. Never lets an outer-realm exception reach guest code: every call from the inner realm into
+ *    an outer bridge function is wrapped in an inner-realm `try/catch` that rethrows a fresh
+ *    inner-realm `Error`. A guest that recurses to the stack limit and then calls `ctx.call` or
+ *    `done` therefore cannot obtain an outer `RangeError`.
+ * 7. Removes every string-to-code constructor (`Function`, `AsyncFunction`, `GeneratorFunction`,
+ *    `AsyncGeneratorFunction`) from the outer realm after bootstrap, so no outer object's
+ *    constructor chain can compile source.
  */
 const WORKER_BOOTSTRAP_SOURCE = String.raw`
 "use strict";
@@ -717,20 +724,28 @@ const INNER_SETUP_SOURCE = [
   "          reject(boundaryError('cell.call.args', '$', 'IPC payload exceeds limit of ' + cfgMaxIpcBytes + ' bytes'));",
   "          return;",
   "        }",
-  "        b.call(",
-  "          flowName,",
-  "          argsJson,",
-  "          function (vJson) {",
-  "            try {",
-  "              resolve(_JSON_parse(vJson));",
-  "            } catch {",
-  "              reject(new _Error('Failed to parse host flow response'));",
+  "        // The bridge function belongs to the OUTER worker realm. Anything it throws, such as a",
+  "        // stack-overflow RangeError raised while guest code recurses, is an outer-realm object",
+  "        // whose constructor chain reaches the outer Function constructor. Never let one reach",
+  "        // guest code: catch it here and reject with a fresh inner-realm Error instead.",
+  "        try {",
+  "          b.call(",
+  "            flowName,",
+  "            argsJson,",
+  "            function (vJson) {",
+  "              try {",
+  "                resolve(_JSON_parse(vJson));",
+  "              } catch {",
+  "                reject(new _Error('Failed to parse host flow response'));",
+  "              }",
+  "            },",
+  "            function (errMsg) {",
+  "              reject(new _Error(_String(errMsg)));",
   "            }",
-  "          },",
-  "          function (errMsg) {",
-  "            reject(new _Error(errMsg));",
-  "          }",
-  "        );",
+  "          );",
+  "        } catch {",
+  "          reject(new _Error('Code-Mode host bridge call failed'));",
+  "        }",
   "      });",
   "    }),",
   "  });",
@@ -741,7 +756,12 @@ const INNER_SETUP_SOURCE = [
   "    if (estEnvelope > cfgMaxIpcBytes) {",
   "      throw boundaryError('cell.result', '$', 'IPC payload exceeds limit of ' + cfgMaxIpcBytes + ' bytes');",
   "    }",
-  "    b.done(valueJson);",
+  "    // Same rule as ctx.call: an outer-realm exception must not cross into guest code.",
+  "    try {",
+  "      b.done(valueJson);",
+  "    } catch {",
+  "      throw new _Error('Code-Mode host bridge result delivery failed');",
+  "    }",
   "    return _Object_freeze({ __staxDone: true });",
   "  });",
   "",
@@ -794,6 +814,34 @@ const INNER_SETUP_SOURCE = [
 
 sandbox.__staxBootstrap = { call: bridgeCall, done: bridgeDone, finish: bridgeFinish };
 const innerRuntime = vm.runInContext(INNER_SETUP_SOURCE, sandbox);
+
+// Defense in depth for the OUTER realm. The inner realm forbids code generation from strings,
+// but this outer realm cannot. If an outer-realm object ever reached guest code, its
+// constructor chain (err.constructor.constructor) would be the outer Function constructor,
+// which compiles arbitrary source with access to the remaining Bun globals. Remove every
+// string-to-code constructor from the outer realm now that bootstrap no longer needs one.
+{
+  const _defineProperty = Object.defineProperty;
+  const _getPrototypeOf = Object.getPrototypeOf;
+  const codeConstructorOwners = [
+    Function.prototype,
+    _getPrototypeOf(async function () {}),
+    _getPrototypeOf(function* () {}),
+    _getPrototypeOf(async function* () {}),
+  ];
+  for (const owner of codeConstructorOwners) {
+    _defineProperty(owner, "constructor", {
+      value: undefined,
+      writable: false,
+      enumerable: false,
+      configurable: false,
+    });
+  }
+  delete globalThis.Function;
+  if (typeof globalThis.Function !== "undefined") {
+    _defineProperty(globalThis, "Function", { value: undefined, writable: false, configurable: false });
+  }
+}
 
 parentPort.on("message", (raw) => {
   let msg;

@@ -215,6 +215,9 @@ importers:
       '@tevm/effect':
         specifier: file:../../.packages/tevm-effect-0.1.0.tgz
         version: file:.packages/tevm-effect-0.1.0.tgz(@effect/platform-bun@4.1.6(effect@4.1.6))(@effect/platform-node@4.1.6(effect@4.1.6)(redis@6.2.1(@opentelemetry/api@1.10.0)))(@tevm/voltaire@0.6.1)
+      '@tevm/voltaire':
+        specifier: 0.6.1
+        version: 0.6.1
       effect:
         specifier: 4.1.6
         version: 4.1.6

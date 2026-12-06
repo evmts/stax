@@ -1,0 +1,83 @@
+name: Formal Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  smt-and-safety-audit:
+    name: Z3 SMT Suite, Source Pins & Safety Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+
+      # Fails when a pinned production function or a proof file changed without --update-pins.
+      - name: Check SMT model pins against production source
+        run: python3 verify/smt/run_smt_suite.py --check
+
+      - name: Prove the SMT gate fails closed
+        run: python3 verify/smt/run_smt_suite.py --self-test
+
+      - name: Solve every SMT theorem and vacuity check
+        run: python3 verify/smt/run_smt_suite.py
+
+      - name: Prove the safety audit linter fails closed
+        run: python3 scripts/check-safety-audit.py --self-test
+
+      # Fails when SAFETY.md and the security boundary operations in source disagree.
+      - name: Check SAFETY.md against production source (zero drift)
+        run: python3 scripts/check-safety-audit.py
+
+  lean-proofs-and-oracle:
+    name: Lean 4 Proofs, Axiom Audit & Differential Oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install elan (toolchain pinned by formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build every Lean module and the native oracle (warnings are errors)
+        run: lake --dir formal build
+
+      - name: Reject sorry
+        run: "! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean formal/Main.lean"
+
+      - name: Audit axioms of every theorem
+        working-directory: formal
+        run: lake env lean AuditAxioms.lean
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lean differential oracle (0 discrepancies tolerated)
+        run: bun test scripts/diff-oracle.test.ts fuzz/lean-oracle.fuzz.test.ts

@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "note": "Regenerate ONLY after re-reviewing every affected SMT model: python3 verify/smt/run_smt_suite.py --update-pins",
+  "pins": {
+    "auth.makeMcpAuthService": {
+      "file": "packages/mcp/src/auth.ts",
+      "symbol": "makeMcpAuthService",
+      "lines": "528",
+      "sha256": "d96ab231778437757a8a1bfcb5515c28e87b9342e3491e7702ae90743d1504c4"
+    },
+    "auth.sanitizeMcpScopes": {
+      "file": "packages/mcp/src/auth.ts",
+      "symbol": "sanitizeMcpScopes",
+      "lines": "20",
+      "sha256": "b698acbe811dc18b76f55acb23078912adda0662d778dd5946232cf3a43cd337"
+    },
+    "registry.intersectCapabilities": {
+      "file": "packages/services/src/registry.ts",
+      "symbol": "intersectCapabilities",
+      "lines": "11",
+      "sha256": "a86bda29bbb0803ff32aacc6eedc0f81853960bd012ae1bb235ad3e0a838456a"
+    },
+    "registry.requireCapability": {
+      "file": "packages/services/src/registry.ts",
+      "symbol": "requireCapability",
+      "lines": "13",
+      "sha256": "e4e8b3b9fb9f6240610a64acdae82582b9cfb55f0bcea09b23b9d2f6a95b9834"
+    },
+    "router.routeNodeRead": {
+      "file": "packages/node/src/router.ts",
+      "symbol": "routeNodeRead",
+      "lines": "46",
+      "sha256": "1176773e44d62f6637c303c6e7deae3c61d930e2fdbc5bc2080846f975cc7451"
+    },
+    "sync.applyFencedEvent": {
+      "file": "packages/services/src/sync.ts",
+      "symbol": "applyFencedEvent",
+      "lines": "61",
+      "sha256": "6f9f8f455173976bba698423d81c5516334ee46b2f12d4535e954142870eeb5f"
+    },
+    "vault._closeReservation": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "_closeReservation",
+      "lines": "34",
+      "sha256": "4270b590857b5c2b1dbf57c33e2bed084358ad7f0994c1665c8c91d52bfea55e"
+    },
+    "vault._transferOut": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "_transferOut",
+      "lines": "24",
+      "sha256": "6e218119864f91a233880bcefa86a6671aaf3bada1e5fc1559205eef91498c11"
+    },
+    "vault.claimFees": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "claimFees",
+      "lines": "11",
+      "sha256": "012a77e65b3a26f616c8fabc36ba6a19620940610c6cf6fd4bc6c16489f3006d"
+    },
+    "vault.claimFeesAmount": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "claimFeesAmount",
+      "lines": "12",
+      "sha256": "a5edec4c2d16c37465ff228568ca388c1e8e923f0750badbbca57019dbfc2d98"
+    },
+    "vault.openReservation": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "openReservation",
+      "lines": "49",
+      "sha256": "ff74a43fbd854663c0b9a71468a6f06ba02650fe78ecab19cd65a552aaaa289b"
+    },
+    "vault.settleCumulative": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "settleCumulative",
+      "lines": "35",
+      "sha256": "63e9728bad561c69d68ee6be42138bd9071e01bee53ebbc7c078721775278bb1"
+    },
+    "vault.withdraw": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "withdraw",
+      "lines": "15",
+      "sha256": "035280b4255089a7d7eb9ae873c3ac0e21447a1e34517f76041eecb17609a465"
+    },
+    "wallet.makeMemoryWalletService": {
+      "file": "packages/services/src/wallet.ts",
+      "symbol": "makeMemoryWalletService",
+      "lines": "567",
+      "sha256": "97df3ff850490c082646cf97c81e6f488be97cd1a757dfbf83ce720de1d17288"
+    }
+  },
+  "proofs": {
+    "capabilities_intersection_least_privilege.smt2": "64a36938a0264414efc815804a79fbf1c4523e1bda6384b3e678ed74e5a3c58f",
+    "mcp_auth_delegation_narrowing.smt2": "a910e575aee5228e0b0bd2db2bad5478a0468ce953285e7c00c3ff12da81dcd9",
+    "mcp_auth_scope_sanitization.smt2": "6154db09629dfab68f33cf621f42ea0cb37d019a1e5cc8ba227adc8060c8ad30",
+    "mcp_auth_verify_bearer_gate.smt2": "2bc5fdf7a3f1e3a747d446c4912b5563e7bfbdc383fbdb3469f3c3f7cfdbc2dd",
+    "node_router_cache_soundness.smt2": "af738e265e1348a65d540cb08e6bca04e6090cbb7be16852e5268238313ca180",
+    "node_router_fork_isolation.smt2": "d2a0fb08d54fa4b2961357b9c504e58e4f04a7ae4238ce3e26d2538267ce9283",
+    "sync_fencing_monotonic_progress.smt2": "11a0b17a856f60382f9ce3158fe83235a53c83ff09ad09941097e0b13b82c815",
+    "sync_fencing_replay_idempotency.smt2": "418db3a8ac22415e7bc6d72e7d1a882bc038831b0110a97d76615173b3624696",
+    "vault_close_authorization_window.smt2": "1c36dabb5caf7134a1eed3f5ff48cb55efbf1b319e29daa91ae88c8518067883",
+    "vault_close_reservation_refund_conservation.smt2": "1c5808e191b3b1439eb62c1b67ebb12bcd0e1ed9d97e96266279a41596393335",
+    "vault_open_reservation_conservation.smt2": "c2e874035b3bc022d7401e55c56d3e9b2758e8043a5ce40ee7533df32d466a2a",
+    "vault_settle_cumulative_conservation.smt2": "27d6a4d2efb42ed29cb5b7e2b35d65d3eaf634165952f814ee06b9797b5c5e55",
+    "vault_settle_replay_path_independence.smt2": "0a03bb69ad8378fb09c77f15efbe4b6ded51324a8a691eb8d5a973cc57a9e524",
+    "vault_withdraw_and_fee_claim_solvency.smt2": "376581784c060af914a726b54a8b538f9b45857992710adcbb1970e3fa3c5739",
+    "wallet_signature_bounded_by_simulation_expiry.smt2": "c4f9a85b52d19ba4bbf79d96c2203faf26de4dd06e7c5d688bfe0b7922bcba58"
+  },
+  "theorems": {
+    "vault_open_reservation_conservation": [
+      "vault.openReservation"
+    ],
+    "vault_settle_cumulative_conservation": [
+      "vault.settleCumulative"
+    ],
+    "vault_settle_replay_path_independence": [
+      "vault.settleCumulative"
+    ],
+    "vault_close_reservation_refund_conservation": [
+      "vault._closeReservation"
+    ],
+    "vault_close_authorization_window": [
+      "vault._closeReservation",
+      "vault.openReservation",
+      "vault.settleCumulative"
+    ],
+    "vault_withdraw_and_fee_claim_solvency": [
+      "vault.withdraw",
+      "vault.claimFees",
+      "vault.claimFeesAmount",
+      "vault._transferOut"
+    ],
+    "capabilities_intersection_least_privilege": [
+      "registry.intersectCapabilities",
+      "registry.requireCapability"
+    ],
+    "mcp_auth_scope_sanitization": [
+      "auth.sanitizeMcpScopes"
+    ],
+    "mcp_auth_delegation_narrowing": [
+      "auth.sanitizeMcpScopes",
+      "auth.makeMcpAuthService"
+    ],
+    "mcp_auth_verify_bearer_gate": [
+      "auth.makeMcpAuthService"
+    ],
+    "node_router_fork_isolation": [
+      "router.routeNodeRead"
+    ],
+    "node_router_cache_soundness": [
+      "router.routeNodeRead"
+    ],
+    "sync_fencing_monotonic_progress": [
+      "sync.applyFencedEvent"
+    ],
+    "sync_fencing_replay_idempotency": [
+      "sync.applyFencedEvent"
+    ],
+    "wallet_signature_bounded_by_simulation_expiry": [
+      "wallet.makeMemoryWalletService"
+    ]
+  }
+}

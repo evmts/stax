@@ -467,3 +467,57 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
     )
   })
 })
+
+describe("@stax/node ABI decoder work bounds (regression)", () => {
+  const bigintSafe = (_key: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v)
+
+  it("refuses aliased nested-array calldata instead of expanding it to millions of values", () => {
+    // Every word is 256. Each nested array then claims length 256 and points every element at
+    // the same bytes. 9,476 bytes used to decode into 16.7 million values in about 20 seconds.
+    const selector = computeSelector("f(uint256[][][])")
+    const word = "0".repeat(61) + "100"
+    const calldata = `${selector}${word.repeat(296)}` as `0x${string}`
+    expect((calldata.length - 2) / 2).toBe(9_476)
+
+    const started = performance.now()
+    const decoded = decodeCalldataAuto(calldata, { signature: "f(uint256[][][] a)" })
+    const elapsedMs = performance.now() - started
+
+    expect(elapsedMs).toBeLessThan(2_000)
+    expect(JSON.stringify(decoded, bigintSafe).length).toBeLessThan(200_000)
+  })
+
+  it("still decodes honest nested arrays", () => {
+    const encoded = encodeCalldataAuto("f(uint256[][] a)", [
+      [
+        [1n, 2n, 3n],
+        [4n, 5n],
+        [],
+      ],
+    ])
+    const decoded = decodeCalldataAuto(encoded.calldata, { signature: "f(uint256[][] a)" })
+    expect(decoded.functionName).toBe("f")
+    expect(JSON.stringify(decoded.params, bigintSafe)).toContain("1")
+  })
+
+  it("rejects out-of-range integer widths before any big shift", () => {
+    const started = performance.now()
+    expect(() => encodeCalldataAuto("f(uint1000000000 a)", [1n])).toThrow()
+    expect(() => encodeCalldataAuto("f(int7 a)", [1n])).toThrow()
+    expect(() => encodeCalldataAuto("f(uint264 a)", [1n])).toThrow()
+    expect(performance.now() - started).toBeLessThan(1_000)
+    // Valid widths keep working.
+    expect(encodeCalldataAuto("f(uint8 a)", [255n]).calldata.endsWith("ff")).toBe(true)
+    expect(() => encodeCalldataAuto("f(uint8 a)", [256n])).toThrow()
+  })
+
+  it("rejects an oversized fixed array length from the signature before allocating", () => {
+    const selector = computeSelector("f(uint256[4000000000])")
+    const started = performance.now()
+    const decoded = decodeCalldataAuto(`${selector}${"0".repeat(64)}` as `0x${string}`, {
+      signature: "f(uint256[4000000000] a)",
+    })
+    expect(performance.now() - started).toBeLessThan(1_000)
+    expect(JSON.stringify(decoded, bigintSafe).length).toBeLessThan(10_000)
+  })
+})

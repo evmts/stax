@@ -686,20 +686,50 @@ export class SqliteSyncStore {
             .get(input.blockHeight) as RawCheckpointRow | undefined
 
           if (input.blockHeight > meta.tipBlockHeight) {
-            if (input.parentHash !== undefined && input.parentHash !== meta.tipBlockHash) {
-              throw new SyncFencingError({
-                expectedGeneration: meta.generation,
-                actualGeneration: input.generation,
-                expectedCursor: meta.cursor + 1,
-                actualCursor: meta.cursor + 1,
-                reason: `parentHash ${input.parentHash} does not link to canonical tip ${meta.tipBlockHash}`,
-              })
-            }
-            const resolvedParentHash = input.parentHash ?? meta.tipBlockHash
-            if (existingCheckpoint !== undefined) {
+            // The recorded checkpoints form one linear chain. Its newest entry is the header a
+            // new block must link to. That entry is the event tip unless empty-block checkpoints
+            // were recorded above it with recordBlockCheckpoint().
+            const head = this.db
+              .prepare(
+                "SELECT block_height, block_hash, parent_hash FROM block_checkpoints ORDER BY block_height DESC LIMIT 1",
+              )
+              .get() as RawCheckpointRow | undefined
+            const headHeight = head !== undefined ? Number(head.block_height) : meta.tipBlockHeight
+            const headHash = head !== undefined ? String(head.block_hash) : meta.tipBlockHash
+
+            if (input.blockHeight > headHeight) {
+              if (input.parentHash !== undefined && input.parentHash !== headHash) {
+                throw new SyncFencingError({
+                  expectedGeneration: meta.generation,
+                  actualGeneration: input.generation,
+                  expectedCursor: meta.cursor + 1,
+                  actualCursor: meta.cursor + 1,
+                  reason: `parentHash ${input.parentHash} does not link to canonical tip ${headHash}`,
+                })
+              }
+              this.db
+                .prepare(
+                  `INSERT INTO block_checkpoints (block_height, block_hash, parent_hash)
+                   VALUES (?, ?, ?)`,
+                )
+                .run(input.blockHeight, input.blockHash, headHash)
+            } else {
+              // At or below the newest recorded header. Only a block that IS a recorded checkpoint
+              // is on the chain. Linking past recorded checkpoints to an older block would fork
+              // away from them and leave rollbackTo() able to adopt a header from the other branch.
+              if (existingCheckpoint === undefined) {
+                throw new SyncFencingError({
+                  expectedGeneration: meta.generation,
+                  actualGeneration: input.generation,
+                  expectedCursor: meta.cursor + 1,
+                  actualCursor: meta.cursor + 1,
+                  reason: `Cannot append unverifiable blockHeight ${input.blockHeight} at or below recorded checkpoint height ${headHeight}`,
+                })
+              }
               if (
                 String(existingCheckpoint.block_hash) !== input.blockHash ||
-                String(existingCheckpoint.parent_hash) !== resolvedParentHash
+                (input.parentHash !== undefined &&
+                  String(existingCheckpoint.parent_hash) !== input.parentHash)
               ) {
                 throw new SyncFencingError({
                   expectedGeneration: meta.generation,
@@ -709,13 +739,6 @@ export class SqliteSyncStore {
                   reason: `Conflicting block_checkpoint at height ${input.blockHeight}`,
                 })
               }
-            } else {
-              this.db
-                .prepare(
-                  `INSERT INTO block_checkpoints (block_height, block_hash, parent_hash)
-                   VALUES (?, ?, ?)`,
-                )
-                .run(input.blockHeight, input.blockHash, resolvedParentHash)
             }
           } else {
             // Same block height as current tip
@@ -945,6 +968,8 @@ export class SqliteSyncStore {
   /**
    * Records a verified header checkpoint for a block height (including empty blocks without events)
    * so `rollbackTo()` can verify sparse ancestor heights against the header chain.
+   * Accepts only an exact replay of a recorded checkpoint or a new height above the latest
+   * checkpoint whose `parentHash` links to it. Any other height is refused.
    */
   recordBlockCheckpoint(
     checkpoint: BlockCheckpointRecord,
@@ -989,6 +1014,18 @@ export class SqliteSyncStore {
             )
             .get() as RawCheckpointRow | undefined
           const meta = this.readMetaRaw()
+          // Checkpoints form a sparse chain: each one links to the checkpoint recorded before it.
+          // A new height below the latest checkpoint has no link that this store can verify, so
+          // accepting it would let `rollbackTo()` adopt an unverified header as canonical ancestor.
+          if (latest !== undefined && checkpoint.blockHeight < Number(latest.block_height)) {
+            throw new SyncFencingError({
+              expectedGeneration: meta.generation,
+              actualGeneration: meta.generation,
+              expectedCursor: meta.cursor,
+              actualCursor: meta.cursor,
+              reason: `Cannot record unverifiable checkpoint at height ${checkpoint.blockHeight} below latest checkpoint height ${Number(latest.block_height)}`,
+            })
+          }
           if (
             latest !== undefined &&
             checkpoint.blockHeight > Number(latest.block_height) &&

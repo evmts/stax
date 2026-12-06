@@ -4,7 +4,7 @@
 
 verification:
   title: Formal Verification
-  description: Keep all Lean 4 proof modules verified with 0 sorrys, native differential oracle compiled when configured, and Foundry fuzz/invariant suites green.
+  description: Keep all Lean 4 proof modules verified with 0 sorrys, the native differential oracle compiled, the Z3 suite source-pinned, SAFETY.md at zero drift, and fuzz suites present.
   run: node .agents/uphill/metrics/verification.mjs
   lean-zero-sorrys:
     description: Zero `sorry` placeholders across formal/StaxFormal.lean and formal/StaxFormal/*.lean.
@@ -22,6 +22,18 @@ verification:
     better: higher
     poor: 0
     description: Foundry fuzz (`testFuzz_*`) and stateful invariant (`invariant_*`) test functions in contracts/test/*.sol (target >= 3).
+  smt-source-pins:
+    description: Every Z3-modeled production function and every proof file matches verify/smt/model_pins.json (`python3 verify/smt/run_smt_suite.py --check`).
+  smt-theorem-count:
+    better: higher
+    poor: 5
+    description: Source-pinned Z3 theorems in verify/smt/proofs, each with a hypothesis vacuity check (target >= 10).
+  safety-audit-zero-drift:
+    description: SAFETY.md audits every security boundary operation in production source with zero drift (`python3 scripts/check-safety-audit.py`).
+  seeded-fuzz-suites:
+    better: higher
+    poor: 2
+    description: Seeded model-based and adversarial fuzz suites in fuzz/*.fuzz.test.ts (target >= 5).
 
 correctness:
   title: Build & Correctness

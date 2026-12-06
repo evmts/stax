@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { emit, readText, ROOT, walkFiles } from "./_lib.mjs"
 
@@ -75,4 +76,51 @@ for (const file of solTests) {
 emit("foundry-fuzz-invariants", fuzzCount + invariantCount, {
   target: 3,
   note: `${fuzzCount} fuzz + ${invariantCount} invariant functions across ${fuzzSuiteFiles} Foundry suites`,
+})
+
+// ---------------------------------------------------------------------------
+// SMT suite, safety audit and fuzz suites
+// ---------------------------------------------------------------------------
+
+function python(args) {
+  const proc = spawnSync("python3", args, { cwd: ROOT, encoding: "utf8" })
+  const lines = `${proc.stdout ?? ""}${proc.stderr ?? ""}`.trim().split("\n")
+  return { ok: proc.status === 0, lastLine: lines[lines.length - 1] ?? "" }
+}
+
+const pinsPath = join(ROOT, "verify/smt/model_pins.json")
+if (existsSync(pinsPath)) {
+  const pins = JSON.parse(readText("verify/smt/model_pins.json"))
+  const proofCount = Object.keys(pins.proofs ?? {}).length
+  const pinCount = Object.keys(pins.pins ?? {}).length
+  const drift = python(["verify/smt/run_smt_suite.py", "--check"])
+  emit("smt-source-pins", drift.ok ? "pass" : "fail", {
+    note: drift.ok
+      ? `${pinCount} production source spans and ${proofCount} proof files match model_pins.json`
+      : drift.lastLine,
+  })
+  emit("smt-theorem-count", proofCount, {
+    target: 10,
+    note: `${proofCount} Z3 theorems in verify/smt/proofs, each with a vacuity check`,
+  })
+} else {
+  emit("smt-source-pins", "fail", { note: "verify/smt/model_pins.json is missing" })
+}
+
+if (existsSync(join(ROOT, "scripts/check-safety-audit.py"))) {
+  const audit = python(["scripts/check-safety-audit.py"])
+  emit("safety-audit-zero-drift", audit.ok ? "pass" : "fail", {
+    note: audit.ok ? "SAFETY.md matches every security boundary operation in source" : audit.lastLine,
+  })
+} else {
+  emit("safety-audit-zero-drift", "fail", { note: "scripts/check-safety-audit.py is missing" })
+}
+
+const fuzzDir = join(ROOT, "fuzz")
+const fuzzSuites = existsSync(fuzzDir)
+  ? readdirSync(fuzzDir).filter((name) => name.endsWith(".fuzz.test.ts")).sort()
+  : []
+emit("seeded-fuzz-suites", fuzzSuites.length, {
+  target: 5,
+  note: fuzzSuites.map((name) => name.replace(/\.fuzz\.test\.ts$/, "")).join(", "),
 })

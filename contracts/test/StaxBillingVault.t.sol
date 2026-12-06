@@ -283,6 +283,43 @@ contract StaxBillingVaultTest is Harness {
         eq(vault.totalAccountedBalance(asset), _vaultAssetBalance(asset), "totalAccountedBalance == actual balance");
     }
 
+    function testDepositEthForCreditsOnlyTheNamedAccountAndRejectsZeroAddress() public {
+        address eth = vault.NATIVE_ETH();
+        vm.deal(alice, 3 ether);
+
+        // Alice funds Bob. Only Bob's free bucket moves, and Bob gains paid standing.
+        vm.prank(alice);
+        vault.depositEthFor{value: 1 ether}(bob);
+        eq(vault.freeBalance(bob, eth), 1 ether, "beneficiary credited");
+        eq(vault.freeBalance(alice, eth), 0, "payer not credited");
+        eq(vault.totalDeposited(bob, eth), 1 ether, "totalDeposited tracks the beneficiary");
+        eq(vault.standingOf(bob), vault.STANDING_PAID(), "beneficiary becomes Paid");
+        eq(vault.standingOf(alice), vault.STANDING_NEW(), "payer standing unchanged");
+        _assertThreeBucketConservation(eth, alice, bob);
+
+        // The beneficiary, not the payer, can withdraw it.
+        vm.prank(alice);
+        vm.expectRevert(
+            abi.encodeWithSelector(StaxBillingVault.InsufficientFreeBalance.selector, alice, eth, 1 ether, 0)
+        );
+        vault.withdraw(eth, 1 ether);
+        vm.prank(bob);
+        vault.withdraw(eth, 1 ether);
+        eq(bob.balance, 1 ether, "beneficiary withdrew the deposit");
+        _assertThreeBucketConservation(eth, alice, bob);
+
+        // address(0) can never withdraw, so crediting it would burn the deposit.
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.ZeroAddress.selector);
+        vault.depositEthFor{value: 1 ether}(address(0));
+
+        // A zero-value deposit is refused as well.
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.ZeroAmount.selector);
+        vault.depositEthFor{value: 0}(bob);
+        eq(alice.balance, 2 ether, "refused deposits moved no ETH");
+    }
+
     function testMultiAssetLifecycleEthAndUsdc() public {
         address eth = vault.NATIVE_ETH();
         address token = address(usdc);

@@ -842,3 +842,71 @@ describe("@stax/mcp Hardened OTC Auth & Primitive-JSON Boundary", () => {
     await server.close()
   })
 })
+
+describe("@stax/mcp delegated tokens never outlive their revoker (regression)", () => {
+  // With a small bearer store, capacity eviction used to drop a parent token while its
+  // delegated child stayed valid. `revokeToken(parentId)` then returned false and the child
+  // kept passing `verifyBearer` until it expired.
+  async function redeem(auth: ReturnType<typeof makeMcpAuthService>, now: number) {
+    const otc = await Effect.runPromise(
+      auth.mintOtc({
+        issuer: "host",
+        tenant: "tenant-a",
+        tier: "trusted:agent",
+        scopes: ["wiki:read", "node:read"],
+        nowMs: now,
+      }),
+    )
+    return Effect.runPromise(auth.redeemOtc(otc.code, now))
+  }
+
+  it("evicting a parent under capacity pressure also invalidates its delegated child", async () => {
+    const auth = makeMcpAuthService({ maxBearerRecords: 2 })
+    const t0 = 1_765_000_000_000
+    const parent = await redeem(auth, t0)
+    const child = await Effect.runPromise(auth.delegateToken(parent.token, ["wiki:read"], 60_000, t0 + 1))
+    expect((await Effect.runPromise(auth.verifyBearer(child.token, "wiki:read", t0 + 2))).tokenId).toBe(
+      child.tokenId,
+    )
+
+    // A third token overflows the store. The oldest record (the parent) is evicted.
+    const other = await redeem(auth, t0 + 3)
+    expect(auth.stats?.().bearerCount ?? 0).toBeLessThanOrEqual(2)
+
+    const parentExit = await Effect.runPromiseExit(auth.verifyBearer(parent.token, "wiki:read", t0 + 4))
+    expect(Exit.isFailure(parentExit)).toBe(true)
+
+    // The child must not survive the ancestor that could revoke it.
+    const childExit = await Effect.runPromiseExit(auth.verifyBearer(child.token, "wiki:read", t0 + 4))
+    expect(Exit.isFailure(childExit)).toBe(true)
+    const delegateExit = await Effect.runPromiseExit(
+      auth.delegateToken(child.token, ["wiki:read"], 1_000, t0 + 4),
+    )
+    expect(Exit.isFailure(delegateExit)).toBe(true)
+
+    // The unrelated token is unaffected.
+    expect((await Effect.runPromise(auth.verifyBearer(other.token, "wiki:read", t0 + 4))).tokenId).toBe(
+      other.tokenId,
+    )
+  })
+
+  it("a freshly delegated token and its ancestors survive the eviction that issuing it triggers", async () => {
+    const auth = makeMcpAuthService({ maxBearerRecords: 2 })
+    const t0 = 1_765_000_000_000
+    const unrelated = await redeem(auth, t0)
+    const parent = await redeem(auth, t0 + 1)
+    // Issuing the child overflows the store. The unrelated oldest token goes, not the parent.
+    const child = await Effect.runPromise(auth.delegateToken(parent.token, ["wiki:read"], 60_000, t0 + 2))
+    expect((await Effect.runPromise(auth.verifyBearer(child.token, "wiki:read", t0 + 3))).tokenId).toBe(
+      child.tokenId,
+    )
+    expect((await Effect.runPromise(auth.verifyBearer(parent.token, "wiki:read", t0 + 3))).tokenId).toBe(
+      parent.tokenId,
+    )
+    expect(Exit.isFailure(await Effect.runPromiseExit(auth.verifyBearer(unrelated.token, undefined, t0 + 3)))).toBe(true)
+
+    // Revoking the parent still reaches the child.
+    expect(await Effect.runPromise(auth.revokeToken(parent.tokenId))).toBe(true)
+    expect(Exit.isFailure(await Effect.runPromiseExit(auth.verifyBearer(child.token, "wiki:read", t0 + 4)))).toBe(true)
+  })
+})

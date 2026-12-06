@@ -45,8 +45,15 @@ bun run typecheck
 bun run test
 bun run test:contracts
 bun run test:formal
+bun run test:oracle
+bun run test:smt
+bun run check:safety
+bun run fuzz
+bun run bench:parity
 bun run check:graph
 bun run check:uphill
 ```
+
+`bun run test:smt` fails when a Z3-modeled production function changes. Review the model in `verify/smt/proofs/`, then run `python3 verify/smt/run_smt_suite.py --update-pins`. `bun run check:safety` fails when a security boundary operation is added or removed. Audit the scope again and update its row in `SAFETY.md`.
 
 For host shell / Simulator Studio v2 development and performance verification, also run `bun run build:host`, `bun run dev:host`, `bun run bench`, and `bun run bench:frontend`.

@@ -614,4 +614,32 @@ contract AppEntrypointTest is Harness {
             );
         }
     }
+
+    function testGetSourcesReturnsMirrorsInOrderAndRevertsForUnknownKey() public {
+        string[] memory sources = new string[](2);
+        sources[0] = "https://stack.tevm.sh/apps/swap/v1/";
+        sources[1] = "ipfs://bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+
+        vm.prank(alice);
+        bytes32 key = entrypoint.registerApp(
+            "stax-swap", "1.0.0", VALID_SRI_384, VALID_SRI_256, sources, bytes("immutable-meta"), bytes("")
+        );
+
+        string[] memory got = entrypoint.getSources(key);
+        eq(got.length, 2, "getSources length");
+        eqStr(got[0], sources[0], "getSources[0]");
+        eqStr(got[1], sources[1], "getSources[1]");
+        eqStr(entrypoint.getSourceAt(key, 1), got[1], "getSources agrees with getSourceAt");
+
+        vm.prank(alice);
+        entrypoint.appendSources(key, _singleSource("https://mirror.example/swap/"));
+        got = entrypoint.getSources(key);
+        eq(got.length, 3, "getSources length after append");
+        eqStr(got[2], "https://mirror.example/swap/", "appended source is last");
+
+        // An unregistered key must hard-fail. An empty list would read as "nothing to fetch".
+        bytes32 unknownKey = keccak256("no-such-app");
+        vm.expectRevert(abi.encodeWithSelector(AppEntrypoint.AppNotFound.selector, unknownKey));
+        entrypoint.getSources(unknownKey);
+    }
 }

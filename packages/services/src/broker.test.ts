@@ -16,6 +16,8 @@ import {
   BrokerPayloadSizeError,
   BrokerRateLimitError,
   BrokerRedirectBlockedError,
+  MAX_SINK_SCAN_NODES,
+  assertNoExecutableSink,
   defaultFetchTransport,
   formatBrokerGrantKey,
   makeDataBrokerService,
@@ -758,5 +760,91 @@ describe("@stax/services SSRF Guard & Runtime Dynamic Data Broker", () => {
       expect(Cause.squash(collisionInvoke.cause)).toBeInstanceOf(BrokerGrantMissingError)
     }
     expect(transportCalls).toBe(0)
+  })
+})
+
+describe("@stax/services broker executable sink scan budget (regression)", () => {
+  // A JSON-escaped sink is invisible to the raw-text scan and is found only by the decoded-value
+  // walk. The walk used to stop silently after 10,000 nodes, so filler values hid the sink.
+  const escapedSink = "\\u003cscript\\u003ealert(1)\\u003c/script\\u003e"
+
+  function payloadWithFiller(fillerCount: number): { readonly raw: string; readonly parsed: unknown } {
+    const raw = `["${escapedSink}",${new Array(fillerCount).fill("0").join(",")}]`
+    return { raw, parsed: JSON.parse(raw) }
+  }
+
+  it("finds a JSON-escaped sink when the payload fits the scan budget", () => {
+    const { raw, parsed } = payloadWithFiller(100)
+    expect(raw.includes("<script")).toBe(false)
+    expect(() => assertNoExecutableSink("api.feed", raw, parsed)).toThrow(BrokerExecutableSinkError)
+  })
+
+  it("refuses a payload that exceeds the scan budget instead of passing it unscanned", () => {
+    const { raw, parsed } = payloadWithFiller(MAX_SINK_SCAN_NODES)
+    expect(raw.includes("<script")).toBe(false)
+    let caught: unknown
+    try {
+      assertNoExecutableSink("api.feed", raw, parsed)
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toBeInstanceOf(BrokerExecutableSinkError)
+  })
+
+  it("refuses an over-budget payload even when it holds no sink", () => {
+    const raw = `[${new Array(MAX_SINK_SCAN_NODES + 5).fill("0").join(",")}]`
+    expect(() => assertNoExecutableSink("api.feed", raw, JSON.parse(raw))).toThrow(
+      BrokerExecutableSinkError,
+    )
+  })
+
+  it("accepts a clean payload at the budget boundary", () => {
+    // One array node plus MAX_SINK_SCAN_NODES - 1 number nodes is exactly the budget.
+    const raw = `[${new Array(MAX_SINK_SCAN_NODES - 1).fill("0").join(",")}]`
+    expect(() => assertNoExecutableSink("api.feed", raw, JSON.parse(raw))).not.toThrow()
+  })
+
+  it("invoke() refuses the hidden sink end to end", async () => {
+    const { raw } = payloadWithFiller(MAX_SINK_SCAN_NODES)
+    const broker = makeDataBrokerService({
+      transport: async () => ({
+        status: 200,
+        headers: { "content-type": "application/json" },
+        body: enc.encode(raw),
+      }),
+    })
+    await Effect.runPromise(
+      broker.registerReleaseOps({
+        appId: APP_ID,
+        releaseDigest: RELEASE_V1,
+        brokerOps: [
+          {
+            opId: "api.feed",
+            kind: "external_api",
+            endpointTemplate: "https://api.example.com/feed",
+            maxBytes: 1_000_000,
+            timeoutMs: 1_000,
+            schemaDigest: SCHEMA_DIGEST,
+          },
+        ],
+      }),
+    )
+    await Effect.runPromise(
+      broker.grantOp({ user: ALICE, appId: APP_ID, releaseDigest: RELEASE_V1, opId: "api.feed" }),
+    )
+    const exit = await Effect.runPromiseExit(
+      broker.invoke({
+        user: ALICE,
+        appId: APP_ID,
+        releaseDigest: RELEASE_V1,
+        opId: "api.feed",
+        url: "https://api.example.com/feed",
+        nowMs: 1_000,
+      }),
+    )
+    expect(Exit.isFailure(exit)).toBe(true)
+    if (Exit.isFailure(exit)) {
+      expect(Cause.squash(exit.cause)).toBeInstanceOf(BrokerExecutableSinkError)
+    }
   })
 })

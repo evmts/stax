@@ -1,0 +1,55 @@
+name: Uphill
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: uphill-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  uphill:
+    name: Quality Metrics & Parity Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Z3
+        run: sudo apt-get update && sudo apt-get install -y z3
+
+      - name: Install elan (toolchain pinned by formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Build Lean proofs and the native oracle
+        run: lake --dir formal build
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Uphill verification, security and documentation metrics
+        run: pnpm run check:uphill
+
+      # Timing is reported, never gated: hosted runners are noisy. Correctness is gated with
+      # zero tolerance: every benchmarked function must match its independent reference.
+      - name: Parity benchmark (zero-tolerance correctness gate)
+        run: bun benchmarks/parity-bench.mjs

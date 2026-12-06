@@ -74,16 +74,84 @@ const contracts = S.Shell.Test({
 })
 
 const formal = S.Shell.Test({
-  summary: "Build all Lean 4 proof modules and stax-oracle in formal/ and verify zero sorry placeholders.",
-  shell: "PATH=\"$HOME/.elan/bin:$PATH\"; (cd formal && lake build) && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean formal/Main.lean",
+  summary: "Build all Lean 4 proof modules and stax-oracle in formal/, verify zero sorry placeholders, and audit every theorem's axioms.",
+  shell: "PATH=\"$HOME/.elan/bin:$PATH\"; (cd formal && lake build) && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean formal/Main.lean && (cd formal && lake env lean AuditAxioms.lean)",
   data: [
+    S.file("formal/lakefile.toml"),
+    S.file("formal/lean-toolchain"),
+    S.file("formal/StaxFormal.lean"),
+    S.file("formal/Main.lean"),
+    S.file("formal/AuditAxioms.lean"),
+    S.glob("formal/StaxFormal/*.lean"),
+  ],
+  tools: [node],
+  sandbox: "none",
+  timeout: "10m",
+})
+
+const smt = S.Shell.Test({
+  summary: "Solve every source-pinned Z3 theorem and vacuity check in verify/smt and prove the gate fails closed.",
+  shell: "python3 verify/smt/run_smt_suite.py --self-test && python3 verify/smt/run_smt_suite.py",
+  data: [
+    S.file("verify/smt/run_smt_suite.py"),
+    S.file("verify/smt/model_pins.json"),
+    S.glob("verify/smt/proofs/*.smt2"),
+    S.file("contracts/src/StaxBillingVault.sol"),
+    S.file("packages/services/src/registry.ts"),
+    S.file("packages/services/src/sync.ts"),
+    S.file("packages/services/src/wallet.ts"),
+    S.file("packages/mcp/src/auth.ts"),
+    S.file("packages/node/src/router.ts"),
+  ],
+  tools: [S.Host.bin("python3"), S.Host.bin("z3")],
+  sandbox: "none",
+  timeout: "10m",
+})
+
+const safetyAudit = S.Shell.Test({
+  summary: "Verify SAFETY.md audits every security boundary operation in production source with zero drift.",
+  shell: "python3 scripts/check-safety-audit.py --self-test && python3 scripts/check-safety-audit.py",
+  data: [
+    S.file("SAFETY.md"),
+    S.file("scripts/check-safety-audit.py"),
+    S.glob("packages/*/src/**"),
+    S.glob("apps/*/src/**"),
+    S.glob("infra/src/**"),
+    S.glob("contracts/src/*.sol"),
+    S.glob("contracts/test/*.sol"),
+    S.glob("formal/StaxFormal/*.lean"),
+    S.glob("verify/smt/proofs/*.smt2"),
+    S.glob("fuzz/*.ts"),
+  ],
+  tools: [S.Host.bin("python3")],
+  sandbox: "none",
+})
+
+const fuzz = S.Shell.Test({
+  summary: "Run every seeded model-based and adversarial fuzzer in fuzz/, including the Lean differential oracle.",
+  shell: "PATH=\"$HOME/.elan/bin:$PATH\"; (cd formal && lake build) && bun test fuzz --timeout 600000",
+  data: [
+    S.glob("fuzz/*.ts"),
+    S.glob("packages/*/src/**"),
     S.file("formal/lakefile.toml"),
     S.file("formal/lean-toolchain"),
     S.file("formal/StaxFormal.lean"),
     S.file("formal/Main.lean"),
     S.glob("formal/StaxFormal/*.lean"),
   ],
-  tools: [node],
+  tools: [bun],
+  sandbox: "none",
+  timeout: "20m",
+})
+
+const parityBench = S.Shell.Test({
+  summary: "Run the warm and cold parity benchmark with its zero-tolerance correctness gate.",
+  shell: "bun benchmarks/parity-bench.mjs",
+  data: [
+    S.file("benchmarks/parity-bench.mjs"),
+    S.glob("packages/*/src/**"),
+  ],
+  tools: [bun],
   sandbox: "none",
   timeout: "10m",
 })
@@ -182,6 +250,10 @@ export const Package = S.Package({
     test,
     contracts,
     formal,
+    smt,
+    "safety-audit": safetyAudit,
+    fuzz,
+    "parity-bench": parityBench,
     uphill,
     "docs-check": docsCheck,
     "secret-scan": secretScan,

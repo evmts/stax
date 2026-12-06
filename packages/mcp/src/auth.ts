@@ -301,9 +301,50 @@ export function makeMcpAuthService(options?: {
       if (cursor.revoked) return true
       if (visited.has(cursor.tokenId)) break
       visited.add(cursor.tokenId)
-      cursor = cursor.parentTokenId !== undefined ? bearerById.get(cursor.parentTokenId) : undefined
+      if (cursor.parentTokenId === undefined) return false
+      const parent = bearerById.get(cursor.parentTokenId)
+      // Fail closed: a delegated token whose ancestor record is gone can no longer be reached by
+      // `revokeToken(ancestorId)`, so it must not stay valid. Treat the orphan as revoked.
+      if (parent === undefined) return true
+      cursor = parent
     }
     return false
+  }
+
+  /** Token ids on the parent chain of `record`, including `record` itself. */
+  function chainTokenIds(record: StoredBearerRecord | undefined): Set<string> {
+    const ids = new Set<string>()
+    let cursor = record
+    while (cursor !== undefined && !ids.has(cursor.tokenId)) {
+      ids.add(cursor.tokenId)
+      cursor = cursor.parentTokenId !== undefined ? bearerById.get(cursor.parentTokenId) : undefined
+    }
+    return ids
+  }
+
+  /** Deletes `record` and every token delegated from it, directly or transitively. */
+  function deleteBearerWithDescendants(record: StoredBearerRecord): void {
+    const doomed = new Set<string>([record.tokenId])
+    let grew = true
+    while (grew) {
+      grew = false
+      for (const candidate of bearerById.values()) {
+        if (
+          candidate.parentTokenId !== undefined &&
+          doomed.has(candidate.parentTokenId) &&
+          !doomed.has(candidate.tokenId)
+        ) {
+          doomed.add(candidate.tokenId)
+          grew = true
+        }
+      }
+    }
+    for (const tokenId of doomed) {
+      const victim = bearerById.get(tokenId)
+      if (victim === undefined) continue
+      bearerById.delete(tokenId)
+      bearerByDigest.delete(victim.tokenDigest)
+    }
   }
 
   function evictExpiredOtcs(now: number, preserveDigest?: string): void {
@@ -338,19 +379,22 @@ export function makeMcpAuthService(options?: {
       }
     }
     if (bearerByDigest.size > maxBearerRecords) {
-      for (const [digest, rec] of bearerByDigest) {
+      // Capacity eviction removes a token together with everything delegated from it, so no
+      // delegated token ever outlives the ancestor that could revoke it. The token being
+      // issued right now and its own ancestors are kept: evicting them would hand the caller a
+      // token that is already dead.
+      const preserved = chainTokenIds(
+        preserveDigest !== undefined ? bearerByDigest.get(preserveDigest) : undefined,
+      )
+      for (const rec of [...bearerByDigest.values()]) {
         if (bearerByDigest.size <= maxBearerRecords) break
-        if (digest === preserveDigest) continue
-        if (rec.revoked) {
-          bearerByDigest.delete(digest)
-          bearerById.delete(rec.tokenId)
-        }
+        if (preserved.has(rec.tokenId) || !bearerById.has(rec.tokenId)) continue
+        if (rec.revoked) deleteBearerWithDescendants(rec)
       }
-      for (const [digest, rec] of bearerByDigest) {
+      for (const rec of [...bearerByDigest.values()]) {
         if (bearerByDigest.size <= maxBearerRecords) break
-        if (digest === preserveDigest) continue
-        bearerByDigest.delete(digest)
-        bearerById.delete(rec.tokenId)
+        if (preserved.has(rec.tokenId) || !bearerById.has(rec.tokenId)) continue
+        deleteBearerWithDescendants(rec)
       }
     }
   }

@@ -13,6 +13,7 @@ import {
   InvalidResourcePathError,
   canonicalManifestJson,
   computeSri,
+  extractModuleSpecifiers,
   normalizeCanonicalResourcePath,
   sealDistDirectory,
   sealHtml,
@@ -365,5 +366,65 @@ describe("@stax/integrity hard-fail verifier & Vite SRI plugin", () => {
         "/app.js": sealed.manifest.resources["/app.js"]!,
       }),
     ).toThrow(/non-same-origin/i)
+  })
+})
+
+describe("@stax/integrity scanner bypasses (regression)", () => {
+  const PIN = "sha384-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  const pins = { "/app.js": PIN, "/favicon.ico": PIN }
+  const EVIL = '<script src="https://evil.example/x.js"></script>'
+
+  it("normalizeCanonicalResourcePath refuses dot segments in every percent-encoding mix", () => {
+    for (const path of [
+      "/a/.%2e/b",
+      "/a/%2e./b",
+      "/a/.%2E/b",
+      "/a/%2E./b",
+      "/a/%2e%2E/b",
+      "/a/%2E/b",
+      ".%2e/secret",
+      "/%2e./x",
+    ]) {
+      expect(() => normalizeCanonicalResourcePath(path)).toThrow(InvalidResourcePathError)
+    }
+    // A percent-encoded dot inside a longer name is not a dot segment.
+    expect(normalizeCanonicalResourcePath("/assets/app%2emin.js")).toBe("/assets/app%2emin.js")
+    expect(normalizeCanonicalResourcePath("/assets/..hidden")).toBe("/assets/..hidden")
+  })
+
+  it("sealHtml sees a script that follows the empty comments <!--> and <!--->", () => {
+    // A browser ends both comments at once and runs the script. The scanner used to read on
+    // to the next "-->" and never saw the unpinned external script.
+    for (const opener of ["<!-->", "<!--->"]) {
+      const html = `<html><script src="/app.js"></script>${opener}${EVIL}<!-- --></html>`
+      expect(() => sealHtml(html, pins)).toThrow(/non-same-origin/)
+    }
+    const bang = `<html><script src="/app.js"></script><!-- x --!>${EVIL}<!-- --></html>`
+    expect(() => sealHtml(bang, pins)).toThrow(/non-same-origin/)
+    // A real comment still hides its content from the scanner, as it does from the browser.
+    const commented = `<html><script src="/app.js"></script><!-- ${EVIL} --></html>`
+    expect(sealHtml(commented, pins)).toContain("integrity=")
+  })
+
+  it("sealHtml does not let an apostrophe in an unquoted attribute swallow the next tag", () => {
+    const html = `<html><script src="/app.js"></script><link rel=icon href=/favicon.ico a=it's>${EVIL}<link rel=icon href=/favicon.ico b=it's></html>`
+    expect(() => sealHtml(html, pins)).toThrow(/non-same-origin/)
+    // A quoted value may still contain ">" and the other quote character.
+    const quoted = `<html><script src="/app.js" data-note="a > b 'c'"></script></html>`
+    expect(sealHtml(quoted, pins)).toContain("integrity=")
+  })
+
+  it("extractModuleSpecifiers finds an import placed after a regex that follows a control header", () => {
+    const hidden = `if (x) /'/; import "https://evil.example/a.js"; //'/`
+    expect(extractModuleSpecifiers(hidden)).toContain("https://evil.example/a.js")
+    for (const keyword of ["while", "for", "with"]) {
+      const src = `${keyword} (x) /'/.test(y); import "https://evil.example/${keyword}.js"; //'/`
+      expect(extractModuleSpecifiers(src)).toContain(`https://evil.example/${keyword}.js`)
+    }
+    // After a call or a parenthesized expression the slash is still a division.
+    expect(extractModuleSpecifiers(`const r = f(a) / 2 + g("/"); import "./ok.js"`)).toEqual(["./ok.js"])
+    expect(extractModuleSpecifiers(`const r = (a) / b / c; import "./ok2.js"`)).toEqual(["./ok2.js"])
+    // A method named like a keyword is a call, not a control header.
+    expect(extractModuleSpecifiers(`const r = o.if(a) / 2 + "/"; import "./ok3.js"`)).toEqual(["./ok3.js"])
   })
 })

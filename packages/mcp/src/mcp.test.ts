@@ -401,3 +401,67 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
     await server.close()
   })
 })
+
+describe("@stax/mcp Code-Mode sandbox realm boundary (regression)", () => {
+  // The bridge functions behind `ctx.call` and `done` live in the outer worker realm. A guest
+  // that recursed to the stack limit and then called them used to receive the outer realm's
+  // RangeError. Its constructor chain reached the outer `Function` constructor, which compiled
+  // `return Bun.fetch` and gave agent code arbitrary outbound network access.
+  function overflowProbe(bridgeUse: string): string {
+    return `
+      let budget = 0;
+      const settled = [];
+      function recurse(depth) {
+        try { recurse(depth + 1); } catch (e) { budget = 24; }
+        if (budget > 0) { budget--; ${bridgeUse} }
+      }
+      recurse(0);
+      let total = 0;
+      let foreign = 0;
+      let outerFunction = "unreachable";
+      for (const p of settled) {
+        try { await p; } catch (e) {
+          total++;
+          // Every error the guest can observe must be an inner-realm Error.
+          if (!(e instanceof Error)) {
+            foreign++;
+            const F = e && e.constructor && e.constructor.constructor;
+            if (typeof F === "function") {
+              try { outerFunction = String(F("return typeof Bun")()); } catch (err) { outerFunction = "blocked"; }
+            }
+          }
+        }
+      }
+      return done({ total, foreign, outerFunction });
+    `
+  }
+
+  it("ctx.call at the stack limit never hands guest code an outer-realm exception", async () => {
+    const server = createStaxMcpServer({ workspaceRoot: ROOT, maxCallsPerRun: 64, timeoutMs: 5_000 })
+    try {
+      const out = (await server.runCode(
+        overflowProbe(`settled.push(ctx.call("no/such-flow", {}));`),
+        "agent",
+      )) as { total: number; foreign: number; outerFunction: string }
+      expect(out.total).toBeGreaterThan(0)
+      expect(out.foreign).toBe(0)
+      expect(out.outerFunction).toBe("unreachable")
+    } finally {
+      await server.close()
+    }
+  })
+
+  it("done() at the stack limit never hands guest code an outer-realm exception", async () => {
+    const server = createStaxMcpServer({ workspaceRoot: ROOT, maxCallsPerRun: 64, timeoutMs: 5_000 })
+    try {
+      const out = (await server.runCode(
+        overflowProbe(`try { done({ a: 1 }); } catch (e) { settled.push(Promise.reject(e)); }`),
+        "agent",
+      )) as { total: number; foreign: number; outerFunction: string }
+      expect(out.foreign).toBe(0)
+      expect(out.outerFunction).toBe("unreachable")
+    } finally {
+      await server.close()
+    }
+  })
+})

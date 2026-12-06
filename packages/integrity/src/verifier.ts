@@ -107,13 +107,10 @@ export function normalizeCanonicalResourcePath(rawPath: string): string {
 
   const segments = withLeadingSlash.slice(1).split("/")
   for (const segment of segments) {
-    if (
-      segment.length === 0 ||
-      segment === "." ||
-      segment === ".." ||
-      /^%2e$/i.test(segment) ||
-      /^%2e%2e$/i.test(segment)
-    ) {
+    // URL parsers treat a percent-encoded dot exactly like a literal dot, in any mix:
+    // ".%2e", "%2E.", "%2e%2E" are all the ".." segment. Decode the dots before comparing.
+    const dotDecoded = segment.replace(/%2e/gi, ".")
+    if (segment.length === 0 || dotDecoded === "." || dotDecoded === "..") {
       throw new InvalidResourcePathError({
         path: rawPath,
         reason: `Resource path contains forbidden segment "${segment}"`,
