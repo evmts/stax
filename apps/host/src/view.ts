@@ -37,6 +37,22 @@ const SLIPPAGE_OPTIONS = [
   { bps: 100, label: "1.0%" },
 ] as const
 
+import type {
+  renderSimulatorFramePro as RenderSimulatorFrameProFn,
+  renderTraceInspectorPro as RenderTraceInspectorProFn,
+} from "./simulator-view.ts"
+
+export interface SimulatorViewsBundle {
+  readonly renderTraceInspectorPro: typeof RenderTraceInspectorProFn
+  readonly renderSimulatorFramePro: typeof RenderSimulatorFrameProFn
+}
+
+let loadedSimulatorViews: SimulatorViewsBundle | null = null
+
+export function registerSimulatorViews(views: SimulatorViewsBundle): void {
+  loadedSimulatorViews = views
+}
+
 function renderTraceInspector(
   h: H,
   trace: FullSimulationTraceModel | null,
@@ -45,308 +61,36 @@ function renderTraceInspector(
   decodedFallback?: DecodedCalldataModel | null,
   whatsAbiFallback?: WhatsAbiReportModel | null,
 ) {
-  const decoded = trace?.decodedCall ?? decodedFallback ?? null
-  const whatsAbi = trace?.whatsAbi ?? whatsAbiFallback ?? null
-  const tabs: ReadonlyArray<readonly [TraceTab, string]> = [
-    ["tokens", `Tokens (${trace?.tokenChanges.length ?? 0})`],
-    ["storage", `Storage (${trace?.storageDiffs.length ?? 0})`],
-    ["calldata", "Calldata & ABI"],
-    ["logs", `Logs (${trace?.logs.length ?? 0})`],
-    ["whatsabi", `WhatsABI (${whatsAbi?.selectorCount ?? 0})`],
-  ]
-
+  if (loadedSimulatorViews) {
+    return loadedSimulatorViews.renderTraceInspectorPro(h, trace, activeTab, onSelectTab, {
+      compact: true,
+      decodedFallback: decodedFallback ?? null,
+      whatsAbiFallback: whatsAbiFallback ?? null,
+    })
+  }
   return h.div.class("stax-trace-panel").attr("data-trace-panel", "").children(
-    ...(trace
-      ? [
-          h.div.class("stax-trace-summary").children(
-            h.span
-              .class("stax-trace-pill", trace.succeeded ? "ok" : "danger")
-              .attr("data-trace-status", trace.succeeded ? "ok" : "revert")
-              .children(trace.succeeded ? `Run #${trace.runNumber} · Success` : `Run #${trace.runNumber} · Reverted`),
-            h.span.class("stax-mono").children(`Gas ${trace.gasUsed} / ${trace.gasLimit}`),
-            h.span.class("stax-mono").children(`Block #${trace.blockNumber}`),
-            h.span
-              .class("stax-trace-pill", trace.toVerified ? "ok" : "warn")
-              .children(`${trace.toLabel} · ${trace.toProtocol}`),
-          ),
-          ...(trace.warnings.length > 0
-            ? trace.warnings.map((w) => h.p.class("stax-danger-text").children(w))
-            : []),
-        ]
-      : []),
-    h.div.class("stax-segmented", "stax-trace-tabs").children(
-      ...tabs.map(([id, label]) =>
-        h.button
-          .class("stax-chip-btn")
-          .attr("type", "button")
-          .attr("data-trace-tab", id)
-          .attr("aria-pressed", activeTab === id ? "true" : "false")
-          .on("click", onSelectTab(id))
-          .children(label),
-      ),
-    ),
-    h.div.class("stax-trace-body").children(
-      ...(activeTab === "tokens"
-        ? trace && trace.tokenChanges.length > 0
-          ? trace.tokenChanges.map((tc) =>
-              h.div.class("stax-trace-row").attr("data-token-change", tc.symbol).children(
-                h.div.class("stax-trace-row-top").children(
-                  h.span
-                    .class("stax-trace-delta", tc.direction === "in" ? "in" : "out")
-                    .children(tc.deltaFormatted),
-                  h.span.class("stax-trace-name").children(`${tc.name} (${tc.symbol})`),
-                  h.span
-                    .class("stax-trace-pill", tc.verified ? "ok" : "danger")
-                    .attr("data-token-verified", tc.verified ? "true" : "false")
-                    .children(
-                      tc.verified
-                        ? `Verified · ${tc.tokenLists.slice(0, 2).join(", ")}`
-                        : "Unverified token",
-                    ),
-                ),
-                h.div.class("stax-mono", "stax-row-avail").children(
-                  `${tc.accountLabel} (${tc.account.slice(0, 10)}...) · ${tc.standard.toUpperCase()} · ${tc.decimals} decimals · ${tc.tokenAddress.slice(0, 14)}...`,
-                ),
-              ),
-            )
-          : [h.p.class("stax-line-fact").children("No token balance deltas in this simulation run.")]
-        : activeTab === "storage"
-          ? trace && trace.storageDiffs.length > 0
-            ? trace.storageDiffs.map((sd, idx) =>
-                h.div.class("stax-trace-row").attr("data-storage-diff", String(idx)).children(
-                  h.div.class("stax-trace-row-top").children(
-                    h.span.class("stax-trace-name").children(sd.contractName),
-                    h.span.class("stax-mono", "stax-row-avail").children(sd.slotLabel),
-                  ),
-                  h.div.class("stax-mono", "stax-trace-slot-line").children(`slot ${sd.slot}`),
-                  h.div.class("stax-trace-diff-vals").children(
-                    h.span.class("stax-diff-before").children(sd.decodedBefore),
-                    h.span.class("stax-row-avail").children("\u2192"),
-                    h.span.class("stax-diff-after").children(sd.decodedAfter),
-                  ),
-                  h.div.class("stax-mono", "stax-row-avail").children(
-                    `${sd.before.slice(0, 18)}... \u2192 ${sd.after.slice(0, 18)}...`,
-                  ),
-                ),
-              )
-            : [h.p.class("stax-line-fact").children("No contract storage slots modified.")]
-          : activeTab === "calldata"
-            ? decoded
-              ? [
-                  h.div.class("stax-trace-row").children(
-                    h.div.class("stax-trace-row-top").children(
-                      h.span.class("stax-mono").children(decoded.selector),
-                      h.span.class("stax-trace-name").children(decoded.functionName),
-                      h.span.class("stax-trace-pill", "ok").children(decoded.abiSource),
-                    ),
-                    h.div.class("stax-mono", "stax-row-avail").children(decoded.signature),
-                  ),
-                  ...decoded.params.map((p) =>
-                    h.div.class("stax-trace-param").children(
-                      h.span.class("stax-mono").children(`${p.name} (${p.type})`),
-                      h.span.class("stax-mono").children(p.display ? `${p.display} · ${p.value}` : p.value),
-                    ),
-                  ),
-                  h.div.class("stax-code-line").children(decoded.rawCalldata),
-                ]
-              : [h.p.class("stax-line-fact").children("Click Decode Calldata or Simulate to inspect ABI parameters.")]
-            : activeTab === "logs"
-              ? trace && trace.logs.length > 0
-                ? trace.logs.map((log, idx) =>
-                    h.div.class("stax-trace-row").attr("data-trace-log", String(idx)).children(
-                      h.div.class("stax-trace-row-top").children(
-                        h.span.class("stax-trace-name").children(`${log.contractName} · ${log.eventName}`),
-                        h.span.class("stax-mono", "stax-row-avail").children(`topic0 ${log.topic0.slice(0, 14)}...`),
-                      ),
-                      h.div.class("stax-mono", "stax-row-avail").children(log.signature),
-                      ...log.args.map((a) =>
-                        h.div.class("stax-trace-param").children(
-                          h.span.class("stax-mono").children(a.name),
-                          h.span.class("stax-mono").children(a.display ? `${a.display} (${a.value})` : a.value),
-                        ),
-                      ),
-                    ),
-                  )
-                : [h.p.class("stax-line-fact").children("No EVM logs emitted in this simulation.")]
-              : whatsAbi
-                ? [
-                    h.div.class("stax-trace-row").children(
-                      h.div.class("stax-trace-row-top").children(
-                        h.span.class("stax-trace-name").children("Voltaire WhatsABI Bytecode Extraction"),
-                        h.span.class("stax-trace-pill", "ok").children(`${whatsAbi.bytecodeBytes} bytes`),
-                      ),
-                      h.div.class("stax-mono", "stax-row-avail").children(
-                        `Selectors: ${whatsAbi.selectorCount} · Events: ${whatsAbi.eventCount} · SSTORE: ${whatsAbi.hasSstore ? "yes" : "no"} · SLOAD: ${whatsAbi.hasSload ? "yes" : "no"}`,
-                      ),
-                    ),
-                    ...whatsAbi.selectors.map((sel) =>
-                      h.div.class("stax-trace-param").attr("data-whatsabi-selector", sel.selector).children(
-                        h.span.class("stax-mono").children(`${sel.selector} [${sel.stateMutability}]`),
-                        h.span.class("stax-mono").children(sel.signature ?? "unknown selector"),
-                      ),
-                    ),
-                    ...whatsAbi.events.map((ev) =>
-                      h.div.class("stax-trace-param").children(
-                        h.span.class("stax-mono").children(`event ${ev.topic0.slice(0, 14)}...`),
-                        h.span.class("stax-mono").children(ev.signature ?? "unknown topic0"),
-                      ),
-                    ),
-                  ]
-                : [h.p.class("stax-line-fact").children("No contract bytecode inspected yet. Click WhatsABI Extract.")]),
-    ),
+    h.p.class("stax-line-fact").children("Loading trace inspector\u2026"),
   )
 }
 
-function renderSimulatorFrame(h: H, model: HostModel) {
-  const sim = model.simulator
-  const presets: ReadonlyArray<readonly [string, string]> = [
-    ["swap", "Uniswap V3 Swap"],
-    ["risky-approve", "USDC Approve (Risky)"],
-    ["usdc-transfer", "USDC Transfer"],
-    ["weth-deposit", "WETH Deposit"],
-    ["unverified-token", "Unverified Token + WhatsABI"],
-  ]
-
+function renderSimulatorFrame(h: H, model: HostModel, expanded: boolean) {
+  if (loadedSimulatorViews) {
+    return loadedSimulatorViews.renderSimulatorFramePro(h, model, expanded)
+  }
   return h.div.class("stax-frame-body", "stax-sim-workbench").attr("data-simulator-workbench", "").children(
-    h.div.class("stax-segmented").children(
-      ...presets.map(([id, label]) =>
-        h.button
-          .class("stax-chip-btn")
-          .attr("type", "button")
-          .attr("data-sim-preset", id)
-          .on("click", HostMsg.SelectSimulatorPreset({ preset: id }))
-          .children(label),
-      ),
-    ),
-    h.div.class("stax-sim-grid").children(
-      h.label.class("stax-sim-field").children(
-        h.span.class("stax-row-label").children("Target contract (to)"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
-          .attr("data-sim-to", "")
-          .value(sim.to)
-          .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "to", value })),
-      ),
-      h.label.class("stax-sim-field").children(
-        h.span.class("stax-row-label").children("Value (ETH)"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
-          .attr("data-sim-value", "")
-          .value(sim.valueEth)
-          .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "valueEth", value })),
-      ),
-      h.label.class("stax-sim-field").children(
-        h.span.class("stax-row-label").children("Gas limit"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
-          .attr("data-sim-gas", "")
-          .value(sim.gasLimit)
-          .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "gasLimit", value })),
-      ),
-      h.label.class("stax-sim-field").children(
-        h.span.class("stax-row-label").children("Override balance (ETH)"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
-          .attr("placeholder", "current fork balance")
-          .value(sim.fromBalanceEth)
-          .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "fromBalanceEth", value })),
-      ),
-      h.label.class("stax-sim-field").children(
-        h.span.class("stax-row-label").children("Override block #"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
-          .attr("placeholder", model.explorerHeadBlock)
-          .value(sim.blockNumber)
-          .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "blockNumber", value })),
-      ),
-    ),
-    h.label.class("stax-sim-field").children(
-      h.span.class("stax-row-label").children("Solidity signature (for ABI auto-encode / decode)"),
-      h.input
-        .class("stax-name-input", "stax-mono")
-        .attr("type", "text")
-        .attr("data-sim-signature", "")
-        .value(sim.signature)
-        .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "signature", value })),
-    ),
-    h.label.class("stax-sim-field").children(
-      h.span.class("stax-row-label").children("ABI params (JSON array)"),
-      h.input
-        .class("stax-name-input", "stax-mono")
-        .attr("type", "text")
-        .attr("data-sim-args", "")
-        .value(sim.argsJson)
-        .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "argsJson", value })),
-    ),
-    h.label.class("stax-sim-field").children(
-      h.span.class("stax-row-label").children("Calldata (0x...)"),
-      h.input
-        .class("stax-name-input", "stax-mono")
-        .attr("type", "text")
-        .attr("data-sim-calldata", "")
-        .value(sim.calldata)
-        .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "calldata", value })),
-    ),
-    h.label.class("stax-sim-field").children(
-      h.span.class("stax-row-label").children("Bytecode override (optional, for WhatsABI extraction)"),
-      h.input
-        .class("stax-name-input", "stax-mono")
-        .attr("type", "text")
-        .attr("placeholder", "Leave blank to extract WhatsABI from target contract bytecode on local fork")
-        .attr("data-sim-bytecode", "")
-        .value(sim.bytecodeInput)
-        .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "bytecodeInput", value })),
-    ),
-    ...(sim.errorText ? [h.p.class("stax-danger-text").children(sim.errorText)] : []),
-    h.div.class("stax-actions-end").children(
-      h.button
-        .class("stax-text-btn")
-        .attr("type", "button")
-        .attr("data-sim-encode-btn", "")
-        .on("click", HostMsg.RequestEncodeAbi())
-        .children("Encode ABI"),
-      h.button
-        .class("stax-text-btn")
-        .attr("type", "button")
-        .attr("data-sim-decode-btn", "")
-        .on("click", HostMsg.RequestDecodeAbi())
-        .children("Decode Calldata"),
-      h.button
-        .class("stax-secondary-btn")
-        .attr("type", "button")
-        .attr("data-sim-whatsabi-btn", "")
-        .on("click", HostMsg.RequestWhatsAbiExtract())
-        .children("WhatsABI"),
-      h.button
-        .class("stax-primary-btn")
-        .attr("type", "button")
-        .attr("data-sim-run-btn", "")
-        .on("click", HostMsg.RequestRunSimulator())
-        .children(sim.trace ? "Resimulate" : "Simulate", h.span.class("stax-keyhint").children("\u21b5")),
-    ),
-    ...(sim.trace || sim.decodedPreview || sim.whatsAbiPreview
-      ? [
-          renderTraceInspector(
-            h,
-            sim.trace,
-            sim.activeTab,
-            (tab) => HostMsg.SelectSimulatorTab({ tab }),
-            sim.decodedPreview,
-            sim.whatsAbiPreview,
-          ),
-        ]
-      : []),
+    h.p.class("stax-line-fact").children("Loading transaction simulator\u2026"),
   )
 }
 
-function renderFrameBody(h: H, model: HostModel, frame: EmbeddedFrame, hasExternalPrimary: boolean) {
+function renderFrameBody(
+  h: H,
+  model: HostModel,
+  frame: EmbeddedFrame,
+  hasExternalPrimary: boolean,
+  isMax = false,
+) {
   if (frame.kind === "simulator") {
-    return renderSimulatorFrame(h, model)
+    return renderSimulatorFrame(h, model, isMax)
   }
   if (frame.kind === "app") {
     const quote = computeLiveSwapQuoteDisplay(model)
@@ -744,7 +488,7 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
               ),
             ]
           : []),
-        ...(!isCollapsed ? [renderFrameBody(h, model, frame, hasExternalPrimary)] : []),
+        ...(!isCollapsed ? [renderFrameBody(h, model, frame, hasExternalPrimary, isMax)] : []),
       ),
     )
 }
@@ -1400,6 +1144,32 @@ export const StaxHostComponent = Html.component({
     },
     UpdateSimulatorField: ($, payload) => $.set(updateHostModel($.model, payload)),
     SelectSimulatorTab: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ToggleSimulatorOverrides: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ToggleSimulatorComposer: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ToggleSimulatorAbiStudio: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ApplySimulatorWhatIf: ($, payload) => {
+      const nextModel = updateHostModel($.model, payload)
+      const s = nextModel.simulator
+      return $.set(nextModel).emit(
+        HostEvent.RequestedRunSimulator({
+          to: s.to,
+          calldata: s.calldata,
+          valueEth: s.valueEth,
+          gasLimit: s.gasLimit,
+          fromBalanceEth: s.fromBalanceEth,
+          blockNumber: s.blockNumber,
+          signatureHint: s.signature,
+          customBytecode: s.bytecodeInput,
+        }),
+      )
+    },
+    UseWhatsAbiSelectorInEncoder: ($, payload) => $.set(updateHostModel($.model, payload)),
+    RequestCopySimText: ($, payload) =>
+      $.set(updateHostModel($.model, { _tag: "MarkSimCopied", tag: payload.tag })).emit(
+        HostEvent.RequestedCopyText({ text: payload.value, kind: "sim", tag: payload.tag }),
+      ),
+    MarkSimCopied: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SimulatorViewLoaded: ($, payload) => $.set(updateHostModel($.model, payload)),
     RequestRunSimulator: ($, payload) => {
       const nextModel = updateHostModel($.model, payload)
       const s = nextModel.simulator

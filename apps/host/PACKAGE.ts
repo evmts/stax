@@ -30,7 +30,13 @@ export const units = [
     deps: ["@stax/host/layers", "@stax/host/practice", "@stax/host/jit"],
     tier: "fable",
   }),
-  unit({ id: "@stax/host/view", owner: "app-shell", owns: ["src/view.ts", "src/theme.css"], deps: ["@stax/host/model"], tier: "opus" }),
+  unit({
+    id: "@stax/host/view",
+    owner: "app-shell",
+    owns: ["src/view.ts", "src/simulator-view.ts", "src/theme.css"],
+    deps: ["@stax/host/model"],
+    tier: "opus",
+  }),
   unit({
     id: "@stax/host/main",
     owner: "app-shell",

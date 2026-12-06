@@ -269,9 +269,17 @@ const CONTRACT_INDEX: ReadonlyArray<IndexedContractMetadata> = [
     lists: ["Local Testnet"],
   },
   {
-    address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    address: "0x1111111111111111111111111111111111111111",
     chainId: 8453,
     name: "Your Local Wallet",
+    protocol: "Stax Wallet",
+    verified: true,
+    lists: ["Local Session"],
+  },
+  {
+    address: "0x70997970c51812dc3a010c7d01b50e0d17dc79c8",
+    chainId: 8453,
+    name: "Secondary Test Wallet",
     protocol: "Stax Wallet",
     verified: true,
     lists: ["Local Session"],

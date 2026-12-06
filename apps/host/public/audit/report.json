@@ -3,8 +3,8 @@
   "repo": "evmts/stax",
   "smithersUrl": "https://smithers.sh/evmts/stax",
   "liveUrl": "https://stack.tevm.sh",
-  "commitSha": "5a1bf4a9c930",
-  "generatedAt": "2026-12-06T03:28:58.115Z",
+  "commitSha": "e2441a2907de",
+  "generatedAt": "2026-12-06T04:26:45.926Z",
   "overallScore": 98,
   "trust": {
     "tier": "untrusted:contributor",
@@ -183,15 +183,15 @@
     "runtime": "bun 1.4.1",
     "platform": "darwin-arm64",
     "passed": true,
-    "generatedAt": "2026-12-06T03:28:39.215Z",
+    "generatedAt": "2026-12-06T04:26:24.705Z",
     "metrics": {
       "integrity/computeSri-64kb": {
         "payloadBytes": 65536,
         "algorithm": "sha384",
-        "p50Ms": 0.1471,
-        "p95Ms": 0.2362,
-        "opsPerSec": 5791,
-        "mbPerSec": 361.9,
+        "p50Ms": 0.1187,
+        "p95Ms": 0.1512,
+        "opsPerSec": 6956,
+        "mbPerSec": 434.6,
         "budgetMaxP95Ms": 8,
         "budgetMinMbPerSec": 25,
         "passed": true
@@ -199,129 +199,151 @@
       "integrity/computeSri-1mib": {
         "payloadBytes": 1048576,
         "algorithm": "sha384",
-        "p50Ms": 1.6139,
-        "p95Ms": 2.6062,
-        "opsPerSec": 576,
-        "mbPerSec": 576,
+        "p50Ms": 1.1868,
+        "p95Ms": 1.9183,
+        "opsPerSec": 752,
+        "mbPerSec": 751.8,
         "budgetMaxP95Ms": 30,
         "budgetMinMbPerSec": 50,
         "passed": true
       },
       "integrity/verifyResourceBytes": {
         "payloadBytes": 16384,
-        "p50Us": 88.1,
-        "p95Us": 710.3,
-        "opsPerSec": 5050,
+        "p50Us": 48.7,
+        "p95Us": 89.5,
+        "opsPerSec": 16080,
         "budgetMaxP95Us": 3000,
         "passed": true
       },
       "node/routeNodeRead": {
         "samples": 400000,
-        "p50Us": 0.0235,
-        "p95Us": 0.0563,
-        "opsPerSec": 34040380,
+        "p50Us": 0.0135,
+        "p95Us": 0.0198,
+        "opsPerSec": 65442349,
         "budgetMinOpsPerSec": 1000000,
         "passed": true
       },
       "services/ServiceRegistry.findByRdns": {
         "samples": 80000,
-        "p50Us": 0.4436,
-        "p95Us": 10.251,
-        "opsPerSec": 604722,
+        "p50Us": 0.3512,
+        "p95Us": 0.5486,
+        "opsPerSec": 2292316,
         "budgetMinOpsPerSec": 50000,
         "passed": true
       },
       "mcp/run": {
         "samples": 80,
-        "p50Ms": 5.3052,
-        "p95Ms": 12.8685,
-        "opsPerSec": 166,
+        "p50Ms": 3.5745,
+        "p95Ms": 11.389,
+        "opsPerSec": 202,
         "budgetMaxP95Ms": 25,
         "passed": true
       },
       "host/bundleSize": {
         "built": true,
-        "rawBytes": 513542,
-        "gzipBytes": 150566,
-        "gzipKb": 147.04,
+        "rawBytes": 523005,
+        "gzipBytes": 151471,
+        "gzipKb": 147.92,
         "budgetGzipBytes": 153600,
         "files": [
           {
-            "path": "apps/host/dist/assets/index-DrK2wX74.js",
-            "rawBytes": 301417,
-            "gzipBytes": 90878
+            "path": "apps/host/dist/assets/index-CxPdui-D.js",
+            "rawBytes": 192645,
+            "gzipBytes": 56535
           },
           {
-            "path": "apps/host/dist/assets/runtime-DUnHdj-8.js",
-            "rawBytes": 183569,
-            "gzipBytes": 53863
+            "path": "apps/host/dist/assets/practice-math-B-7l1NX6.js",
+            "rawBytes": 96509,
+            "gzipBytes": 32252
           },
           {
-            "path": "apps/host/dist/assets/style-CeRI4HNY.css",
-            "rawBytes": 28556,
-            "gzipBytes": 5825
+            "path": "apps/host/dist/assets/runtime-Cm-OEgQV.js",
+            "rawBytes": 155351,
+            "gzipBytes": 47071
+          },
+          {
+            "path": "apps/host/dist/assets/simulator-view-DgBgKhEq.js",
+            "rawBytes": 27829,
+            "gzipBytes": 6827
+          },
+          {
+            "path": "apps/host/dist/assets/style-pXcVU3Ql.css",
+            "rawBytes": 50671,
+            "gzipBytes": 8786
           }
         ],
         "passed": true,
-        "note": "147.04 KiB gz <= 150 KiB budget"
+        "note": "147.92 KiB gz <= 150 KiB budget"
       }
     }
   },
   "frontendBenchmarks": {
     "passed": true,
-    "generatedAt": "2026-12-06T03:28:52.644Z",
+    "generatedAt": "2026-12-06T04:26:42.346Z",
     "host": {
       "chunks": {
         "entryJs": [
           {
-            "path": "assets/index-DrK2wX74.js",
-            "rawBytes": 301417,
-            "gzipBytes": 90499,
-            "brotliBytes": 80056
+            "path": "assets/index-CxPdui-D.js",
+            "rawBytes": 192645,
+            "gzipBytes": 56408,
+            "brotliBytes": 49882
+          },
+          {
+            "path": "assets/practice-math-B-7l1NX6.js",
+            "rawBytes": 96509,
+            "gzipBytes": 32076,
+            "brotliBytes": 28832
           }
         ],
         "entryCss": [
           {
-            "path": "assets/style-CeRI4HNY.css",
-            "rawBytes": 28556,
-            "gzipBytes": 5811,
-            "brotliBytes": 5120
+            "path": "assets/style-pXcVU3Ql.css",
+            "rawBytes": 50671,
+            "gzipBytes": 8759,
+            "brotliBytes": 7753
           }
         ],
         "lazyJs": [
           {
-            "path": "assets/runtime-DUnHdj-8.js",
-            "rawBytes": 183569,
-            "gzipBytes": 53863,
-            "brotliBytes": 45652
+            "path": "assets/runtime-Cm-OEgQV.js",
+            "rawBytes": 155351,
+            "gzipBytes": 47106,
+            "brotliBytes": 40035
+          },
+          {
+            "path": "assets/simulator-view-DgBgKhEq.js",
+            "rawBytes": 27829,
+            "gzipBytes": 6800,
+            "brotliBytes": 6210
           }
         ],
-        "initialJsRawBytes": 301417,
-        "initialJsGzipBytes": 90499,
-        "initialJsBrotliBytes": 80056,
-        "initialCssGzipBytes": 5811,
-        "lazyJsGzipBytes": 53863,
-        "chunkCount": 2
+        "initialJsRawBytes": 289154,
+        "initialJsGzipBytes": 88484,
+        "initialJsBrotliBytes": 78714,
+        "initialCssGzipBytes": 8759,
+        "lazyJsGzipBytes": 53906,
+        "chunkCount": 4
       },
       "load": {
         "runs": 3,
         "fcpMs": 32,
-        "lcpMs": 88,
+        "lcpMs": 76,
         "cls": 0,
         "tbtMs": 0,
-        "readyMs": 610.3,
-        "firstLoadTransferBytes": 94521,
-        "firstLoadRequests": 5
+        "readyMs": 595.93,
+        "firstLoadTransferBytes": 96607,
+        "firstLoadRequests": 6
       },
       "inp": {
-        "askToSwapMs": 14.3,
-        "buildCustomSwapMs": 19.5,
-        "selectPresetMs": 8.3,
-        "previewStaxNodeMs": 50.5,
-        "approveWalletSignMs": 9.2,
-        "expandZeroRemountMs": 7.5
+        "askToSwapMs": 6.4,
+        "buildCustomSwapMs": 9.8,
+        "selectPresetMs": 6.1,
+        "previewStaxNodeMs": 25,
+        "approveWalletSignMs": 8.4,
+        "expandZeroRemountMs": 8.2
       },
-      "maxInpMs": 50.5
+      "maxInpMs": 25
     },
     "site": {
       "chunks": {
@@ -351,21 +373,21 @@
       },
       "load": {
         "runs": 3,
-        "fcpMs": 32,
+        "fcpMs": 28,
         "lcpMs": 84,
         "cls": 0,
         "tbtMs": 0,
-        "readyMs": 623.88,
+        "readyMs": 583.96,
         "firstLoadTransferBytes": 109053,
         "firstLoadRequests": 7
       },
       "inp": {
-        "themeToggleMs": 10,
-        "switchReelMs": 33.7,
-        "tamperSha384Ms": 8.5,
-        "contactFilterMs": 8.4
+        "themeToggleMs": 8.7,
+        "switchReelMs": 8.4,
+        "tamperSha384Ms": 8.4,
+        "contactFilterMs": 8.3
       },
-      "maxInpMs": 33.7
+      "maxInpMs": 8.7
     },
     "cssHygiene": {
       "passed": true,
@@ -639,7 +661,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "137 files scanned, 0 credential patterns"
+              "note": "138 files scanned, 0 credential patterns"
             }
           ]
         },
@@ -729,7 +751,7 @@
         {
           "name": "pkg-source-bytes",
           "description": "Keep each package's non-test production source cohesive and bounded (target <= 180kB).",
-          "score": 95,
+          "score": 91,
           "items": [
             {
               "item": "packages/core",
@@ -757,7 +779,7 @@
             },
             {
               "item": "packages/node",
-              "value": "82.48kB",
+              "value": "89.24kB",
               "target": "180kB",
               "score": 100,
               "status": "pass",
@@ -765,7 +787,7 @@
             },
             {
               "item": "packages/services",
-              "value": "164.41kB",
+              "value": "164.61kB",
               "target": "180kB",
               "score": 100,
               "status": "pass",
@@ -781,10 +803,10 @@
             },
             {
               "item": "apps/host",
-              "value": "236.95kB",
+              "value": "279.37kB",
               "target": "180kB",
-              "score": 53,
-              "status": "warn",
+              "score": 17,
+              "status": "fail",
               "note": null
             },
             {
@@ -860,11 +882,11 @@
             },
             {
               "item": "apps/host",
-              "value": "2209",
+              "value": "2371",
               "target": "700",
               "score": 0,
               "status": "fail",
-              "note": "apps/host/src/model.ts (2209 lines)"
+              "note": "apps/host/src/model.ts (2371 lines)"
             },
             {
               "item": "apps/site",
@@ -887,15 +909,15 @@
         {
           "name": "host-dist-gzip-bytes",
           "description": "Keep compiled apps/host/dist/assets gzipped footprint <= 150kB.",
-          "score": 100,
+          "score": 99,
           "items": [
             {
               "item": null,
-              "value": "150.17kB",
+              "value": "151.15kB",
               "target": "150kB",
-              "score": 100,
+              "score": 99,
               "status": "pass",
-              "note": "3 built asset(s), 513.54kB raw -> 150.17kB gz"
+              "note": "5 built asset(s), 523.00kB raw -> 151.15kB gz"
             }
           ]
         },
@@ -910,7 +932,7 @@
               "target": "pass",
               "score": 100,
               "status": "pass",
-              "note": "all budgets passed (34040380 routeNodeRead op/s, verify p95=710.3us)"
+              "note": "all budgets passed (65442349 routeNodeRead op/s, verify p95=89.5us)"
             }
           ]
         },
@@ -921,26 +943,26 @@
           "items": [
             {
               "item": null,
-              "value": "710",
+              "value": "90",
               "target": "3000",
               "score": 100,
               "status": "pass",
-              "note": "16 KiB SHA-384 verifyResourceBytes p50=88.1us p95=710.3us"
+              "note": "16 KiB SHA-384 verifyResourceBytes p50=48.7us p95=89.5us"
             }
           ]
         },
         {
           "name": "bench-mcp-run-p95-ms",
           "description": "Keep Code-Mode MCP run cell p95 latency <= 10 ms.",
-          "score": 93,
+          "score": 97,
           "items": [
             {
               "item": null,
-              "value": "12.87",
+              "value": "11.39",
               "target": "10",
-              "score": 93,
+              "score": 97,
               "status": "pass",
-              "note": "Code-Mode MCP run cell p50=5.3052ms p95=12.8685ms"
+              "note": "Code-Mode MCP run cell p50=3.5745ms p95=11.389ms"
             }
           ]
         }
@@ -1071,7 +1093,7 @@
       "item": "apps/host",
       "score": 0,
       "gain": 100,
-      "summary": "max-source-file-lines (apps/host): 2209 -> 700 (apps/host/src/model.ts (2209 lines))"
+      "summary": "max-source-file-lines (apps/host): 2371 -> 700 (apps/host/src/model.ts (2371 lines))"
     },
     {
       "category": "footprint",
@@ -1085,20 +1107,20 @@
     {
       "category": "footprint",
       "categoryTitle": "Footprint & Performance",
+      "metric": "pkg-source-bytes",
+      "item": "apps/host",
+      "score": 17,
+      "gain": 83,
+      "summary": "pkg-source-bytes (apps/host): 279.37kB -> 180kB"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
       "metric": "max-source-file-lines",
       "item": "packages/node",
       "score": 23,
       "gain": 77,
       "summary": "max-source-file-lines (packages/node): 1083 -> 700 (packages/node/src/abi-inspector.ts (1083 lines))"
-    },
-    {
-      "category": "footprint",
-      "categoryTitle": "Footprint & Performance",
-      "metric": "pkg-source-bytes",
-      "item": "apps/host",
-      "score": 53,
-      "gain": 47,
-      "summary": "pkg-source-bytes (apps/host): 236.95kB -> 180kB"
     },
     {
       "category": "footprint",
@@ -1114,10 +1136,19 @@
       "categoryTitle": "Footprint & Performance",
       "metric": "bench-mcp-run-p95-ms",
       "item": null,
-      "score": 93,
-      "gain": 7,
-      "summary": "bench-mcp-run-p95-ms: 12.87 -> 10 (Code-Mode MCP run cell p50=5.3052ms p95=12.8685ms)"
+      "score": 97,
+      "gain": 3,
+      "summary": "bench-mcp-run-p95-ms: 11.39 -> 10 (Code-Mode MCP run cell p50=3.5745ms p95=11.389ms)"
+    },
+    {
+      "category": "footprint",
+      "categoryTitle": "Footprint & Performance",
+      "metric": "host-dist-gzip-bytes",
+      "item": null,
+      "score": 99,
+      "gain": 1,
+      "summary": "host-dist-gzip-bytes: 151.15kB -> 150kB (5 built asset(s), 523.00kB raw -> 151.15kB gz)"
     }
   ],
-  "digestSha256": "85812b30273bcae6239ee9db80c73bb3c52ce50d7775841f4c65468d5f03119a"
+  "digestSha256": "7008e5c64ad80714a652ec0132e2f50ff861b78cce0b675d7a05b12e0db551c4"
 }

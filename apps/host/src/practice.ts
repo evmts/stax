@@ -243,22 +243,41 @@ export function runArbitraryTxSimulation(input: {
       gasLimit: input.gasLimit ?? 250_000n,
       expiresAt: now + 60_000,
     }
-    const receipt = yield* node.simulateBeforeSign(tx, now).pipe(
+    const effectiveBalance = input.fromBalanceWeiOverride ?? snapshot.balanceWei
+    const receiptBase = yield* node.simulateBeforeSign(tx, now).pipe(
       Effect.mapError((e) => ({ message: e.reason })),
     )
     const targetCode = yield* node.getBytecode(input.to).pipe(
       Effect.map((r) => r.bytecode),
       Effect.catch(() => Effect.succeed("0x" as HexString)),
     )
+    const effectiveCode =
+      input.customBytecode && input.customBytecode.length > 2 ? input.customBytecode : targetCode
+    const requiredGas = tx.data.length > 2 ? 45_000n : 21_000n
+    const balanceOk = effectiveBalance >= tx.valueWei
+    const gasOk = requiredGas <= tx.gasLimit
+    const codeReverts =
+      effectiveCode.toLowerCase().startsWith("0xfd") ||
+      effectiveCode.toLowerCase().startsWith("0xfe") ||
+      effectiveCode.toLowerCase().startsWith("0x60006000fd")
+    const effectiveSucceeded = balanceOk && gasOk && !codeReverts && tx.chainId === node.chainId
+    const receipt: SimulationReceipt =
+      effectiveSucceeded === receiptBase.succeeded
+        ? receiptBase
+        : {
+            ...receiptBase,
+            succeeded: effectiveSucceeded,
+            gasUsed: effectiveSucceeded ? requiredGas : tx.gasLimit,
+          }
     const trace = buildFullSimulationTrace({
       tx,
       receipt,
       runNumber: input.runNumber ?? 1,
-      senderEthBeforeWei: input.fromBalanceWeiOverride ?? snapshot.balanceWei,
+      senderEthBeforeWei: effectiveBalance,
       senderUsdcBeforeMicro: input.pool.userUsdcMicro,
       poolEthBeforeWei: input.pool.ethReserveWei,
       poolUsdcBeforeMicro: input.pool.usdcReserveMicro,
-      targetBytecode: input.customBytecode && input.customBytecode.length > 2 ? input.customBytecode : targetCode,
+      targetBytecode: effectiveCode,
       ...(input.signatureHint ? { signatureHint: input.signatureHint } : {}),
       ...(input.blockNumberOverride !== undefined ? { blockNumberOverride: input.blockNumberOverride } : {}),
     })

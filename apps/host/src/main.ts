@@ -12,7 +12,7 @@ import {
 } from "./model.ts"
 import { PRACTICE_ACCOUNT, parseEthToWei } from "./practice-math.ts"
 import type { LazyHostRuntime } from "./runtime.ts"
-import { StaxHostComponent } from "./view.ts"
+import { StaxHostComponent, registerSimulatorViews } from "./view.ts"
 
 const SAVED_APPS_STORAGE_KEY = "stax.savedApps.v1"
 const QUICK_PRESETS = ["0.05", "0.1", "0.25"] as const
@@ -180,8 +180,25 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   let runtimeModulePromise: Promise<typeof import("./runtime.ts")> | null = null
   let runtimePromise: Promise<LazyHostRuntime> | null = null
   let resolvedRuntime: LazyHostRuntime | null = null
+  let simViewPromise: Promise<void> | null = null
+
+  const ensureSimulatorView = (): Promise<void> => {
+    if (!simViewPromise) {
+      simViewPromise = import("./simulator-view.ts")
+        .then((mod) => {
+          registerSimulatorViews({
+            renderTraceInspectorPro: mod.renderTraceInspectorPro,
+            renderSimulatorFramePro: mod.renderSimulatorFramePro,
+          })
+          mountedSend?.(HostMsg.SimulatorViewLoaded())
+        })
+        .catch(() => {})
+    }
+    return simViewPromise
+  }
 
   const prefetchRuntimeChunk = (): Promise<typeof import("./runtime.ts")> => {
+    void ensureSimulatorView()
     if (!runtimeModulePromise) {
       runtimeModulePromise = import("./runtime.ts")
     }
@@ -190,11 +207,13 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   const getRuntime = (): Promise<LazyHostRuntime> => {
     if (!runtimePromise) {
-      runtimePromise = prefetchRuntimeChunk().then(async (mod) => {
-        const rt = await mod.createLazyHostRuntime(origin)
-        resolvedRuntime = rt
-        return rt
-      })
+      runtimePromise = Promise.all([prefetchRuntimeChunk(), ensureSimulatorView()]).then(
+        async ([mod]) => {
+          const rt = await mod.createLazyHostRuntime(origin)
+          resolvedRuntime = rt
+          return rt
+        },
+      )
     }
     return runtimePromise
   }
@@ -264,6 +283,12 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       }
       if (event.kind === "share") {
         send(HostMsg.MarkShareCopied())
+      } else if (event.kind === "sim" && event.tag) {
+        const tag = event.tag
+        setTimeout(() => {
+          send(HostMsg.MarkSimCopied({ tag: "" }))
+        }, 1600)
+        void tag
       }
       return
     }

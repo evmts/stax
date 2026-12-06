@@ -63,6 +63,24 @@ export interface TraceDecodedLog {
   readonly args: ReadonlyArray<{ readonly name: string; readonly value: string; readonly display?: string }>
 }
 
+export interface TraceCallFrame {
+  readonly id: string
+  readonly depth: number
+  readonly callType: "CALL" | "STATICCALL" | "DELEGATECALL"
+  readonly contractAddress: EthAddress
+  readonly contractName: string
+  readonly functionName: string
+  readonly selector?: HexString
+  readonly argsPreview: string
+  readonly valueEth?: string
+  readonly gasUsed: number
+  readonly gasSharePct: number
+  readonly succeeded: boolean
+  readonly revertReason?: string
+  readonly sstoreCount: number
+  readonly logCount: number
+}
+
 export interface SimulationOverrides {
   readonly fromBalanceWei?: bigint
   readonly gasLimit?: bigint
@@ -85,6 +103,8 @@ export interface FullSimulationTrace {
   readonly revertReason?: string
   readonly gasUsed: string
   readonly gasLimit: string
+  readonly gasUsedNum: number
+  readonly gasLimitNum: number
   readonly from: EthAddress
   readonly fromLabel: string
   readonly to: EthAddress
@@ -95,6 +115,7 @@ export interface FullSimulationTrace {
   readonly valueEth: string
   readonly decodedCall: DecodedCalldataResult
   readonly whatsAbi: WhatsAbiReport
+  readonly callTrace: ReadonlyArray<TraceCallFrame>
   readonly tokenChanges: ReadonlyArray<TraceTokenChange>
   readonly storageDiffs: ReadonlyArray<TraceStorageSlotDiff>
   readonly logs: ReadonlyArray<TraceDecodedLog>
@@ -639,6 +660,197 @@ export function buildFullSimulationTrace(input: {
     })
   }
 
+  const gasUsedNum = Number(receipt.gasUsed)
+  const gasLimitNum = Number(tx.gasLimit)
+  const toLabel =
+    targetContract?.name ??
+    (targetToken.verified ? `${targetToken.symbol} (${targetToken.name})` : shortAddr(to))
+  const valueEth = formatTokenUnits(tx.valueWei, 18, 6)
+
+  const buildCallTrace = (): ReadonlyArray<TraceCallFrame> => {
+    const total = Math.max(1, gasUsedNum)
+    const pct = (g: number) => Math.max(1, Math.min(100, Math.round((g / total) * 100)))
+    const argSummary =
+      decodedCall.params.length > 0
+        ? decodedCall.params
+            .slice(0, 3)
+            .map((p) => `${p.name}=${p.display ?? (p.value.length > 14 ? `${p.value.slice(0, 10)}...` : p.value)}`)
+            .join(", ")
+        : ""
+
+    if (!receipt.succeeded) {
+      return [
+        {
+          id: "call-0",
+          depth: 0,
+          callType: "CALL",
+          contractAddress: to,
+          contractName: toLabel,
+          functionName: decodedCall.functionName || "call",
+          ...(decodedCall.selector !== "0x" ? { selector: decodedCall.selector } : {}),
+          argsPreview: argSummary,
+          ...(tx.valueWei > 0n ? { valueEth } : {}),
+          gasUsed: gasUsedNum,
+          gasSharePct: 100,
+          succeeded: false,
+          revertReason: warnings[0] ?? "Execution reverted",
+          sstoreCount: 0,
+          logCount: 0,
+        },
+      ]
+    }
+
+    if (sel === "0x04e45aaf") {
+      const wethGas = Math.round(total * 0.24)
+      const poolGas = Math.round(total * 0.62)
+      const wethXferGas = Math.round(total * 0.22)
+      const usdcXferGas = Math.round(total * 0.26)
+      const usdcOut = tokenChanges.find((t) => t.symbol === "USDC" && t.direction === "in")?.deltaFormatted ?? "+USDC"
+      return [
+        {
+          id: "call-0",
+          depth: 0,
+          callType: "CALL",
+          contractAddress: to,
+          contractName: toLabel,
+          functionName: "exactInputSingle",
+          selector: "0x04e45aaf",
+          argsPreview: `WETH -> USDC, fee=0.05%, amountIn=${valueEth} ETH`,
+          ...(tx.valueWei > 0n ? { valueEth } : {}),
+          gasUsed: gasUsedNum,
+          gasSharePct: 100,
+          succeeded: true,
+          sstoreCount: storageDiffs.length,
+          logCount: logs.length,
+        },
+        {
+          id: "call-1",
+          depth: 1,
+          callType: "CALL",
+          contractAddress: BASE_WETH_ADDRESS,
+          contractName: "WETH9",
+          functionName: "deposit",
+          selector: "0xd0e30db0",
+          argsPreview: `wrap ${valueEth} ETH`,
+          ...(tx.valueWei > 0n ? { valueEth } : {}),
+          gasUsed: wethGas,
+          gasSharePct: pct(wethGas),
+          succeeded: true,
+          sstoreCount: 1,
+          logCount: 1,
+        },
+        {
+          id: "call-2",
+          depth: 1,
+          callType: "CALL",
+          contractAddress: BASE_ETH_USDC_POOL,
+          contractName: "Uniswap V3 WETH/USDC 0.05% Pool",
+          functionName: "swap",
+          selector: "0x128acb08",
+          argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
+          gasUsed: poolGas,
+          gasSharePct: pct(poolGas),
+          succeeded: true,
+          sstoreCount: 1,
+          logCount: 1,
+        },
+        {
+          id: "call-3",
+          depth: 2,
+          callType: "CALL",
+          contractAddress: BASE_WETH_ADDRESS,
+          contractName: "WETH9",
+          functionName: "transfer",
+          selector: "0xa9059cbb",
+          argsPreview: `to=Pool, amount=${valueEth} WETH`,
+          gasUsed: wethXferGas,
+          gasSharePct: pct(wethXferGas),
+          succeeded: true,
+          sstoreCount: 1,
+          logCount: 1,
+        },
+        {
+          id: "call-4",
+          depth: 2,
+          callType: "CALL",
+          contractAddress: BASE_USDC_ADDRESS,
+          contractName: "USD Coin (USDC)",
+          functionName: "transfer",
+          selector: "0xa9059cbb",
+          argsPreview: `to=${shortAddr(from)}, amount=${usdcOut.replace(/^\+/, "")}`,
+          gasUsed: usdcXferGas,
+          gasSharePct: pct(usdcXferGas),
+          succeeded: true,
+          sstoreCount: 2,
+          logCount: 1,
+        },
+      ]
+    }
+
+    if (sel === "0x095ea7b3") {
+      const spender = decodedCall.params[0]?.display ?? decodedCall.params[0]?.value ?? "spender"
+      const amt = decodedCall.params[1]?.display ?? decodedCall.params[1]?.value ?? "amount"
+      return [
+        {
+          id: "call-0",
+          depth: 0,
+          callType: "CALL",
+          contractAddress: to,
+          contractName: toLabel,
+          functionName: "approve",
+          selector: "0x095ea7b3",
+          argsPreview: `spender=${spender}, amount=${amt}`,
+          gasUsed: gasUsedNum,
+          gasSharePct: 100,
+          succeeded: true,
+          sstoreCount: 1,
+          logCount: logs.length,
+        },
+      ]
+    }
+
+    if (sel === "0xa9059cbb") {
+      const recipient = decodedCall.params[0]?.display ?? decodedCall.params[0]?.value ?? "to"
+      const amt = decodedCall.params[1]?.display ?? decodedCall.params[1]?.value ?? "amount"
+      return [
+        {
+          id: "call-0",
+          depth: 0,
+          callType: "CALL",
+          contractAddress: to,
+          contractName: toLabel,
+          functionName: "transfer",
+          selector: "0xa9059cbb",
+          argsPreview: `to=${recipient}, amount=${amt}`,
+          gasUsed: gasUsedNum,
+          gasSharePct: 100,
+          succeeded: true,
+          sstoreCount: 2,
+          logCount: logs.length,
+        },
+      ]
+    }
+
+    return [
+      {
+        id: "call-0",
+        depth: 0,
+        callType: "CALL",
+        contractAddress: to,
+        contractName: toLabel,
+        functionName: decodedCall.functionName || (tx.data.length > 2 ? "call" : "receive"),
+        ...(decodedCall.selector !== "0x" ? { selector: decodedCall.selector } : {}),
+        argsPreview: argSummary || (tx.valueWei > 0n ? `${valueEth} ETH` : "empty calldata"),
+        ...(tx.valueWei > 0n ? { valueEth } : {}),
+        gasUsed: gasUsedNum,
+        gasSharePct: 100,
+        succeeded: true,
+        sstoreCount: Math.max(0, storageDiffs.length - 1),
+        logCount: logs.length,
+      },
+    ]
+  }
+
   return {
     runNumber: input.runNumber,
     receiptId: receipt.receiptId,
@@ -651,16 +863,19 @@ export function buildFullSimulationTrace(input: {
     ...(receipt.succeeded ? {} : { revertReason: warnings[0] ?? "Execution reverted" }),
     gasUsed: receipt.gasUsed.toLocaleString("en-US"),
     gasLimit: tx.gasLimit.toLocaleString("en-US"),
+    gasUsedNum,
+    gasLimitNum,
     from,
     fromLabel: labelForAddress(from, chainId),
     to,
-    toLabel: targetContract?.name ?? (targetToken.verified ? `${targetToken.symbol} (${targetToken.name})` : shortAddr(to)),
+    toLabel,
     toVerified: targetContract?.verified === true || targetToken.verified,
     toProtocol: targetContract?.protocol ?? (targetToken.verified ? targetToken.tokenLists[0] ?? "Verified Token" : "Unverified Contract"),
     valueWei: tx.valueWei.toString(10),
-    valueEth: formatTokenUnits(tx.valueWei, 18, 6),
+    valueEth,
     decodedCall,
     whatsAbi,
+    callTrace: buildCallTrace(),
     tokenChanges,
     storageDiffs,
     logs,

@@ -199,6 +199,24 @@ export interface TraceLogModel {
   }>
 }
 
+export interface TraceCallFrameModel {
+  readonly id: string
+  readonly depth: number
+  readonly callType: "CALL" | "STATICCALL" | "DELEGATECALL"
+  readonly contractAddress: string
+  readonly contractName: string
+  readonly functionName: string
+  readonly selector?: string
+  readonly argsPreview: string
+  readonly valueEth?: string
+  readonly gasUsed: number
+  readonly gasSharePct: number
+  readonly succeeded: boolean
+  readonly revertReason?: string
+  readonly sstoreCount: number
+  readonly logCount: number
+}
+
 export interface FullSimulationTraceModel {
   readonly runNumber: number
   readonly receiptId: string
@@ -211,6 +229,8 @@ export interface FullSimulationTraceModel {
   readonly revertReason?: string
   readonly gasUsed: string
   readonly gasLimit: string
+  readonly gasUsedNum: number
+  readonly gasLimitNum: number
   readonly from: string
   readonly fromLabel: string
   readonly to: string
@@ -221,6 +241,7 @@ export interface FullSimulationTraceModel {
   readonly valueEth: string
   readonly decodedCall: DecodedCalldataModel
   readonly whatsAbi: WhatsAbiReportModel
+  readonly callTrace: ReadonlyArray<TraceCallFrameModel>
   readonly tokenChanges: ReadonlyArray<TraceTokenChangeModel>
   readonly storageDiffs: ReadonlyArray<TraceStorageDiffModel>
   readonly logs: ReadonlyArray<TraceLogModel>
@@ -242,7 +263,7 @@ export const FullSimulationTraceSchema = Schema.declare<FullSimulationTraceModel
   (u): u is FullSimulationTraceModel => isRecord(u) && typeof u.receiptId === "string",
 )
 
-export const TraceTabSchema = Schema.Literals(["tokens", "storage", "calldata", "logs", "whatsabi"])
+export const TraceTabSchema = Schema.Literals(["trace", "tokens", "storage", "calldata", "logs", "whatsabi"])
 export type TraceTab = typeof TraceTabSchema.Type
 
 export const PendingSimulationSchema = Schema.Struct({
@@ -273,6 +294,7 @@ export const PendingSimulationSchema = Schema.Struct({
 export type PendingSimulation = typeof PendingSimulationSchema.Type
 
 export const SimulatorWorkbenchSchema = Schema.Struct({
+  preset: Schema.String,
   to: Schema.String,
   valueEth: Schema.String,
   gasLimit: Schema.String,
@@ -283,7 +305,12 @@ export const SimulatorWorkbenchSchema = Schema.Struct({
   argsJson: Schema.String,
   bytecodeInput: Schema.String,
   activeTab: TraceTabSchema,
+  overridesOpen: Schema.Boolean,
+  composerOpen: Schema.Boolean,
+  abiStudioOpen: Schema.Boolean,
+  copiedTag: Schema.String,
   trace: Schema.NullOr(FullSimulationTraceSchema),
+  previousTrace: Schema.NullOr(FullSimulationTraceSchema),
   decodedPreview: Schema.NullOr(DecodedCalldataSchema),
   whatsAbiPreview: Schema.NullOr(WhatsAbiReportSchema),
   errorText: Schema.String,
@@ -447,7 +474,11 @@ export const HostEvent = UiSchema.TaggedEnum({
   },
   RequestedTestnetFaucet: {},
   RequestedTestnetReset: {},
-  RequestedCopyText: { text: Schema.String, kind: Schema.Literals(["mcp", "share"]) },
+  RequestedCopyText: {
+    text: Schema.String,
+    kind: Schema.Literals(["mcp", "share", "sim"]),
+    tag: Schema.optional(Schema.String),
+  },
   RequestedHostReverify: {},
 })
 
@@ -534,6 +565,16 @@ export const HostMsg = UiSchema.TaggedEnum({
     value: Schema.String,
   },
   SelectSimulatorTab: { tab: TraceTabSchema },
+  ToggleSimulatorOverrides: {},
+  ToggleSimulatorComposer: {},
+  ToggleSimulatorAbiStudio: {},
+  ApplySimulatorWhatIf: {
+    kind: Schema.Literals(["oog", "whale-5x", "fund-10eth", "next-block", "reset"]),
+  },
+  UseWhatsAbiSelectorInEncoder: { signature: Schema.String, selector: Schema.String },
+  RequestCopySimText: { value: Schema.String, tag: Schema.String },
+  MarkSimCopied: { tag: Schema.String },
+  SimulatorViewLoaded: {},
   RequestRunSimulator: {},
   SimulatorTraceReceived: { trace: FullSimulationTraceSchema },
   RequestEncodeAbi: {},
@@ -761,8 +802,20 @@ export function formatMcpCommand(client: McpClient, endpoint: string): string {
 }
 
 export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
+  const baseFlags = {
+    overridesOpen: false,
+    composerOpen: false,
+    abiStudioOpen: false,
+    copiedTag: "",
+    trace: null,
+    previousTrace: null,
+    decodedPreview: null,
+    whatsAbiPreview: null,
+    errorText: "",
+  }
   if (preset === "risky-approve") {
     return {
+      preset: "risky-approve",
       to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       valueEth: "0",
       gasLimit: "65000",
@@ -774,14 +827,12 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
       argsJson: '["0x3f91a04c8b201e77d41c92a1e8f0043b9a2c0000", "MAX_UINT256"]',
       bytecodeInput: "",
       activeTab: "storage",
-      trace: null,
-      decodedPreview: null,
-      whatsAbiPreview: null,
-      errorText: "",
+      ...baseFlags,
     }
   }
   if (preset === "usdc-transfer") {
     return {
+      preset: "usdc-transfer",
       to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
       valueEth: "0",
       gasLimit: "65000",
@@ -793,14 +844,12 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
       argsJson: '["0x8a3e000000000000000000000000000000004f91", "100000000"]',
       bytecodeInput: "",
       activeTab: "tokens",
-      trace: null,
-      decodedPreview: null,
-      whatsAbiPreview: null,
-      errorText: "",
+      ...baseFlags,
     }
   }
   if (preset === "unverified-token") {
     return {
+      preset: "unverified-token",
       to: "0xdead00000000000000000000000000000000babe",
       valueEth: "0",
       gasLimit: "85000",
@@ -812,15 +861,13 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
       argsJson: '["0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "1000000000000000000"]',
       bytecodeInput:
         "0x63a9059cbb1460105763095ea7b3146020575b55547fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3efa300",
-      activeTab: "tokens",
-      trace: null,
-      decodedPreview: null,
-      whatsAbiPreview: null,
-      errorText: "",
+      activeTab: "whatsabi",
+      ...baseFlags,
     }
   }
   if (preset === "weth-deposit") {
     return {
+      preset: "weth-deposit",
       to: "0x4200000000000000000000000000000000000006",
       valueEth: "0.25",
       gasLimit: "55000",
@@ -830,32 +877,27 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
       signature: "function deposit() payable",
       argsJson: "[]",
       bytecodeInput: "",
-      activeTab: "tokens",
-      trace: null,
-      decodedPreview: null,
-      whatsAbiPreview: null,
-      errorText: "",
+      activeTab: "trace",
+      ...baseFlags,
     }
   }
   // Default: Uniswap V3 SwapRouter02 exactInputSingle (0.1 ETH -> USDC)
   return {
+    preset: "swap",
     to: "0x2626664c2603336e57b271c5c0b26f421741e481",
     valueEth: "0.1",
     gasLimit: "185000",
     fromBalanceEth: "",
     blockNumber: "",
     calldata:
-      "0x04e45aaf0000000000000000000000004200000000000000000000000000000000000006000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000001f400000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c8000000000000000000000000000000000000000000000000016345785d8a00000000000000000000000000000000000000000000000000000000000010d97e200000000000000000000000000000000000000000000000000000000000000000",
+      "0x04e45aaf0000000000000000000000004200000000000000000000000000000000000006000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000001f40000000000000000000000001111111111111111111111111111111111111111000000000000000000000000000000000000000000000000016345785d8a00000000000000000000000000000000000000000000000000000000000010d97e200000000000000000000000000000000000000000000000000000000000000000",
     signature:
       "function exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params) payable returns (uint256 amountOut)",
     argsJson:
-      '[["0x4200000000000000000000000000000000000006","0x833589fcd6edb6e08f4c7c32d4f71b54bda02913","500","0x70997970c51812dc3a010c7d01b50e0d17dc79c8","100000000000000000","282857500","0"]]',
+      '[["0x4200000000000000000000000000000000000006","0x833589fcd6edb6e08f4c7c32d4f71b54bda02913","500","0x1111111111111111111111111111111111111111","100000000000000000","282857500","0"]]',
     bytecodeInput: "",
-    activeTab: "tokens",
-    trace: null,
-    decodedPreview: null,
-    whatsAbiPreview: null,
-    errorText: "",
+    activeTab: "trace",
+    ...baseFlags,
   }
 }
 
@@ -1618,15 +1660,19 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       const baseSim = trace
         ? {
             ...model.simulator,
+            preset: "custom",
             to: trace.to,
             valueEth: trace.valueEth,
             gasLimit: trace.gasLimit.replace(/,/g, ""),
             calldata: trace.decodedCall.rawCalldata,
             signature: trace.decodedCall.signature,
             trace,
+            previousTrace: null,
             decodedPreview: trace.decodedCall,
             whatsAbiPreview: trace.whatsAbi,
-            activeTab: "storage" as const,
+            activeTab: "trace" as const,
+            overridesOpen: false,
+            composerOpen: false,
             errorText: "",
           }
         : model.simulator
@@ -1643,10 +1689,10 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         id: "simulator-main",
         mountKey: "mount:simulator-main",
         kind: "simulator",
-        title: "Transaction Simulator & ABI",
+        title: "Transaction Simulator",
         uri: "stax://local/simulator",
         collapsed: false,
-        versionLabel: "local fork",
+        versionLabel: "Base fork",
       }
       const stream = activeStream(model)
       const alreadyInChat = stream.some((e) => e.cardFrameId === "simulator-main")
@@ -1662,7 +1708,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       if (alreadyInChat) return nextModel
       return appendSystemLine(
         nextModel,
-        "Simulate any transaction against your local fork. Inspect storage slot diffs, token list provenance, auto-encode/decode ABI params, extract WhatsABI selectors, and resimulate with overrides.",
+        "Inspect asset flows, call traces, storage slot diffs, ABI params, and WhatsABI selectors on your local fork.",
         { cardFrameId: "simulator-main" },
       )
     }
@@ -1692,6 +1738,121 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         },
       }
 
+    case "ToggleSimulatorOverrides":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          overridesOpen: !model.simulator.overridesOpen,
+        },
+      }
+
+    case "ToggleSimulatorComposer":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          composerOpen: !model.simulator.composerOpen,
+        },
+      }
+
+    case "ToggleSimulatorAbiStudio":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          abiStudioOpen: !model.simulator.abiStudioOpen,
+        },
+      }
+
+    case "ApplySimulatorWhatIf": {
+      const sim = model.simulator
+      if (msg.kind === "oog") {
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            gasLimit: "30000",
+            overridesOpen: true,
+            errorText: "",
+          },
+        }
+      }
+      if (msg.kind === "whale-5x") {
+        const cur = Number.parseFloat(sim.valueEth || "0.1")
+        const nextVal = Number.isFinite(cur) && cur > 0 ? String(Number((cur * 5).toFixed(4))) : "0.5"
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            valueEth: nextVal,
+            fromBalanceEth: sim.fromBalanceEth || "10",
+            overridesOpen: true,
+            errorText: "",
+          },
+        }
+      }
+      if (msg.kind === "fund-10eth") {
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            fromBalanceEth: "10",
+            overridesOpen: true,
+            errorText: "",
+          },
+        }
+      }
+      if (msg.kind === "next-block") {
+        const curBlock = Number.parseInt(sim.blockNumber || sim.trace?.blockNumber || model.explorerHeadBlock || "25000000", 10)
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            blockNumber: String((Number.isFinite(curBlock) ? curBlock : 25000000) + 1),
+            overridesOpen: true,
+            errorText: "",
+          },
+        }
+      }
+      const clean = makeSimulatorPreset(sim.preset === "custom" ? "swap" : sim.preset)
+      return {
+        ...model,
+        simulator: {
+          ...clean,
+          previousTrace: sim.trace,
+          overridesOpen: sim.overridesOpen,
+        },
+      }
+    }
+
+    case "UseWhatsAbiSelectorInEncoder":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          signature: msg.signature.startsWith("function ") ? msg.signature : `function ${msg.signature}`,
+          activeTab: "calldata",
+          abiStudioOpen: true,
+          errorText: "",
+        },
+      }
+
+    case "RequestCopySimText":
+      return model
+
+    case "MarkSimCopied":
+      return {
+        ...model,
+        simulator: {
+          ...model.simulator,
+          copiedTag: msg.tag,
+        },
+      }
+
+    case "SimulatorViewLoaded":
+      return { ...model }
+
     case "RequestRunSimulator":
     case "RequestEncodeAbi":
     case "RequestDecodeAbi":
@@ -1703,6 +1864,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         ...model,
         simulator: {
           ...model.simulator,
+          previousTrace: model.simulator.trace,
           trace: msg.trace,
           decodedPreview: msg.trace.decodedCall,
           whatsAbiPreview: msg.trace.whatsAbi,
