@@ -112,6 +112,13 @@ const authFlow = Effect.gen(function* () {
 | `greenfield/plan` | `false` | Allowed | Compute a typed Stax greenfield app plan and `appId` |
 | `integrity/verify` | `false` | Allowed | Hard-fail verify `stax.json` and optional resource bytes |
 | `node/read` | `false` | Allowed | Route and read against local-first `StaxNode` |
+| `abi/decode` | `false` | Allowed | Auto-decode Ethereum calldata via known ABI, signature, or WhatsABI |
+| `abi/encode` | `false` | Allowed | ABI-encode function calldata from a human-readable Solidity signature |
+| `whatsabi/inspect` | `false` | Allowed | Extract function selectors and events from EVM bytecode via Voltaire WhatsABI |
+| `chat/connect` | `false` | Allowed | Register the agent on the 2-way Stax host chat channel (`AgentChatChannel`) |
+| `chat/read` | `false` | Allowed | Read or long-poll incoming user messages from the Stax host UI |
+| `chat/send` | `false` | Allowed | Send a 2-way reply or sanitized safe UI action back to the Stax host UI |
+| `chat/disconnect` | `false` | Allowed | Disconnect the agent cleanly from the 2-way Stax chat channel |
 | `app/inspect` | `false` | Allowed | Parse a `stax://` URI and inspect declared capabilities |
 | `wallet/approve` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only signing confirmation on host strip |
 | `app/publish` | **`true`** | **Hard refused (`PersonOnlyViolationError`)** | Human-only Base `AppEntrypoint` registration |
@@ -120,9 +127,10 @@ const authFlow = Effect.gen(function* () {
 
 When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow` throws `PersonOnlyViolationError` unconditionally. The exact same law is enforced in `WalletService` (`packages/services/src/wallet.ts`), `@stax/host` (`apps/host/src/model.ts`), and proved with zero `sorry`s in `formal/StaxFormal/Capabilities.lean`.
 
-## 5. Running Locally vs Hosted
+## 5. Running Locally, 2-Way Agent Bridge, and Hosted HTTP
 
 - **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
+- **Local Host + 2-Way CLI/MCP SSE Bridge (`bun run dev:host`):** `scripts/stax-local-host.mjs` serves the Brotli/Gzip sealed `apps/host/dist/` bundle on `http://127.0.0.1:4177` alongside `POST /api/mcp` and session-authenticated 2-way SSE bridge endpoints (`GET /api/agent/status`, `GET /api/agent/events`, `POST /api/agent/connect`, `POST /api/agent/message`, `POST /api/agent/stop`, `POST /api/agent/disconnect`) for local Claude Code, Codex, and external MCP clients.
 - **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
 
 ## Related Guides

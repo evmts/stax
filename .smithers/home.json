@@ -87,8 +87,8 @@
         {
           "type": "hero",
           "title": "Stax",
-          "tagline": "Opinionated full-stack local-first Ethereum framework for trustless verified web and desktop apps.",
-          "text": "Built with Smithers, stock VibeLang, Effect 4, @effect/ui, @tevm/effect, voltaire-effect, Electrobun, Foundry on Base, Alchemy-Effect, Lean 4 formal proofs, and Uphill backpressure.",
+          "tagline": "Local-first, agentic full-stack Ethereum framework, Transaction Simulator Studio v2, and trustless wallet browser.",
+          "text": "Application & framework layer of the Tevm Ethereum stack (Voltaire, Guillotine, ZEVM, Tevm, Tevm Games), built with stock VibeLang, Effect 4, @effect/ui, @tevm/effect, voltaire-effect, Electrobun, Foundry on Base, Alchemy-Effect, Lean 4 formal proofs, and Uphill backpressure.",
           "actions": [
             {
               "label": "Open stack.tevm.sh",
