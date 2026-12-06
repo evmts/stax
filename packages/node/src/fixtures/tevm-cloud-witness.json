@@ -2,7 +2,7 @@
   "upstreamDiffModePrestate": {
     "schemaVersion": 1,
     "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
-    "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+    "resultDigest": "0xcdf43ccd37d72f992f4c258a2fe9e4b6865dcc229f1bf57a35fd58f123b7bf95",
     "chainId": 31337,
     "block": {
       "number": "0x0",
@@ -36,12 +36,13 @@
       }
     },
     "codes": {
-      "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3"
+      "0x36d2430a2f02244014247f5ce49951928704b808c6fc5e62a26bc658592dc845": "0x600054600101806000556000527faaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa60206000a160206000f3",
+      "0x85eee772691d05cd83191730f44cbf51a05effd0edf57e647a36e3f78b03b4ba": "0x600060006000600060007311111111111111111111111111111111111111115af1507fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb60006000a100"
     },
     "claimedResult": {
       "schemaVersion": 1,
       "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
-      "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+      "resultDigest": "0xcdf43ccd37d72f992f4c258a2fe9e4b6865dcc229f1bf57a35fd58f123b7bf95",
       "chainId": 31337,
       "block": {
         "number": "0x0",
@@ -67,20 +68,18 @@
           "returnData": "0x",
           "logs": [
             {
-              "address": "0x2222222222222222222222222222222222222222",
-              "topics": [
-                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-              ],
-              "data": "0x",
-              "position": "0x1"
-            },
-            {
               "address": "0x1111111111111111111111111111111111111111",
               "topics": [
                 "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
               ],
-              "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
-              "position": "0x0"
+              "data": "0x000000000000000000000000000000000000000000000000000000000000002a"
+            },
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x"
             }
           ],
           "callTrace": {
@@ -150,14 +149,14 @@
       ],
       "isHistorical": false,
       "archiveReadsUsed": 0,
-      "elapsedMs": 46
+      "elapsedMs": 250
     },
     "trustTier": "T0"
   },
   "plain": {
     "schemaVersion": 1,
     "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
-    "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+    "resultDigest": "0xcdf43ccd37d72f992f4c258a2fe9e4b6865dcc229f1bf57a35fd58f123b7bf95",
     "chainId": 31337,
     "block": {
       "number": "0x0",
@@ -202,7 +201,7 @@
     "claimedResult": {
       "schemaVersion": 1,
       "runDigest": "0xc9704617e862626ed0d0980651984d18fb35f201324fe77255642a2a007c0963",
-      "resultDigest": "0x5d4ec21aadbb3a8a835644067daa433432f9a8f60ee0fb590307f8e83ef49d9d",
+      "resultDigest": "0xcdf43ccd37d72f992f4c258a2fe9e4b6865dcc229f1bf57a35fd58f123b7bf95",
       "chainId": 31337,
       "block": {
         "number": "0x0",
@@ -228,20 +227,18 @@
           "returnData": "0x",
           "logs": [
             {
-              "address": "0x2222222222222222222222222222222222222222",
-              "topics": [
-                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-              ],
-              "data": "0x",
-              "position": "0x1"
-            },
-            {
               "address": "0x1111111111111111111111111111111111111111",
               "topics": [
                 "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
               ],
-              "data": "0x000000000000000000000000000000000000000000000000000000000000002a",
-              "position": "0x0"
+              "data": "0x000000000000000000000000000000000000000000000000000000000000002a"
+            },
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x"
             }
           ],
           "callTrace": {
@@ -311,14 +308,14 @@
       ],
       "isHistorical": false,
       "archiveReadsUsed": 0,
-      "elapsedMs": 46
+      "elapsedMs": 250
     },
     "trustTier": "T0"
   },
   "overridden": {
     "schemaVersion": 1,
     "runDigest": "0xe78ab0932dc8c1ac54348606a8d475245bc5ce2a7cd8ca56fdb51a93de39b2b8",
-    "resultDigest": "0x12078c4cb6458c48d20c299a5d71c8952d9c98d2a2e7ddd86e255ffdee0a3308",
+    "resultDigest": "0x823c612b3634cae05db03451dc2d887c4dc2ba7c224011b1e25c82215b3f3cce",
     "chainId": 31337,
     "block": {
       "number": "0x0",
@@ -370,7 +367,7 @@
     "claimedResult": {
       "schemaVersion": 1,
       "runDigest": "0xe78ab0932dc8c1ac54348606a8d475245bc5ce2a7cd8ca56fdb51a93de39b2b8",
-      "resultDigest": "0x12078c4cb6458c48d20c299a5d71c8952d9c98d2a2e7ddd86e255ffdee0a3308",
+      "resultDigest": "0x823c612b3634cae05db03451dc2d887c4dc2ba7c224011b1e25c82215b3f3cce",
       "chainId": 31337,
       "block": {
         "number": "0x0",
@@ -396,20 +393,18 @@
           "returnData": "0x",
           "logs": [
             {
-              "address": "0x2222222222222222222222222222222222222222",
-              "topics": [
-                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-              ],
-              "data": "0x",
-              "position": "0x1"
-            },
-            {
               "address": "0x1111111111111111111111111111111111111111",
               "topics": [
                 "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
               ],
-              "data": "0x0000000000000000000000000000000000000000000000000000000000000065",
-              "position": "0x0"
+              "data": "0x0000000000000000000000000000000000000000000000000000000000000065"
+            },
+            {
+              "address": "0x2222222222222222222222222222222222222222",
+              "topics": [
+                "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+              ],
+              "data": "0x"
             }
           ],
           "callTrace": {

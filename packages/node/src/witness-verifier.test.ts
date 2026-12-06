@@ -127,8 +127,8 @@ describe("closed-world witness re-execution", () => {
     const server = bundle.claimedResult.outcomes[0]!
     expect(result.outcome.gasUsed).toBe(server.gasUsed)
     expect(result.outcome.returnData).toBe(server.returnData)
-    // Tevm Cloud orders logs by call frame, parent first, not by emission order.
-    expect(result.outcome.logs.map((l) => l.address)).toEqual([ROUTER, COUNTER])
+    // Tevm Cloud interleaves callTracer logs in exact EVM emission order (COUNTER before ROUTER).
+    expect(result.outcome.logs.map((l) => l.address)).toEqual([COUNTER, ROUTER])
 
     const receipt = result.receipt
     expect(receipt.executionKind).toBe("witness_reexecution")
@@ -225,7 +225,7 @@ describe("closed-world witness re-execution", () => {
     const tx = txFor(bundle)
     const result = await verified(bundle, tx)
     expect(result.localResultDigest).toBe(bundle.resultDigest)
-    expect(result.outcome.logs[1]!.data).toBe(`0x${"65".padStart(64, "0")}`)
+    expect(result.outcome.logs[0]!.data).toBe(`0x${"65".padStart(64, "0")}`)
     expect(result.receipt.executionKind).toBe("witness_reexecution")
     expect(result.receipt.stateOverridden).toBe(true)
     expect(result.receipt.trustTier).toBe("T0")

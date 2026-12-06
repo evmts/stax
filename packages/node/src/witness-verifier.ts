@@ -511,15 +511,15 @@ function blockEnv(bundle: TevmCloudWitnessBundle): BlockEnv {
 }
 
 /**
- * Tevm Cloud's encoding of one call outcome. Logs are grouped by call frame in depth-first
- * order, parent before children, because Tevm Cloud collects them from the callTracer tree.
- * Frames are numbered in that same pre-order, so a stable sort by frame index reproduces it.
+ * Tevm Cloud's encoding of one call outcome. Logs are in exact EVM emission order
+ * (matching Tevm Cloud's Geth `callTracer` `position`-interleaved log collection).
  */
 function toCloudOutcome(execution: ExecutionResult): TevmCloudCallOutcome {
-  const logs = execution.logs
-    .map((log, emitted) => ({ log, emitted }))
-    .sort((a, b) => a.log.frameIndex - b.log.frameIndex || a.emitted - b.emitted)
-    .map(({ log }) => ({ address: log.address, topics: log.topics, data: log.data }))
+  const logs = execution.logs.map((log) => ({
+    address: log.address,
+    topics: log.topics,
+    data: log.data,
+  }))
   return {
     callIndex: 0,
     disposition: execution.status,

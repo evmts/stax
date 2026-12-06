@@ -61,11 +61,24 @@ try {
     ...base,
     stateOverrides: { [COUNTER]: { stateDiff: { [SLOT0]: OVR } } },
   })
-  const plain = { witness: { ...rawPlain.witness, ...(await fullPrestate()) } }
-  const overridden = { witness: { ...rawOverridden.witness, ...(await fullPrestate(OVR)) } }
+  // Build an intentionally stripped prestate (omitting stateless ROUTER) for the negative closed-world test
+  const strippedPrestate = { ...rawPlain.witness.prestate }
+  delete strippedPrestate[ROUTER]
+  const upstreamDiffModePrestate = { ...rawPlain.witness, prestate: strippedPrestate }
   const replacer = (_k: string, v: unknown) => (typeof v === "bigint" ? `0x${v.toString(16)}` : v)
-  await Bun.write(process.argv[2]!, JSON.stringify({ upstreamDiffModePrestate: rawPlain.witness, plain: plain.witness, overridden: overridden.witness }, replacer, 2) + "\n")
-  console.log(JSON.stringify(plain.witness.prestate, null, 1))
+  await Bun.write(
+    process.argv[2]!,
+    JSON.stringify(
+      {
+        upstreamDiffModePrestate,
+        plain: rawPlain.witness,
+        overridden: rawOverridden.witness,
+      },
+      replacer,
+      2,
+    ) + "\n",
+  )
+  console.log(JSON.stringify(rawPlain.witness.prestate, null, 1))
 } finally {
   await worker.close()
 }
