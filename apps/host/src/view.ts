@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import type { View } from "@effect/ui"
 import { Html, HtmlServer } from "@effect/ui/html"
 import { sanitizeAppSlug } from "./jit-helpers.ts"
 import {
@@ -36,6 +37,72 @@ const SLIPPAGE_OPTIONS = [
   { bps: 50, label: "0.5%" },
   { bps: 100, label: "1.0%" },
 ] as const
+const AGENT_QUICK_PROMPTS = [
+  "Swap 0.1 ETH for USDC",
+  "Simulate a risky USDC approval",
+  "What chain ID is Base?",
+] as const
+
+/** Safe pure-@effect/ui/html inline markdown formatter (fenced code, inline code, bold). Zero innerHTML. */
+function renderInlineRich(h: H, line: string): Array<View.Input<HostMessage, never>> {
+  const parts: Array<View.Input<HostMessage, never>> = []
+  const tokenRe = /(`[^`]+`|\*\*[^*]+\*\*)/g
+  let lastIdx = 0
+  let m: RegExpExecArray | null
+  while ((m = tokenRe.exec(line)) !== null) {
+    if (m.index > lastIdx) {
+      parts.push(line.slice(lastIdx, m.index))
+    }
+    const tok = m[0]!
+    if (tok.startsWith("`")) {
+      parts.push(h.code.class("stax-inline-code").children(tok.slice(1, -1)))
+    } else if (tok.startsWith("**")) {
+      parts.push(h.strong.children(tok.slice(2, -2)))
+    }
+    lastIdx = m.index + tok.length
+  }
+  if (lastIdx < line.length) {
+    parts.push(line.slice(lastIdx))
+  }
+  return parts.length > 0 ? parts : [line]
+}
+
+function renderRichAgentText(h: H, text: string, streaming = false): Array<View.Input<HostMessage, never>> {
+  const blocks = text.split(/(```[\s\S]*?```)/g)
+  const nodes: Array<View.Input<HostMessage, never>> = []
+  for (let i = 0; i < blocks.length; i += 1) {
+    const seg = blocks[i]!
+    if (!seg) continue
+    if (seg.startsWith("```") && seg.endsWith("```")) {
+      const inner = seg.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, "")
+      nodes.push(h.pre.class("stax-agent-code").children(h.code.children(inner.trimEnd())))
+    } else {
+      const lines = seg.split("\n")
+      const isLastBlock = i === blocks.length - 1
+      lines.forEach((line, lIdx) => {
+        const isLastLine = isLastBlock && lIdx === lines.length - 1
+        if (line.trim() === "" && !isLastLine) {
+          nodes.push(h.div.class("stax-agent-gap"))
+          return
+        }
+        nodes.push(
+          h.p.class("stax-agent-p").children(
+            ...renderInlineRich(h, line),
+            ...(streaming && isLastLine ? [h.span.class("stax-stream-caret").attr("aria-hidden", "true")] : []),
+          ),
+        )
+      })
+    }
+  }
+  if (nodes.length === 0 && streaming) {
+    nodes.push(
+      h.p.class("stax-agent-p", "stax-agent-thinking").children(
+        h.span.class("stax-stream-bars").attr("aria-hidden", "true").children(h.span, h.span, h.span),
+      ),
+    )
+  }
+  return nodes
+}
 
 import type {
   renderSimulatorFramePro as RenderSimulatorFrameProFn,
@@ -115,11 +182,10 @@ function renderFrameBody(
             h.div.children("ETH"),
             h.div.class("stax-row-avail").attr("data-eth-balance", "").children(`${ethAvail} available`),
           ),
-          h.span.class("stax-swap-bridge").attr("aria-hidden", "true").children("\u2193"),
         ),
         h.div.class("stax-flat-row", "stax-swap-get-row").children(
           h.span.class("stax-row-label").children("You get"),
-          h.span.class("stax-figure").attr("data-swap-quote", "").children(quote),
+          h.span.class("stax-figure", "stax-figure-in").attr("data-swap-quote", "").children(quote),
           h.div.class("stax-row-unit").children(
             h.div.children("USDC"),
             h.div.class("stax-row-avail").attr("data-usdc-balance", "").children(`${usdcAvail} available`),
@@ -175,12 +241,11 @@ function renderFrameBody(
             h.div.children("ETH"),
             h.div.class("stax-row-avail").attr("data-eth-balance", "").children(`${ethAvail} available`),
           ),
-          h.span.class("stax-swap-bridge").attr("aria-hidden", "true").children("\u2193"),
         ),
         h.div.class("stax-flat-row", "stax-swap-get-row").children(
           h.span.class("stax-row-label").children("You get"),
           h.div.class("stax-value-stack").children(
-            h.span.class("stax-figure").attr("data-swap-quote", "").children(quote),
+            h.span.class("stax-figure", "stax-figure-in").attr("data-swap-quote", "").children(quote),
             h.span.class("stax-row-avail").attr("data-min-received", "").children(`Min ${minOut} USDC`),
           ),
           h.div.class("stax-row-unit").children(
@@ -201,7 +266,7 @@ function renderFrameBody(
                 .children(opt.label),
             ),
           ),
-          h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("guard")),
+          h.div.class("stax-row-unit").children(h.div.class("stax-row-avail").children("limit")),
         ),
         ...(frame.sourceOpen
           ? [
@@ -405,6 +470,15 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
   const isMax = model.maximizedFrameId === frame.id
   const isCollapsed = !isMax && frame.collapsed === true
   const verifiedFromChain = frame.verifiedFromChain === true
+  const provenance =
+    verifiedFromChain
+      ? "verified"
+      : frame.kind === "custom-swap"
+        ? frame.savedSlug
+          ? "saved"
+          : "jit"
+        : "local"
+  const simTrace = frame.kind === "simulator" ? model.simulator.trace : null
   const proofText =
     frame.kind === "custom-swap"
       ? frame.isShared
@@ -424,19 +498,26 @@ function renderFrameShell(h: H, model: HostModel, frame: EmbeddedFrame, hasExter
     .attr("data-maximized", isMax ? "true" : "false")
     .attr("data-collapsed", isCollapsed ? "true" : "false")
     .attr("data-verified-chain", verifiedFromChain ? "true" : "false")
+    .attr("data-provenance", provenance)
     .children(
       h.div.class("stax-frame-inner").children(
         h.div.class("stax-frame-head").children(
           h.span.class("stax-frame-name").children(frame.title),
-          ...(frame.versionLabel
+          ...(simTrace
             ? [
-                h.button
-                  .class("stax-frame-ver")
-                  .attr("type", "button")
-                  .on("click", HostMsg.ToggleFrameProof({ frameId: frame.id }))
-                  .children(frame.versionLabel),
+                h.span.class("stax-frame-telemetry").children(
+                  `Base fork · #${Number(simTrace.blockNumber).toLocaleString("en-US")} · Run #${simTrace.runNumber}`,
+                ),
               ]
-            : []),
+            : frame.versionLabel
+              ? [
+                  h.button
+                    .class("stax-frame-ver")
+                    .attr("type", "button")
+                    .on("click", HostMsg.ToggleFrameProof({ frameId: frame.id }))
+                    .children(frame.versionLabel),
+                ]
+              : []),
           ...(isCollapsed && frame.lastSummary
             ? [h.span.class("stax-row-avail").children(frame.lastSummary)]
             : []),
@@ -497,143 +578,143 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
   const sim = model.pendingSimulation
   if (!sim) return null
   const risky = isRiskyApproval(sim)
+  const sheetTone =
+    sim.kind === "risky-approval"
+      ? "danger"
+      : sim.funds === "real" || sim.kind === "publish"
+        ? "real"
+        : "clear"
 
   return h.section
     .class("stax-approval-sheet", "stax-wallet-drawer")
     .attr("role", "dialog")
     .attr("aria-modal", "true")
     .attr("aria-label", "Transaction preview")
+    .attr("data-tone", sheetTone)
     .children(
-      h.div.class("stax-sheet-head").children(
-        ...(sim.kind !== "risky-approval" && sim.kind !== "publish" && sim.funds !== "real"
-          ? [h.span.class("stax-agent-dot")]
-          : []),
-        h.span.children(
-          sim.kind === "risky-approval"
-            ? "Preview · risky permission"
-            : sim.kind === "publish"
-              ? "Preview · permanent publish"
-              : sim.funds === "real"
-                ? "Preview · Base (real funds)"
-                : "Preview · local testnet",
+      h.div.class("stax-sheet-scroll").children(
+        h.div.class("stax-sheet-head").children(
+          h.span.class("stax-sheet-dot").attr("data-tone", sheetTone),
+          h.span.children(
+            sim.kind === "risky-approval"
+              ? "Risky permission"
+              : sim.kind === "publish"
+                ? "Permanent publish · Base"
+                : sim.funds === "real"
+                  ? "Base · real funds"
+                  : "Local testnet",
+          ),
+          ...(sim.trace
+            ? [
+                h.span.class("stax-spacer"),
+                h.span.class("stax-sheet-meta").children(
+                  `${sim.trace.toLabel} · ${sim.trace.gasUsed} gas`,
+                ),
+              ]
+            : []),
         ),
-      ),
-      ...(sim.warningText
-        ? [h.p.class("stax-danger-text").attr("data-risk-warning", "").children(sim.warningText)]
-        : [
-            h.div.children(
-              h.div.class("stax-flat-row").children(
-                h.span.class("stax-row-label").children("You pay"),
-                h.span.class("stax-figure").attr("data-preview-pay", "").children(sim.payLabel ?? `${sim.valueEth} ETH`),
-                h.span,
+        ...(sim.warningText
+          ? [
+              h.p.class("stax-danger-verdict").attr("data-risk-warning", "").children(sim.warningText),
+              h.div.class("stax-approval-delta-block").children(
+                h.div.class("stax-flat-row").children(
+                  h.span.class("stax-row-label").children("Allowance"),
+                  h.span.class("stax-figure", "stax-figure-danger").children("\u221e Unlimited USDC"),
+                  h.span.class("stax-row-avail").children("no cap"),
+                ),
+                h.div.class("stax-flat-row").children(
+                  h.span.class("stax-row-label").children("You get"),
+                  h.span.class("stax-figure", "stax-figure-muted").children("Nothing"),
+                  h.span.class("stax-row-avail").children("unverified spender"),
+                ),
               ),
-              ...(sim.receiveLabel
+            ]
+          : [
+              h.div.class("stax-approval-delta-block").children(
+                h.div.class("stax-flat-row").children(
+                  h.span.class("stax-row-label").children("You pay"),
+                  h.div.class("stax-delta-figure-wrap").children(
+                    h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("\u2212"),
+                    h.span.class("stax-figure").attr("data-preview-pay", "").children(sim.payLabel ?? `${sim.valueEth} ETH`),
+                  ),
+                  h.span.class("stax-row-avail").children(sim.funds === "real" ? "Base" : "test ETH"),
+                ),
+                ...(sim.receiveLabel
+                  ? [
+                      h.div.class("stax-flat-row").children(
+                        h.span.class("stax-row-label").children("You get"),
+                        h.div.class("stax-delta-figure-wrap", "stax-delta-in").children(
+                          h.span.class("stax-delta-sign").attr("aria-hidden", "true").children("+"),
+                          h.span.class("stax-figure", "stax-figure-in").attr("data-preview-receive", "").children(sim.receiveLabel),
+                        ),
+                        h.span.class("stax-row-avail").children("estimated"),
+                      ),
+                    ]
+                  : []),
+                h.div.class("stax-flat-row", "stax-flat-row-meta").children(
+                  h.span.class("stax-row-label").children("Network fee"),
+                  h.span.class("stax-sheet-fee").children(sim.feeLabel ?? "less than $0.01"),
+                  h.span.class("stax-row-avail").children(sim.provenanceLine ?? "Ran on this computer."),
+                ),
+              ),
+            ]),
+        ...(sim.warningText
+          ? [h.p.class("stax-line-fact", "stax-sheet-prov").children(sim.provenanceLine ?? "Ran on this computer.")]
+          : []),
+        ...(sim.trace
+          ? [
+              h.div.class("stax-sheet-trace-bar").children(
+                h.button
+                  .class("stax-text-btn", "stax-sheet-trace-toggle")
+                  .attr("type", "button")
+                  .attr("data-toggle-approval-trace", "")
+                  .attr("aria-expanded", sim.traceOpen ? "true" : "false")
+                  .on("click", HostMsg.ToggleApprovalTrace())
+                  .children(
+                    sim.traceOpen
+                      ? "\u25be Hide steps"
+                      : `\u25b8 See every step (${sim.trace.tokenChanges.length} balances · ${sim.trace.storageDiffs.length} writes)`,
+                  ),
+                h.span.class("stax-spacer"),
+                h.button
+                  .class("stax-text-btn")
+                  .attr("type", "button")
+                  .attr("data-resimulate-quick", "")
+                  .on("click", HostMsg.RequestResimulateActivePreview())
+                  .children("Resimulate"),
+                h.button
+                  .class("stax-text-btn")
+                  .attr("type", "button")
+                  .attr("data-open-in-simulator", "")
+                  .on("click", HostMsg.OpenTraceInSimulator())
+                  .children("Simulator \u2197"),
+              ),
+              ...(sim.traceOpen
                 ? [
-                    h.div.class("stax-flat-row").children(
-                      h.span.class("stax-row-label").children("You get"),
-                      h.span.class("stax-figure").attr("data-preview-receive", "").children(sim.receiveLabel),
-                      h.span,
+                    h.div.class("stax-approval-trace-scroll").children(
+                      renderTraceInspector(
+                        h,
+                        sim.trace,
+                        sim.traceTab ?? "tokens",
+                        (tab) => HostMsg.SelectApprovalTraceTab({ tab }),
+                      ),
                     ),
                   ]
                 : []),
-              h.div.class("stax-flat-row").children(
-                h.span.class("stax-row-label").children("Network fee"),
-                h.span.class("stax-row-label").children(sim.feeLabel ?? "less than $0.01"),
-                h.span,
-              ),
-            ),
-          ]),
-      h.p.class("stax-line-fact").children(sim.provenanceLine ?? "Ran on this computer."),
-      ...(sim.trace
-        ? [
-            h.div.class("stax-choice-row").children(
-              h.button
-                .class("stax-secondary-btn")
-                .attr("type", "button")
-                .attr("data-toggle-approval-trace", "")
-                .on("click", HostMsg.ToggleApprovalTrace())
-                .children(
-                  sim.traceOpen
-                    ? "Hide full trace"
-                    : `Inspect trace (${sim.trace.tokenChanges.length} tokens · ${sim.trace.storageDiffs.length} slots · Run #${sim.trace.runNumber})`,
+            ]
+          : [
+              h.details.class("stax-details").children(
+                h.summary.children("Details"),
+                h.div.class("stax-mono").children(
+                  `Receipt ${sim.receiptId} · To ${sim.to} · Gas ${sim.gasUsed}${sim.envelopeDigest ? ` · Envelope ${sim.envelopeDigest.slice(0, 22)}\u2026` : ""}`,
                 ),
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-resimulate-quick", "")
-                .on("click", HostMsg.RequestResimulateActivePreview())
-                .children("Resimulate"),
-              h.button
-                .class("stax-text-btn")
-                .attr("type", "button")
-                .attr("data-open-in-simulator", "")
-                .on("click", HostMsg.OpenTraceInSimulator())
-                .children("Open ABI workbench"),
-            ),
-            ...(sim.traceOpen
-              ? [
-                  h.div.class("stax-approval-trace-scroll").children(
-                    renderTraceInspector(
-                      h,
-                      sim.trace,
-                      sim.traceTab ?? "tokens",
-                      (tab) => HostMsg.SelectApprovalTraceTab({ tab }),
-                    ),
-                    h.div.class("stax-resim-bar").attr("data-resim-bar", "").children(
-                      h.div.class("stax-sim-grid").children(
-                        h.label.class("stax-sim-field").children(
-                          h.span.class("stax-row-avail").children("Value (ETH)"),
-                          h.input
-                            .class("stax-name-input", "stax-mono")
-                            .attr("type", "text")
-                            .attr("data-resim-value", "")
-                            .value(sim.resimValueDraft ?? sim.valueEth)
-                            .on("input", ({ value }) => HostMsg.UpdateResimDraft({ field: "value", value })),
-                        ),
-                        h.label.class("stax-sim-field").children(
-                          h.span.class("stax-row-avail").children("Gas limit"),
-                          h.input
-                            .class("stax-name-input", "stax-mono")
-                            .attr("type", "text")
-                            .attr("data-resim-gas", "")
-                            .value(sim.resimGasDraft ?? "185000")
-                            .on("input", ({ value }) => HostMsg.UpdateResimDraft({ field: "gas", value })),
-                        ),
-                        h.label.class("stax-sim-field").children(
-                          h.span.class("stax-row-avail").children("Balance override"),
-                          h.input
-                            .class("stax-name-input", "stax-mono")
-                            .attr("type", "text")
-                            .attr("placeholder", "ETH")
-                            .value(sim.resimBalanceDraft ?? "")
-                            .on("input", ({ value }) => HostMsg.UpdateResimDraft({ field: "balance", value })),
-                        ),
-                      ),
-                      h.div.class("stax-actions-end").children(
-                        h.button
-                          .class("stax-secondary-btn")
-                          .attr("type", "button")
-                          .attr("data-resimulate-overrides", "")
-                          .on("click", HostMsg.RequestResimulateActivePreview())
-                          .children("Resimulate with overrides"),
-                      ),
-                    ),
-                  ),
-                ]
-              : []),
-          ]
-        : [
-            h.details.class("stax-details").children(
-              h.summary.children("Details"),
-              h.div.class("stax-mono").children(
-                `Receipt ${sim.receiptId} · To ${sim.to} · Gas ${sim.gasUsed}${sim.envelopeDigest ? ` · Envelope ${sim.envelopeDigest.slice(0, 22)}...` : ""}`,
               ),
-            ),
-          ]),
-      ...(model.lastPolicyError
-        ? [h.p.class("stax-danger-text").attr("role", "alert").children(model.lastPolicyError)]
-        : []),
-      h.div.class("stax-actions-end").children(
+            ]),
+        ...(model.lastPolicyError
+          ? [h.p.class("stax-danger-text").attr("role", "alert").children(model.lastPolicyError)]
+          : []),
+      ),
+      h.div.class("stax-actions-end", "stax-sheet-footer").children(
         risky
           ? [
               ...(sim.funds === "real" && (sim.kind === "swap" || sim.kind === "tip")
@@ -643,11 +724,11 @@ function renderApprovalInComposerSlot(h: H, model: HostModel) {
                       .attr("type", "button")
                       .attr("data-approval-use-testnet", "")
                       .on("click", HostMsg.SetNetwork({ network: "local-testnet" }))
-                      .children("Switch to local testnet"),
+                      .children("Use local testnet"),
                   ]
                 : []),
               h.button
-                .class("stax-text-btn")
+                .class("stax-text-btn", "stax-danger-act")
                 .attr("type", "button")
                 .attr("data-approve-tx", "")
                 .on(
@@ -965,6 +1046,13 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
   const approval = model.walletDrawerOpen ? renderApprovalInComposerSlot(h, model) : null
   const saveSheet = !approval && model.composerSheet !== "none" ? renderSaveOrShareSheet(h, model) : null
   const activeSheet = approval ?? saveSheet
+  const showQuickChips =
+    dockedBottom &&
+    !activeSheet &&
+    !model.commandPaletteOpen &&
+    model.agentConnected &&
+    !model.agentTyping &&
+    model.composerDraft.trim() === ""
 
   return h.div
     .class("stax-composer-dock")
@@ -997,6 +1085,19 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                       ),
                   ]
                 : []),
+              ...(showQuickChips
+                ? [
+                    h.div.class("stax-quick-chips").attr("data-agent-quick-chips", "").children(
+                      ...AGENT_QUICK_PROMPTS.map((prompt) =>
+                        h.button
+                          .class("stax-quick-chip")
+                          .attr("type", "button")
+                          .on("click", HostMsg.SendQuickAgentPrompt({ text: prompt }))
+                          .children(prompt),
+                      ),
+                    ),
+                  ]
+                : []),
               h.form.class("stax-composer-box").on("submit", HostMsg.SubmitComposer()).children(
                 h.input
                   .ref(ComposerInputRef)
@@ -1014,10 +1115,21 @@ function renderComposerDock(h: H, model: HostModel, dockedBottom: boolean) {
                   )
                   .value(model.composerDraft)
                   .on("input", ({ value }) => HostMsg.UpdateComposerDraft({ value })),
-                h.span.class("stax-composer-hints").attr("aria-hidden", "true").children(
-                  h.span.class("stax-keyhint").children("/"),
-                  h.span.class("stax-keyhint").children("\u21b5"),
-                ),
+                ...(model.agentTyping
+                  ? [
+                      h.button
+                        .class("stax-composer-stop")
+                        .attr("type", "button")
+                        .attr("data-stop-agent", "")
+                        .on("click", HostMsg.RequestStopAgent())
+                        .children("Stop", h.span.class("stax-keyhint").children("esc")),
+                    ]
+                  : [
+                      h.span.class("stax-composer-hints").attr("aria-hidden", "true").children(
+                        h.span.class("stax-keyhint").children("/"),
+                        h.span.class("stax-keyhint").children("\u21b5"),
+                      ),
+                    ]),
               ),
             ]),
       ),
@@ -1144,9 +1256,57 @@ export const StaxHostComponent = Html.component({
     },
     UpdateSimulatorField: ($, payload) => $.set(updateHostModel($.model, payload)),
     SelectSimulatorTab: ($, payload) => $.set(updateHostModel($.model, payload)),
-    ToggleSimulatorOverrides: ($, payload) => $.set(updateHostModel($.model, payload)),
-    ToggleSimulatorComposer: ($, payload) => $.set(updateHostModel($.model, payload)),
-    ToggleSimulatorAbiStudio: ($, payload) => $.set(updateHostModel($.model, payload)),
+    SimUi: ($, payload) => $.set(updateHostModel($.model, payload)),
+    ApplyRevertFix: ($, payload) => {
+      const nextModel = updateHostModel($.model, payload)
+      const s = nextModel.simulator
+      return $.set(nextModel).emit(
+        HostEvent.RequestedRunSimulator({
+          to: s.to,
+          calldata: s.calldata,
+          valueEth: s.valueEth,
+          gasLimit: s.gasLimit,
+          fromBalanceEth: s.fromBalanceEth,
+          blockNumber: s.blockNumber,
+          signatureHint: s.signature,
+          customBytecode: s.bytecodeInput,
+        }),
+      )
+    },
+    AskAgentAboutTrace: ($, payload) => {
+      const nextModel = updateHostModel($.model, payload)
+      const stream = nextModel.mode === "normal" ? nextModel.chat : nextModel.creatorChat
+      const lastEntry = stream.at(-1)
+      if ($.model.agentConnected && lastEntry?.role === "user") {
+        return $.set(nextModel).emit(HostEvent.RequestedSendAgentMessage({ text: lastEntry.text }))
+      }
+      return $.set(nextModel)
+    },
+    SendQuickAgentPrompt: ($, payload) => {
+      const trimmed = payload.text.trim()
+      if (/simulate a risky/i.test(trimmed)) {
+        const nextModel = updateHostModel($.model, { _tag: "OpenSimulatorWorkbench", preset: "risky-approve" })
+        const s = nextModel.simulator
+        return $.set(nextModel).emit(
+          HostEvent.RequestedRunSimulator({
+            to: s.to,
+            calldata: s.calldata,
+            valueEth: s.valueEth,
+            gasLimit: s.gasLimit,
+            fromBalanceEth: s.fromBalanceEth,
+            blockNumber: s.blockNumber,
+            signatureHint: s.signature,
+            customBytecode: s.bytecodeInput,
+          }),
+        )
+      }
+      const parsed = resolveInput(trimmed)
+      const nextModel = updateHostModel($.model, payload)
+      if (parsed.kind === "freeform" && $.model.agentConnected) {
+        return $.set(nextModel).emit(HostEvent.RequestedSendAgentMessage({ text: parsed.text }))
+      }
+      return $.set(nextModel)
+    },
     ApplySimulatorWhatIf: ($, payload) => {
       const nextModel = updateHostModel($.model, payload)
       const s = nextModel.simulator
@@ -1348,8 +1508,8 @@ export const StaxHostComponent = Html.component({
       .attr("data-theme", model.theme)
       .attr("data-integrity", model.integrityStatus)
       .children(
-        // Borderless 44px top bar: ONLY `stax` at Second 0; max 4 items total
-        h.header.class("stax-topbar").children(
+        // Architectural 48px top bar: ONLY `stax` at Second 0; truthful network state + post-opening controls
+        h.header.class("stax-topbar").attr("data-network", model.network).children(
           h.button
             .class("stax-wordmark")
             .attr("type", "button")
@@ -1374,7 +1534,9 @@ export const StaxHostComponent = Html.component({
                   .attr("data-agent-chip", "connected")
                   .on("click", HostMsg.OpenAgentSheet())
                   .children(
-                    h.span.class("stax-agent-dot"),
+                    h.span
+                      .class("stax-agent-dot")
+                      .attr("data-streaming", model.agentTyping ? "true" : "false"),
                     h.span.children(model.agentName),
                   ),
               ]
@@ -1390,6 +1552,14 @@ export const StaxHostComponent = Html.component({
               : []),
           ...(model.walletActive
             ? [
+                ...(model.network === "local-testnet"
+                  ? [
+                      h.span
+                        .class("stax-top-bal")
+                        .attr("aria-label", "Testnet ETH balance")
+                        .children(`${formatWeiToEth(BigInt(model.ethBalanceWeiStr))} ETH`),
+                    ]
+                  : []),
                 h.button
                   .class("stax-top-chip")
                   .attr("type", "button")
@@ -1397,9 +1567,21 @@ export const StaxHostComponent = Html.component({
                   .attr("data-network-chip", model.network)
                   .on("click", HostMsg.OpenNetworkSheet())
                   .children(
-                    ...(model.network === "local-testnet" ? [h.span.class("stax-agent-dot")] : []),
+                    h.span.class("stax-net-dot").attr("data-network", model.network),
                     h.span.children(model.walletLabel),
                   ),
+              ]
+            : []),
+          ...(!isOpening
+            ? [
+                h.button
+                  .class("stax-theme-btn")
+                  .attr("type", "button")
+                  .attr("data-theme-toggle", "")
+                  .attr("title", model.theme === "paper-light" ? "Switch to Obsidian Night (/theme)" : "Switch to Paper Light (/theme)")
+                  .attr("aria-label", "Toggle Paper and Night theme")
+                  .on("click", HostMsg.ToggleTheme())
+                  .children(model.theme === "paper-light" ? "\u25d0" : "\u25d1"),
               ]
             : []),
         ),
@@ -1462,17 +1644,21 @@ export const StaxHostComponent = Html.component({
                               : entry.role === "agent"
                                 ? h.div.class("stax-agent-turn").children(
                                     h.div.class("stax-agent-badge").children(
-                                      h.span.class("stax-agent-dot"),
+                                      h.span.class("stax-agent-dot").attr("data-streaming", "false"),
                                       h.span.children(entry.agentName || model.agentName || "Agent"),
                                     ),
-                                    h.div.class("stax-agent-body").children(entry.text),
+                                    h.div.class("stax-agent-body").children(
+                                      ...renderRichAgentText(h, entry.text, false),
+                                    ),
                                   )
-                                : h.div.class("stax-assistant-line").children(
-                                    h.span.class("stax-turn-mark").attr("aria-hidden", "true"),
-                                    h.p
-                                      .class("stax-line-fact", entry.tone === "danger" ? "danger" : "")
-                                      .children(entry.text),
-                                  ),
+                                : h.div
+                                    .class("stax-assistant-line")
+                                    .attr("data-tone", entry.tone === "danger" ? "danger" : "plain")
+                                    .children(
+                                      h.p
+                                        .class("stax-line-fact", entry.tone === "danger" ? "danger" : "")
+                                        .children(entry.text),
+                                    ),
                             ...(entry.offerSwapChoice
                               ? [
                                   h.div.class("stax-choice-row").attr("data-swap-choice", "").children(
@@ -1537,17 +1723,11 @@ export const StaxHostComponent = Html.component({
                               h.li.class("stax-turn").attr("data-role", "agent").attr("data-agent-streaming", "true").children(
                                 h.div.class("stax-agent-turn").children(
                                   h.div.class("stax-agent-badge").children(
-                                    h.span.class("stax-agent-dot"),
+                                    h.span.class("stax-agent-dot").attr("data-streaming", "true"),
                                     h.span.children(model.agentName || "Agent"),
-                                    h.button
-                                      .class("stax-text-btn", "stax-stop-btn")
-                                      .attr("type", "button")
-                                      .attr("data-stop-agent", "")
-                                      .on("click", HostMsg.RequestStopAgent())
-                                      .children("Stop"),
                                   ),
                                   h.div.class("stax-agent-body").children(
-                                    model.agentStreamingText || "Thinking...",
+                                    ...renderRichAgentText(h, model.agentStreamingText, true),
                                   ),
                                 ),
                               ),

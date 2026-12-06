@@ -1,151 +1,98 @@
 /* ==========================================================================
-   Stax Host — Elevated Paper & Obsidian Design System
-   Tactile archival surfaces, multi-layered ambient shadows, precision
-   segmented controls, frosted composer dock, and choreographed spring motion.
+   Stax Ledger — Paper & Obsidian Architectural Design System
+   Zero blur filters, zero paint-property transitions, GPU transform/opacity
+   only, unified 2px Spine, flattened flat-ledger Transaction Simulator v2.
    ========================================================================== */
 :root,
-[data-theme="paper-light"],
-html:has(.stax-shell[data-theme="paper-light"]) {
+[data-theme="paper-light"] {
   color-scheme: light;
   --ground: #f5f2ea;
-  --ground-translucent: rgba(245, 242, 234, 0.90);
-  --ground-glow: radial-gradient(
-    ellipse 88% 55% at 50% -14%,
-    rgba(255, 254, 250, 0.96) 0%,
-    rgba(245, 242, 234, 0) 70%
-  );
   --surface: #fffefb;
   --surface-subtle: #faf7f0;
-  --surface-glass: rgba(255, 254, 251, 0.88);
-  --well: rgba(25, 22, 18, 0.046);
-  --well-hover: rgba(25, 22, 18, 0.078);
+  --lift: #fffefb;
+  --well: rgba(25, 22, 18, 0.048);
+  --well-hover: rgba(25, 22, 18, 0.082);
+  --sel: rgba(13, 122, 112, 0.07);
   --ink: #191612;
-  --ink-top: #2c2721;
+  --ink-top: #26221c;
   --ink-bottom: #15120f;
-  --muted: #5b544b;
-  --faint: #7b7368;
-  --line: rgba(25, 22, 18, 0.085);
-  --line-strong: rgba(25, 22, 18, 0.16);
-  --highlight: rgba(255, 255, 255, 0.88);
-  --hover: rgba(25, 22, 18, 0.045);
+  --muted: #564f46;
+  --faint: #6f675c;
+  --line: rgba(25, 22, 18, 0.09);
+  --line-strong: rgba(25, 22, 18, 0.17);
+  --hover: rgba(25, 22, 18, 0.048);
   --accent: #0d7a70;
-  --accent-soft: rgba(13, 122, 112, 0.14);
-  --accent-ring: rgba(13, 122, 112, 0.24);
+  --accent-soft: rgba(13, 122, 112, 0.12);
   --gold: #b8871c;
-  --gold-bright: #e4ba58;
-  --gold-glow: rgba(184, 135, 28, 0.22);
+  --gold-bright: #dfba5c;
+  --gold-ink: #7a5a0f;
+  --gold-soft: rgba(184, 135, 28, 0.12);
   --danger: #b03f25;
-  --danger-soft: rgba(176, 63, 37, 0.08);
-  --shadow-btn: 0 1px 2px rgba(25, 22, 18, 0.16), 0 4px 10px -2px rgba(25, 22, 18, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  --shadow-btn-hover: 0 2px 4px rgba(25, 22, 18, 0.18), 0 8px 18px -4px rgba(25, 22, 18, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgba(25, 22, 18, 0.04),
-    0 10px 28px -8px rgba(25, 22, 18, 0.075), inset 0 1px 0 var(--highlight);
-  --shadow-composer: 0 0 0 1px var(--line-strong), 0 2px 6px rgba(25, 22, 18, 0.045),
-    0 12px 30px -10px rgba(25, 22, 18, 0.09), inset 0 1px 0 var(--highlight);
-  --shadow-sheet: 0 0 0 1px var(--line-strong), 0 4px 12px rgba(25, 22, 18, 0.06),
-    0 22px 48px -12px rgba(25, 22, 18, 0.16), inset 0 1px 0 var(--highlight);
-  --shadow-thumb: 0 1px 2px rgba(25, 22, 18, 0.08), 0 0 0 1px rgba(25, 22, 18, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --kbd-bg: rgba(255, 255, 255, 0.14);
-  --kbd-border: rgba(255, 255, 255, 0.18);
+  --danger-soft: rgba(176, 63, 37, 0.09);
+  --shadow-lift: 0 0 0 1px var(--line-strong), 0 16px 40px -16px rgba(25, 22, 18, 0.22);
+  --shadow-btn: 0 1px 2px rgba(25, 22, 18, 0.14);
+  --kbd-bg: rgba(255, 255, 255, 0.15);
+  --kbd-border: rgba(255, 255, 255, 0.22);
   --kbd-muted-bg: rgba(25, 22, 18, 0.045);
-  --kbd-muted-border: rgba(25, 22, 18, 0.11);
-  --sheen: linear-gradient(
-    115deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.55) 48%,
-    rgba(255, 255, 255, 0.08) 62%,
-    transparent 80%
-  );
-  --grain-opacity: 0.028;
+  --kbd-muted-border: rgba(25, 22, 18, 0.12);
 }
 
-[data-theme="paper-dark"],
-html:has(.stax-shell[data-theme="paper-dark"]) {
+[data-theme="paper-dark"] {
   color-scheme: dark;
-  --ground: #0a100f;
-  --ground-translucent: rgba(10, 16, 15, 0.90);
-  --ground-glow: radial-gradient(
-    ellipse 80% 52% at 50% -12%,
-    rgba(69, 196, 178, 0.11) 0%,
-    rgba(10, 16, 15, 0) 68%
-  );
-  --surface: #121a19;
-  --surface-subtle: #16201f;
-  --surface-glass: rgba(18, 26, 25, 0.88);
-  --well: rgba(240, 235, 224, 0.055);
-  --well-hover: rgba(240, 235, 224, 0.095);
+  --ground: #0b0d0c;
+  --surface: #141716;
+  --surface-subtle: #191d1c;
+  --lift: #1c201f;
+  --well: rgba(241, 236, 225, 0.06);
+  --well-hover: rgba(241, 236, 225, 0.105);
+  --sel: rgba(69, 196, 178, 0.10);
   --ink: #f1ece1;
   --ink-top: #f7f3ea;
   --ink-bottom: #e2dcd0;
-  --muted: #a49e91;
-  --faint: #787368;
-  --line: rgba(241, 236, 225, 0.085);
-  --line-strong: rgba(241, 236, 225, 0.16);
-  --highlight: rgba(255, 255, 255, 0.06);
-  --hover: rgba(241, 236, 225, 0.06);
+  --muted: #aba496;
+  --faint: #8f897c;
+  --line: rgba(241, 236, 225, 0.10);
+  --line-strong: rgba(241, 236, 225, 0.19);
+  --hover: rgba(241, 236, 225, 0.065);
   --accent: #45c4b2;
-  --accent-soft: rgba(69, 196, 178, 0.18);
-  --accent-ring: rgba(69, 196, 178, 0.30);
+  --accent-soft: rgba(69, 196, 178, 0.16);
   --gold: #d9ac4c;
-  --gold-bright: #f4d382;
-  --gold-glow: rgba(217, 172, 76, 0.24);
-  --danger: #e47d5e;
-  --danger-soft: rgba(228, 125, 94, 0.12);
-  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.36), 0 4px 12px -2px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --shadow-btn-hover: 0 2px 4px rgba(0, 0, 0, 0.42), 0 10px 22px -4px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  --shadow-card: 0 0 0 1px var(--line), 0 2px 4px rgba(0, 0, 0, 0.24),
-    0 16px 36px -10px rgba(0, 0, 0, 0.46), inset 0 1px 0 var(--highlight);
-  --shadow-composer: 0 0 0 1px var(--line-strong), 0 4px 12px rgba(0, 0, 0, 0.30),
-    0 18px 40px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--highlight);
-  --shadow-sheet: 0 0 0 1px var(--line-strong), 0 8px 20px rgba(0, 0, 0, 0.38),
-    0 28px 60px -12px rgba(0, 0, 0, 0.68), inset 0 1px 0 var(--highlight);
-  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(241, 236, 225, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --kbd-bg: rgba(10, 16, 15, 0.14);
-  --kbd-border: rgba(10, 16, 15, 0.22);
-  --kbd-muted-bg: rgba(241, 236, 225, 0.06);
-  --kbd-muted-border: rgba(241, 236, 225, 0.12);
-  --sheen: linear-gradient(
-    115deg,
-    transparent 20%,
-    rgba(241, 236, 225, 0.12) 48%,
-    rgba(69, 196, 178, 0.08) 60%,
-    transparent 80%
-  );
-  --grain-opacity: 0.036;
+  --gold-bright: #f0cf7b;
+  --gold-ink: #e8c36e;
+  --gold-soft: rgba(217, 172, 76, 0.15);
+  --danger: #ff6b5e;
+  --danger-soft: rgba(255, 107, 94, 0.13);
+  --shadow-lift: 0 0 0 1px var(--line-strong), inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 20px 44px -16px rgba(0, 0, 0, 0.56);
+  --shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --kbd-bg: rgba(11, 13, 12, 0.16);
+  --kbd-border: rgba(11, 13, 12, 0.24);
+  --kbd-muted-bg: rgba(241, 236, 225, 0.065);
+  --kbd-muted-border: rgba(241, 236, 225, 0.14);
+}
+
+html:has(.stax-shell[data-theme="paper-dark"]),
+html:has(.stax-shell[data-theme="paper-dark"]) body {
+  background-color: #0b0d0c;
+  color-scheme: dark;
 }
 
 :root {
-  --font-serif: "New York", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --r-tag: 4px;
   --r-ctl: 8px;
-  --r-frame: 14px;
+  --r-frame: 12px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --spring: cubic-bezier(0.16, 1, 0.3, 1);
   --spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ==========================================================================
-   Choreographed Motion Primitives
+   GPU-Only Motion Primitives (transform & opacity exclusively)
    ========================================================================== */
 @keyframes stax-opening-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes stax-turn-in {
   from {
     opacity: 0;
     transform: translateY(8px);
@@ -156,10 +103,21 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
   }
 }
 
+@keyframes stax-turn-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @keyframes stax-card-materialize {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.988);
+    transform: translateY(10px) scale(0.992);
   }
   to {
     opacity: 1;
@@ -167,21 +125,10 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
   }
 }
 
-@keyframes stax-jit-sheen {
-  from {
-    transform: translateX(-110%);
-    opacity: 0.9;
-  }
-  to {
-    transform: translateX(130%);
-    opacity: 0;
-  }
-}
-
 @keyframes stax-sheet-rise {
   from {
     opacity: 0;
-    transform: translateY(16px) scale(0.985);
+    transform: translateY(14px) scale(0.988);
   }
   to {
     opacity: 1;
@@ -192,7 +139,7 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
 @keyframes stax-menu-pop {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.99);
+    transform: translateY(5px) scale(0.99);
   }
   to {
     opacity: 1;
@@ -211,22 +158,31 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
   }
 }
 
+@keyframes stax-spine-draw {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
 @keyframes stax-pulse-ring {
   0% {
     transform: scale(1);
-    opacity: 0.58;
+    opacity: 0.56;
   }
   70%,
   100% {
-    transform: scale(2.4);
+    transform: scale(2.3);
     opacity: 0;
   }
 }
 
 @keyframes stax-stage-expand {
   from {
-    opacity: 0.92;
-    transform: translateY(8px) scale(0.992);
+    opacity: 0.94;
+    transform: translateY(6px) scale(0.994);
   }
   to {
     opacity: 1;
@@ -234,8 +190,51 @@ html:has(.stax-shell[data-theme="paper-dark"]) {
   }
 }
 
+@keyframes stax-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stax-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes stax-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+@keyframes stax-bar-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 /* ==========================================================================
-   Base Reset & Canvas Atmosphere
+   Base Reset
    ========================================================================== */
 *,
 *::before,
@@ -251,15 +250,16 @@ body {
   background-color: var(--ground);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 24px;
+  font-size: 15px;
+  line-height: 22px;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -291,9 +291,6 @@ button {
   display: flex;
   flex-direction: column;
   background-color: var(--ground);
-  background-image: var(--ground-glow);
-  background-repeat: no-repeat;
-  background-size: 100% 760px;
   color: var(--ink);
 }
 
@@ -304,20 +301,23 @@ button {
 }
 
 /* ==========================================================================
-   Top Bar: Frosted Glass, Precision Geometric Brand Mark, Live Network Chip
+   Top Bar: Solid Architectural Chrome (Zero blur), True Stack Mark
    ========================================================================== */
 .stax-topbar {
   position: sticky;
   top: 0;
   z-index: 40;
-  height: 52px;
+  height: 48px;
   padding: 0 28px;
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: var(--ground-translucent);
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  gap: 10px;
+  background: var(--ground);
+  border-bottom: 1px solid transparent;
+}
+
+.stax-topbar[data-network="base"] {
+  border-bottom: 2px solid var(--gold);
 }
 
 .stax-wordmark {
@@ -329,12 +329,12 @@ button {
   padding: 4px 6px 4px 0;
   border-radius: var(--r-ctl);
   font-family: var(--font-serif);
-  font-size: 21px;
-  line-height: 26px;
+  font-size: 20px;
+  line-height: 24px;
   font-weight: 500;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.02em;
   color: var(--ink);
-  transition: opacity 150ms var(--ease), transform 150ms var(--spring);
+  transition: opacity 140ms var(--ease), transform 140ms var(--spring);
 }
 
 .stax-wordmark:hover {
@@ -345,51 +345,54 @@ button {
   transform: scale(0.97);
 }
 
+/* Centered pyramid stack (8 / 12 / 16px, widest at bottom — reads as a stack, NEVER a hamburger!) */
 .stax-brand-mark {
   display: inline-flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 2.5px;
-  width: 15px;
-  height: 15px;
+  gap: 2px;
+  width: 16px;
+  height: 14px;
   flex-shrink: 0;
 }
 
 .stax-brand-mark > span {
   display: block;
-  height: 2px;
+  height: 2.5px;
   border-radius: 1px;
   background: var(--ink);
-  transition: transform 220ms var(--spring), opacity 180ms var(--ease);
+  transition: transform 200ms var(--spring), opacity 160ms var(--ease);
 }
 
 .stax-brand-mark > span:nth-child(1) {
-  width: 15px;
+  width: 8px;
+  opacity: 0.45;
 }
 
 .stax-brand-mark > span:nth-child(2) {
   width: 12px;
-  opacity: 0.72;
-}
-
-.stax-brand-mark > span:nth-child(3) {
-  width: 9px;
-  opacity: 0.44;
-}
-
-.stax-wordmark:hover .stax-brand-mark > span:nth-child(2) {
-  transform: translateX(2px);
-  opacity: 0.9;
-}
-
-.stax-wordmark:hover .stax-brand-mark > span:nth-child(3) {
-  transform: translateX(4px);
   opacity: 0.75;
 }
 
+.stax-brand-mark > span:nth-child(3) {
+  width: 16px;
+  opacity: 1;
+}
+
+.stax-wordmark:hover .stax-brand-mark > span:nth-child(1) {
+  transform: translateY(-1px);
+  opacity: 0.85;
+}
+
+.stax-wordmark:hover .stax-brand-mark > span:nth-child(2) {
+  transform: translateY(-0.5px);
+  opacity: 0.95;
+}
+
 .stax-project-crumb {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
 }
 
@@ -397,24 +400,31 @@ button {
   flex: 1;
 }
 
+.stax-top-bal {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+  padding: 0 2px;
+}
+
 .stax-top-chip {
   border: 1px solid var(--line);
-  background: var(--surface-glass);
-  padding: 5px 11px;
+  background: var(--surface);
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12px;
   line-height: 18px;
   font-weight: 500;
   color: var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  box-shadow: 0 1px 2px rgba(25, 22, 18, 0.04), inset 0 1px 0 var(--highlight);
-  transition: transform 150ms var(--spring), border-color 150ms var(--ease);
+  gap: 6px;
+  transition: transform 140ms var(--spring);
 }
 
 .stax-top-chip:hover {
-  background: var(--surface);
   border-color: var(--line-strong);
   transform: translateY(-0.5px);
 }
@@ -423,26 +433,69 @@ button {
   transform: scale(0.97);
 }
 
-.stax-agent-dot {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--accent);
+.stax-top-chip[data-network-chip="base"] {
+  border-color: var(--gold);
+  color: var(--gold-ink);
 }
 
-.stax-agent-dot::after {
+.stax-theme-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+  transition: transform 140ms var(--spring);
+}
+
+.stax-theme-btn:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.stax-theme-btn:active {
+  transform: scale(0.94);
+}
+
+/* Status dots: static by default; pulse ONLY when streaming */
+.stax-agent-dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.stax-agent-dot[data-streaming="true"]::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: 999px;
   background: var(--accent);
-  animation: stax-pulse-ring 2.6s var(--ease) infinite;
-  will-change: transform, opacity;
+  animation: stax-pulse-ring 2s var(--ease) infinite;
+}
+
+.stax-net-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--accent);
+  background: transparent;
+}
+
+.stax-net-dot[data-network="base"] {
+  border-color: var(--gold);
+  background: var(--gold);
 }
 
 /* ==========================================================================
-   Main Reading Spine (680px centered editorial column)
+   Main Reading Column
    ========================================================================== */
 .stax-main {
   flex: 1;
@@ -455,10 +508,10 @@ button {
 }
 
 /* ==========================================================================
-   Second-0 Quiet Arrival (Staggered Spring Choreography)
+   Second-0 Quiet Arrival (Snappy 340ms choreography)
    ========================================================================== */
 .stax-opening {
-  margin-top: max(17vh, 72px);
+  margin-top: max(16vh, 68px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -467,13 +520,13 @@ button {
 .stax-title {
   margin: 0;
   font-family: var(--font-serif);
-  font-size: clamp(32px, 4.3vw, 40px);
+  font-size: clamp(32px, 4.3vw, 42px);
   line-height: 1.12;
   font-weight: 400;
-  letter-spacing: -0.028em;
+  letter-spacing: -0.025em;
   text-wrap: balance;
   color: var(--ink);
-  animation: stax-opening-in 480ms var(--spring) both;
+  animation: stax-opening-in 260ms var(--spring) both;
 }
 
 .stax-lead {
@@ -481,118 +534,105 @@ button {
   max-width: 52ch;
   font-size: 17px;
   line-height: 26px;
-  letter-spacing: -0.008em;
+  letter-spacing: -0.006em;
   text-wrap: pretty;
   color: var(--muted);
-  animation: stax-opening-in 480ms var(--spring) 70ms both;
+  animation: stax-opening-in 260ms var(--spring) 45ms both;
 }
 
 .stax-opening .stax-rec-row {
-  animation: stax-opening-in 480ms var(--spring) 130ms both;
+  animation: stax-opening-in 260ms var(--spring) 85ms both;
 }
 
 .stax-opening .stax-composer-dock {
-  animation: stax-opening-in 520ms var(--spring) 190ms both;
+  animation: stax-opening-in 280ms var(--spring) 120ms both;
 }
 
 .stax-rec-row {
-  margin-top: 10px;
+  margin-top: 8px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
-  font-size: 15px;
-  line-height: 22px;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--ink);
-  animation: stax-turn-in 300ms var(--spring) both;
+  animation: stax-turn-in 220ms var(--spring) both;
 }
 
 /* ==========================================================================
-   Tactile Buttons & Physical Keycaps
+   Tactile Controls & Physical Keycaps (GPU-only transitions)
    ========================================================================== */
 .stax-primary-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  height: 38px;
-  padding: 0 16px;
+  gap: 8px;
+  height: 36px;
+  padding: 0 15px;
   border: 0;
   border-radius: var(--r-ctl);
   background: linear-gradient(180deg, var(--ink-top) 0%, var(--ink-bottom) 100%);
   color: var(--ground);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   letter-spacing: -0.005em;
   box-shadow: var(--shadow-btn);
-  transition:
-    transform 160ms var(--spring),
-    box-shadow 160ms var(--ease),
-    filter 160ms var(--ease);
+  transition: transform 140ms var(--spring), opacity 120ms var(--ease);
 }
 
 .stax-primary-btn:hover {
   transform: translateY(-1px);
-  box-shadow: var(--shadow-btn-hover);
-  filter: brightness(1.06);
+  opacity: 0.92;
 }
 
 .stax-primary-btn:active {
-  transform: translateY(0.5px) scale(0.975);
-  box-shadow: var(--shadow-btn);
+  transform: translateY(0.5px) scale(0.98);
 }
 
 .stax-secondary-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 14px;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-ctl);
-  background: linear-gradient(180deg, var(--surface) 0%, var(--surface-subtle) 100%);
+  background: var(--surface);
   color: var(--ink);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
-  box-shadow: 0 1px 2px rgba(25, 22, 18, 0.04), inset 0 1px 0 var(--highlight);
-  transition:
-    transform 160ms var(--spring),
-    background-color 150ms var(--ease),
-    border-color 150ms var(--ease),
-    box-shadow 150ms var(--ease);
+  transition: transform 140ms var(--spring);
 }
 
 .stax-secondary-btn:hover {
-  background: var(--surface);
+  background: var(--well);
   border-color: var(--ink);
   transform: translateY(-0.5px);
 }
 
 .stax-secondary-btn:active {
-  transform: scale(0.975);
+  transform: scale(0.98);
 }
 
 .stax-text-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 10px;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
   border: 0;
   border-radius: var(--r-ctl);
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
-  transition:
-    color 140ms var(--ease),
-    background-color 140ms var(--ease),
-    transform 140ms var(--spring);
+  transition: transform 140ms var(--spring);
 }
 
 .stax-text-btn:hover {
@@ -604,18 +644,22 @@ button {
   transform: scale(0.97);
 }
 
-.stax-text-btn.accent {
-  color: var(--accent);
+.stax-danger-act {
+  color: var(--danger);
 }
 
-/* Physical keyboard keycap badge */
+.stax-danger-act:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .stax-keyhint {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
   border-radius: 5px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -623,31 +667,29 @@ button {
   font-weight: 500;
   background: var(--kbd-muted-bg);
   border: 1px solid var(--kbd-muted-border);
-  box-shadow: inset 0 -1px 0 var(--kbd-muted-border);
   color: inherit;
 }
 
 .stax-primary-btn .stax-keyhint {
   background: var(--kbd-bg);
   border-color: var(--kbd-border);
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.16);
   opacity: 0.92;
 }
 
 /* ==========================================================================
-   Conversation Stream & Distinct Editorial Turns
+   Conversation Stream, Unified 2px Spine & Un-Carded Rich Agent Turns
    ========================================================================== */
 .stax-stream {
   flex: 1;
-  padding: 18px 0 228px;
+  padding: 16px 0 216px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 20px;
   transition: opacity 180ms var(--ease);
 }
 
 .stax-stream[inert] {
-  opacity: 0.44;
+  opacity: 0.22;
 }
 
 .stax-timeline {
@@ -656,15 +698,15 @@ button {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .stax-turn {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   contain: layout style;
-  animation: stax-turn-in 240ms var(--spring) both;
+  animation: stax-turn-in 200ms var(--spring) both;
 }
 
 .stax-turn:has(.stax-frame-shell[data-maximized="true"]) {
@@ -677,51 +719,43 @@ button {
   align-items: flex-end;
 }
 
+/* User bubble: quiet --well fill, zero border, weight 400 so agent prose leads */
 .stax-line-user {
   display: inline-flex;
   align-items: center;
   max-width: min(86%, 540px);
-  padding: 9px 15px;
+  padding: 8px 14px;
   border-radius: 14px 14px 4px 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: 0 1px 2px rgba(25, 22, 18, 0.04), inset 0 1px 0 var(--highlight);
+  background: var(--well);
   font-size: 15px;
   line-height: 22px;
-  font-weight: 500;
-  letter-spacing: -0.008em;
+  font-weight: 400;
   color: var(--ink);
+  white-space: pre-wrap;
 }
 
+/* System line: unified 2px left Spine */
 .stax-assistant-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  position: relative;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
 }
 
-.stax-turn-mark {
-  width: 5px;
-  height: 5px;
-  margin-top: 10px;
-  flex-shrink: 0;
-  border-radius: 1.5px;
-  transform: rotate(45deg);
-  background: var(--faint);
-  opacity: 0.65;
+.stax-assistant-line[data-tone="danger"] {
+  border-left-color: var(--danger);
 }
 
 .stax-turn[data-role="system"] .stax-choice-row,
 .stax-turn[data-role="system"] .stax-details,
 .stax-turn[data-role="system"] .stax-share-box {
-  margin-left: 15px;
+  margin-left: 14px;
 }
 
 .stax-line-fact {
   margin: 0;
-  max-width: 60ch;
-  font-size: 15.5px;
-  line-height: 24px;
-  letter-spacing: -0.005em;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 21px;
   text-wrap: pretty;
   color: var(--muted);
 }
@@ -730,9 +764,103 @@ button {
   color: var(--danger);
 }
 
-.stax-details {
+/* Un-carded 2-Way Agent Turn: cards belong ONLY to apps & transactions */
+.stax-agent-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0;
+  max-width: 64ch;
+  contain: layout style;
+}
+
+.stax-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-agent-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.stax-agent-p {
+  margin: 0;
+}
+
+.stax-agent-gap {
+  height: 4px;
+}
+
+.stax-inline-code {
+  font-family: var(--font-mono);
   font-size: 13px;
-  line-height: 20px;
+  padding: 1px 5px;
+  border-radius: var(--r-tag);
+  background: var(--well);
+  color: var(--ink);
+}
+
+.stax-agent-code {
+  margin: 4px 0;
+  padding: 10px 12px;
+  border-radius: var(--r-ctl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-x: auto;
+  color: var(--ink);
+}
+
+.stax-stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  margin-left: 3px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: stax-caret-blink 900ms linear infinite;
+}
+
+.stax-stream-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+}
+
+.stax-stream-bars > span {
+  display: block;
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: stax-bar-pulse 900ms var(--ease) infinite;
+}
+
+.stax-stream-bars > span:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.stax-stream-bars > span:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+.stax-details {
+  font-size: 12px;
+  line-height: 18px;
   color: var(--faint);
 }
 
@@ -743,7 +871,6 @@ button {
   gap: 6px;
   padding: 2px 0;
   font-weight: 500;
-  transition: color 140ms var(--ease);
 }
 
 .stax-details summary:hover {
@@ -751,12 +878,11 @@ button {
 }
 
 .stax-details[open] > :not(summary) {
-  margin-top: 8px;
-  padding: 10px 12px;
+  margin-top: 6px;
+  padding: 9px 12px;
   border-radius: var(--r-ctl);
   background: var(--well);
-  border: 1px solid var(--line);
-  animation: stax-turn-in 200ms var(--spring) both;
+  animation: stax-turn-in 160ms var(--spring) both;
 }
 
 .stax-mono {
@@ -767,30 +893,50 @@ button {
 }
 
 /* ==========================================================================
-   Embedded Live App Frame (Zero-Remount Promotion + Animated Gold Proof Line)
+   Embedded Live App Frame (Paper Surface, Zero Box-Shadow Bloat, Provenance Spine)
    ========================================================================== */
 .stax-frame-shell {
   position: relative;
   background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--r-frame);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
   contain: layout style;
-  animation: stax-card-materialize 320ms var(--spring) both;
-  transition: box-shadow 220ms var(--ease), transform 220ms var(--spring);
+  animation: stax-card-materialize 260ms var(--spring) both;
 }
 
-/* One-shot subtle light sheen when a JIT custom app materializes */
-.stax-frame-shell[data-kind="custom-swap"]::after {
+/* Provenance Left Spine on JIT & Saved Custom Apps */
+.stax-frame-shell[data-provenance="jit"]::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
   pointer-events: none;
-  background: var(--sheen);
-  animation: stax-jit-sheen 720ms var(--spring) 80ms both;
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--faint) 0 5px,
+    transparent 5px 9px
+  );
+  transform-origin: top center;
+  animation: stax-spine-draw 280ms var(--spring) both;
 }
 
-/* Precision 2px Animated Gold Proof Line: ONLY on cryptographically verified apps */
+.stax-frame-shell[data-provenance="saved"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  pointer-events: none;
+  background: var(--ink);
+  transform-origin: top center;
+  animation: stax-spine-draw 280ms var(--spring) both;
+}
+
+/* Precision 2px Gold Proof Line: ONLY on cryptographically verified/sealed apps */
 .stax-frame-shell[data-verified-chain="true"]::before {
   content: "";
   position: absolute;
@@ -800,42 +946,41 @@ button {
   height: 2px;
   z-index: 4;
   background: linear-gradient(90deg, var(--gold) 0%, var(--gold-bright) 52%, var(--gold) 100%);
-  box-shadow: 0 1px 12px var(--gold-glow);
   transform-origin: left center;
-  animation: stax-proof-draw 560ms var(--spring) both;
+  animation: stax-proof-draw 420ms var(--spring) both;
 }
 
 .stax-frame-shell[data-maximized="true"] {
   position: fixed;
-  inset: 52px 0 0 0;
+  inset: 48px 0 0 0;
   z-index: 30;
   contain: none;
+  border: 0;
   border-radius: 0;
-  box-shadow: none;
   background-color: var(--ground);
-  background-image: var(--ground-glow);
   overflow-y: auto;
-  padding: 20px 28px 96px;
-  animation: stax-stage-expand 260ms var(--spring) both;
+  padding: 16px 24px 64px;
+  animation: stax-stage-expand 220ms var(--spring) both;
 }
 
-.stax-frame-shell[data-maximized="true"]::before {
+.stax-frame-shell[data-maximized="true"]::before,
+.stax-frame-shell[data-maximized="true"]::after {
   display: none;
 }
 
 .stax-frame-shell[data-maximized="true"] .stax-frame-inner {
   position: relative;
   max-width: 680px;
-  margin: 24px auto 0;
+  margin: 16px auto 0;
   background: var(--surface);
+  border: 1px solid var(--line-strong);
   border-radius: var(--r-frame);
-  box-shadow: var(--shadow-sheet);
   overflow: hidden;
 }
 
 .stax-frame-shell[data-kind="simulator"][data-maximized="true"] .stax-frame-inner {
-  max-width: 1240px;
-  margin-top: 8px;
+  max-width: 1220px;
+  margin-top: 4px;
 }
 
 .stax-frame-shell[data-maximized="true"][data-verified-chain="true"] .stax-frame-inner::before {
@@ -846,17 +991,16 @@ button {
   right: 0;
   height: 2px;
   background: linear-gradient(90deg, var(--gold) 0%, var(--gold-bright) 52%, var(--gold) 100%);
-  box-shadow: 0 1px 12px var(--gold-glow);
 }
 
 .stax-frame-head {
-  min-height: 48px;
-  padding: 8px 18px;
+  min-height: 44px;
+  padding: 6px 16px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  background: var(--surface-subtle);
+  gap: 10px;
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
 
@@ -865,30 +1009,37 @@ button {
 }
 
 .stax-frame-name {
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
   white-space: nowrap;
+}
+
+.stax-frame-telemetry {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
 }
 
 .stax-frame-ver {
   border: 1px solid var(--line);
-  background: var(--surface);
-  padding: 2px 8px;
+  background: transparent;
+  padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 500;
   color: var(--muted);
   white-space: nowrap;
-  transition: border-color 140ms var(--ease);
 }
 
 .stax-frame-shell[data-verified-chain="true"] .stax-frame-ver {
-  border-color: color-mix(in srgb, var(--gold) 45%, transparent);
-  color: var(--gold);
-  background: color-mix(in srgb, var(--gold) 8%, var(--surface));
+  border-color: var(--gold);
+  color: var(--gold-ink);
+  background: var(--gold-soft);
 }
 
 .stax-frame-ver:hover {
@@ -897,34 +1048,34 @@ button {
 }
 
 .stax-frame-body {
-  padding: 18px 20px 20px;
+  padding: 16px 20px 18px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .stax-proof-strip {
-  padding: 12px 18px;
-  background: var(--surface-subtle);
+  padding: 10px 16px;
+  background: var(--well);
   border-bottom: 1px solid var(--line);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--muted);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  animation: stax-turn-in 200ms var(--spring) both;
+  gap: 3px;
+  animation: stax-turn-in 160ms var(--spring) both;
 }
 
 /* ==========================================================================
-   Flat Hairline Rows, Swap Arrow Bridge & Precision Segmented Controls
+   Flat Hairline Rows, Signed Delta & Segmented Controls
    ========================================================================== */
 .stax-flat-row {
   display: grid;
-  grid-template-columns: 102px minmax(0, 1fr) auto;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: 14px;
-  padding: 14px 0;
+  gap: 12px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -932,56 +1083,68 @@ button {
   padding-top: 2px;
 }
 
-.stax-flat-row.stax-swap-pay-row {
-  position: relative;
-  padding-bottom: 18px;
-}
-
-.stax-swap-bridge {
-  position: absolute;
-  left: 50%;
-  bottom: -13px;
-  transform: translateX(-50%);
-  width: 26px;
-  height: 26px;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 2px 6px rgba(25, 22, 18, 0.06);
-  display: grid;
-  place-items: center;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.stax-flat-row.stax-swap-get-row {
-  padding-top: 18px;
+.stax-flat-row-meta {
+  padding: 10px 0;
 }
 
 .stax-row-label {
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--muted);
+}
+
+.stax-delta-figure-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stax-delta-sign {
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.stax-delta-in .stax-delta-sign {
+  color: var(--accent);
 }
 
 .stax-figure-input,
 .stax-figure {
   border: 0;
   background: transparent;
-  padding: 3px 6px;
-  margin: -3px -6px;
+  padding: 2px 6px;
+  margin: -2px -6px;
   border-radius: var(--r-ctl);
   font-size: 26px;
   line-height: 32px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
   width: 100%;
   min-width: 0;
-  transition: background-color 140ms var(--ease);
+  color: var(--ink);
+}
+
+.stax-delta-figure-wrap .stax-figure {
+  width: auto;
+  padding: 0;
+  margin: 0;
+}
+
+.stax-figure-in {
+  color: var(--accent);
+}
+
+.stax-figure-danger {
+  color: var(--danger);
+}
+
+.stax-figure-muted {
+  color: var(--muted);
 }
 
 .stax-figure-input:hover {
@@ -995,10 +1158,9 @@ button {
 
 .stax-row-unit {
   text-align: right;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
 .stax-row-avail {
@@ -1013,34 +1175,31 @@ button {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
   padding-top: 4px;
 }
 
 .stax-code-line {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-subtle);
+  border-radius: var(--r-ctl);
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
   overflow-x: auto;
-  box-shadow: inset 0 1px 2px rgba(25, 22, 18, 0.04);
 }
 
-/* Precision Segmented Control (Presets, Slippage, Network, MCP Client) */
 .stax-segmented,
 .stax-client-tabs {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px;
-  padding: 3px;
-  border-radius: 10px;
+  padding: 2px;
+  border-radius: var(--r-ctl);
   background: var(--well);
-  box-shadow: inset 0 1px 2px rgba(25, 22, 18, 0.05);
   width: fit-content;
   max-width: 100%;
 }
@@ -1049,14 +1208,14 @@ button {
 .stax-client-tab {
   border: 0;
   background: transparent;
-  padding: 4px 10px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  line-height: 18px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  transition: transform 140ms var(--spring);
+  transition: transform 120ms var(--spring);
 }
 
 .stax-chip-btn:hover,
@@ -1074,68 +1233,64 @@ button {
   background: var(--surface);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: var(--shadow-thumb);
+  box-shadow: 0 1px 2px rgba(25, 22, 18, 0.08);
 }
 
 .stax-choice-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .stax-value-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
 .stax-source-box {
   margin: 0;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  box-shadow: inset 0 1px 3px rgba(25, 22, 18, 0.04);
+  border-radius: var(--r-ctl);
+  background: var(--well);
   font-family: var(--font-mono);
   font-size: 12px;
-  line-height: 19px;
+  line-height: 18px;
   overflow-x: auto;
   white-space: pre;
   color: var(--ink);
-  animation: stax-turn-in 220ms var(--spring) both;
+  animation: stax-turn-in 180ms var(--spring) both;
 }
 
 .stax-share-box {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  animation: stax-turn-in 280ms var(--spring) both;
+  gap: 8px;
+  animation: stax-turn-in 220ms var(--spring) both;
 }
 
 .stax-name-input {
   border: 1px solid var(--line-strong);
-  background: var(--surface-subtle);
-  padding: 8px 12px;
+  background: var(--surface);
+  padding: 7px 10px;
   border-radius: var(--r-ctl);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   width: 100%;
   min-width: 0;
-  transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease), background-color 150ms var(--ease);
 }
 
 .stax-name-input:focus {
   outline: none;
-  background: var(--surface);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* ==========================================================================
-   Blocked View (2px left danger rule, serif heading, zero red fill, zero bypass)
+   Blocked View (2px left danger Spine, zero bypass)
    ========================================================================== */
 .stax-blocked {
   margin-top: 40px;
@@ -1144,7 +1299,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: stax-opening-in 360ms var(--spring) both;
+  animation: stax-opening-in 260ms var(--spring) both;
 }
 
 .stax-blocked-title {
@@ -1157,10 +1312,10 @@ button {
 }
 
 /* ==========================================================================
-   Floating Frosted Composer Dock & Rising Composer-Slot Sheets
+   Composer Dock, Quick Agent Chips & Sticky-Footer Approval Sheet (Lift Elevation)
    ========================================================================== */
 .stax-composer-dock {
-  margin-top: 22px;
+  margin-top: 20px;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -1174,8 +1329,8 @@ button {
   bottom: 0;
   z-index: 45;
   margin-top: 0;
-  padding: 20px 28px 24px;
-  background: linear-gradient(to top, var(--ground) 64%, transparent 100%);
+  padding: 16px 28px 20px;
+  background: linear-gradient(to top, var(--ground) 72%, transparent 100%);
   pointer-events: none;
 }
 
@@ -1189,24 +1344,48 @@ button {
   pointer-events: auto;
 }
 
-.stax-composer-box {
+.stax-quick-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  animation: stax-turn-in 180ms var(--spring) both;
+}
+
+.stax-quick-chip {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  transition: transform 120ms var(--spring);
+}
+
+.stax-quick-chip:hover {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  transform: translateY(-0.5px);
+}
+
+.stax-composer-box {
+  background: var(--lift);
   border-radius: var(--r-frame);
-  box-shadow: var(--shadow-composer);
+  box-shadow: var(--shadow-lift);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 12px 0 18px;
-  height: 54px;
-  transition: box-shadow 160ms var(--ease);
+  padding: 0 12px 0 16px;
+  height: 52px;
 }
 
 .stax-composer-box:focus-within {
-  background: var(--surface);
   box-shadow:
     0 0 0 1.5px var(--accent),
-    0 0 0 4.5px var(--accent-soft),
-    0 12px 30px -10px rgba(25, 22, 18, 0.12);
+    0 14px 32px -16px rgba(25, 22, 18, 0.24);
 }
 
 .stax-composer-input {
@@ -1214,8 +1393,8 @@ button {
   min-width: 0;
   border: 0;
   background: transparent;
-  font-size: 15.5px;
-  line-height: 24px;
+  font-size: 15px;
+  line-height: 22px;
   color: var(--ink);
 }
 
@@ -1236,19 +1415,38 @@ button {
   flex-shrink: 0;
 }
 
+.stax-composer-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-ctl);
+  background: var(--well);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.stax-composer-stop:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 /* Inline Slash Command Menu */
 .stax-cmd-menu {
-  background: var(--surface);
+  background: var(--lift);
   border-radius: var(--r-frame);
-  box-shadow: var(--shadow-sheet);
+  box-shadow: var(--shadow-lift);
   padding: 6px;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 300px;
+  max-height: 290px;
   overflow-y: auto;
   contain: layout style;
-  animation: stax-menu-pop 150ms var(--spring-snappy) both;
+  animation: stax-menu-pop 140ms var(--spring-snappy) both;
 }
 
 .stax-cmd-option {
@@ -1257,14 +1455,13 @@ button {
   justify-content: space-between;
   gap: 14px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border: 0;
   border-radius: var(--r-ctl);
   background: transparent;
   text-align: left;
-  font-size: 13.5px;
-  line-height: 20px;
-  transition: background-color 110ms var(--ease), transform 110ms var(--spring);
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .stax-cmd-option:hover,
@@ -1277,726 +1474,1492 @@ button {
   font-weight: 600;
 }
 
-/* Approval, Save, Share & Network Sheets Rising in the Composer Slot */
+/* Approval, Network, Save & Agent Sheets — Lift surface + 2px Spine + Sticky Footer */
 .stax-approval-sheet {
-  background: var(--surface);
+  position: relative;
+  background: var(--lift);
   border-radius: var(--r-frame);
-  box-shadow: var(--shadow-sheet);
-  padding: 18px 22px 20px;
+  box-shadow: var(--shadow-lift);
+  padding: 18px 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-height: min(82vh, 660px);
+  overflow: hidden;
   contain: layout style;
-  animation: stax-sheet-rise 240ms var(--spring) both;
+  animation: stax-sheet-rise 220ms var(--spring) both;
+}
+
+.stax-approval-sheet[data-tone="clear"] {
+  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--accent);
+}
+
+.stax-approval-sheet[data-tone="real"] {
+  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--gold);
+}
+
+.stax-approval-sheet[data-tone="danger"] {
+  box-shadow: var(--shadow-lift), inset 2px 0 0 var(--danger);
+}
+
+.stax-sheet-scroll {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stax-sheet-footer {
+  flex-shrink: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 
 .stax-sheet-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
-  letter-spacing: 0.005em;
   color: var(--muted);
+}
+
+.stax-sheet-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.stax-sheet-dot[data-tone="real"] {
+  background: var(--gold);
+}
+
+.stax-sheet-dot[data-tone="danger"] {
+  background: var(--danger);
+}
+
+.stax-sheet-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.stax-sheet-fee {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.stax-sheet-prov {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.stax-danger-verdict {
+  margin: 2px 0 0;
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 26px;
+  letter-spacing: -0.015em;
+  color: var(--danger);
+}
+
+.stax-sheet-trace-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.stax-sheet-trace-toggle {
+  padding-left: 0;
+  color: var(--ink);
+}
+
+.stax-approval-trace-scroll {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .stax-danger-text {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--r-ctl);
-  background: var(--danger-soft);
+  padding-left: 10px;
   border-left: 2px solid var(--danger);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--danger);
 }
 
 .stax-toast {
   position: fixed;
-  top: 60px;
+  top: 56px;
   right: 28px;
   z-index: 60;
-  padding: 8px 14px;
+  padding: 8px 12px;
   border-radius: var(--r-ctl);
-  background: var(--surface);
-  box-shadow: var(--shadow-sheet);
-  font-size: 13.5px;
-  line-height: 20px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  animation: stax-menu-pop 180ms var(--spring) both;
-}
-
-/* ==========================================================================
-   2-Way Agent Turns, Full Tx Trace Inspector & ABI/WhatsABI Workbench
-   ========================================================================== */
-.stax-agent-turn {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: 0 1px 3px rgba(25, 22, 18, 0.04);
-  contain: layout style;
-}
-
-.stax-agent-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
+  background: var(--lift);
+  box-shadow: var(--shadow-lift);
+  font-size: 13px;
   line-height: 18px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.stax-stop-btn {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 12px;
-  margin-left: auto;
-}
-
-.stax-agent-body {
-  font-size: 15px;
-  line-height: 23px;
-  color: var(--ink);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.stax-approval-trace-scroll {
-  max-height: 400px;
-  overflow-y: auto;
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-right: 2px;
-}
-
-.stax-resim-bar {
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stax-sim-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  align-items: center;
   gap: 8px;
+  animation: stax-menu-pop 160ms var(--spring) both;
 }
 
 /* ==========================================================================
-   Transaction Simulator Studio (Result-First Paper & Obsidian Instrument)
+   Transaction Simulator Studio v2 — Flat Architectural Debugger Instrument
+   Three surfaces only (ground, --surface, --well/--sel). Zero box-in-box!
    ========================================================================== */
 .stax-sim-studio {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px 18px 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "verdict" "main";
+  padding: 0;
+  gap: 0;
   min-width: 0;
 }
 
 .stax-sim-studio[data-expanded="true"] {
-  display: grid;
-  grid-template-columns: 336px minmax(0, 1fr);
-  gap: 20px;
-  padding: 20px 22px 24px;
-  align-items: start;
-}
-
-.stax-sim-rail {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-right: 18px;
-  border-right: 1px solid var(--line);
-  min-width: 0;
-}
-
-.stax-sim-rail-run {
-  width: 100%;
-  justify-content: center;
-}
-
-.stax-sim-main-col {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-/* Scenario Preset Pills */
-.stax-sim-preset-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-sim-preset-col {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-sim-preset-pill {
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  color: var(--muted);
-  border-radius: 999px;
-  padding: 5px 11px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), transform 120ms var(--spring);
-}
-
-.stax-sim-preset-pill:hover {
-  background: var(--well-hover);
-  color: var(--ink);
-  border-color: var(--line-strong);
-}
-
-.stax-sim-preset-pill[data-active="true"] {
-  background: var(--ink);
-  color: var(--surface);
-  border-color: var(--ink);
-  font-weight: 600;
-}
-
-/* Hero Verdict & Gas Meter Card */
-.stax-sim-hero {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 15px 16px 16px;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line-strong);
-  overflow: hidden;
-  contain: layout style;
-}
-
-.stax-sim-hero::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2.5px;
-  background: var(--accent);
-}
-
-.stax-sim-hero[data-verdict="risk"]::before {
-  background: var(--gold);
-}
-
-.stax-sim-hero[data-verdict="revert"]::before {
-  background: var(--danger);
-}
-
-.stax-sim-hero-loading {
-  min-height: 84px;
-  align-items: flex-start;
-  justify-content: center;
-}
-
-.stax-sim-hero-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.stax-sim-verdict-col {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.stax-sim-verdict-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-sim-verdict-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  line-height: 17px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.stax-sim-verdict-badge[data-tone="risk"] {
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold);
-}
-
-.stax-sim-verdict-badge[data-tone="revert"] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.stax-sim-verdict-badge[data-tone="idle"] {
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-sim-led {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  flex-shrink: 0;
-}
-
-.stax-sim-run-pill,
-.stax-sim-block-pill {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--muted);
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-sim-headline {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.stax-sim-headline-target {
-  font-size: 16.5px;
-  line-height: 22px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  color: var(--ink);
-}
-
-.stax-sim-headline-sep {
-  color: var(--faint);
-}
-
-.stax-sim-headline-fn {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.stax-sim-gas-meter {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 170px;
-  padding: 7px 10px;
-  border-radius: 9px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-
-.stax-sim-gas-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-sim-gas-used {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.stax-sim-gas-pct {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.stax-sim-gas-bar {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--well-hover);
-  overflow: hidden;
-}
-
-.stax-sim-gas-bar-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--accent);
-  transform-origin: left center;
-  transition: transform 240ms var(--spring);
-}
-
-.stax-sim-gas-bar-fill[data-tone="risk"] {
-  background: var(--gold);
-}
-
-.stax-sim-gas-bar-fill[data-tone="revert"] {
-  background: var(--danger);
-}
-
-/* Run-to-Run Diff Ribbon */
-.stax-sim-diff-ribbon {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px dashed var(--line-strong);
-}
-
-.stax-sim-diff-label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.stax-sim-diff-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-sim-diff-chip {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 16px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--well);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-sim-diff-chip[data-tone="good"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.stax-sim-diff-chip[data-tone="bad"] {
-  background: var(--danger-soft);
-  color: var(--danger);
-  font-weight: 600;
-}
-
-/* Visual Asset Flow Schematic (Sender -> Call Rail -> Counterparty) */
-.stax-flow-schematic {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  grid-template-areas:
+    "verdict verdict"
+    "main rail";
   align-items: stretch;
 }
 
-.stax-flow-node {
+/* Full-Width Verdict Band */
+.stax-verdict {
+  grid-area: verdict;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  gap: 10px;
+  padding: 14px 20px 14px;
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 
-.stax-flow-node[data-risk="warn"] {
-  border-color: color-mix(in srgb, var(--gold) 50%, var(--line));
+.stax-verdict[data-verdict="pass"] {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
-.stax-flow-node-head {
+.stax-verdict[data-verdict="danger"],
+.stax-verdict[data-verdict="revert"] {
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+/* Inline mode single-row example tabs */
+.stax-sim-preset-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.stax-sim-preset-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.stax-sim-preset-tab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 2px 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stax-sim-preset-tab:hover {
+  color: var(--ink);
+}
+
+.stax-sim-preset-tab[data-active="true"] {
+  color: var(--ink);
+}
+
+.stax-sim-preset-tab[data-active="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -7px;
+  height: 1.5px;
+  background: var(--ink);
+}
+
+.stax-verdict-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stax-verdict-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.stax-verdict-mark::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.stax-verdict[data-verdict="danger"] .stax-verdict-mark,
+.stax-verdict[data-verdict="revert"] .stax-verdict-mark {
+  color: var(--danger);
+}
+
+.stax-verdict[data-verdict="idle"] .stax-verdict-mark {
+  color: var(--muted);
+}
+
+.stax-verdict-sentence {
+  flex: 1 1 300px;
+  min-width: 0;
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.stax-ent {
+  all: unset;
+  cursor: copy;
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+  padding: 0 1px;
+}
+
+.stax-ent:hover {
+  background: var(--well-hover);
+}
+
+.stax-ent[data-copied="true"] {
+  color: var(--accent);
+}
+
+.stax-ent-danger {
+  color: var(--danger);
+}
+
+.stax-verdict-right {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.stax-verdict-gas {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stax-verdict-gas[data-high="true"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.stax-fix-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  transition: transform 120ms var(--spring);
+}
+
+.stax-fix-btn:hover {
+  transform: translateY(-0.5px);
+}
+
+.stax-ask-agent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.stax-ask-agent-btn:hover {
+  background: var(--well);
+}
+
+/* Interactive 18px Proportional Self-Gas Flamebar */
+.stax-flame {
+  display: flex;
+  gap: 1px;
+  height: 18px;
+  border-radius: var(--r-tag);
+  overflow: hidden;
+  background: var(--well);
+}
+
+.stax-flame-seg {
+  all: unset;
+  flex: var(--g) 0 0;
+  min-width: 3px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--surface);
+  opacity: max(0.24, calc(0.84 - var(--d) * 0.16));
+  transition: opacity 100ms linear;
+}
+
+.stax-flame-seg:hover {
+  opacity: 0.96;
+}
+
+.stax-flame-seg[aria-selected="true"] {
+  background: var(--accent);
+  color: #fffefb;
+  opacity: 1;
+}
+
+.stax-flame-seg[data-status="revert"] {
+  background: var(--danger);
+  color: #fffefb;
+  opacity: 1;
+}
+
+.stax-flame-lbl {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Net Wallet Delta Strip & Inline Actions */
+.stax-verdict-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.stax-flow-role {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.045em;
+.stax-net {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.stax-net-label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
   color: var(--faint);
 }
 
-.stax-flow-trust {
-  font-size: 11px;
+.stax-net-amt {
   font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-net-amt[data-dir="in"] {
   color: var(--accent);
+}
+
+.stax-net-amt[data-dir="danger"] {
+  color: var(--danger);
+}
+
+.stax-net-amt[data-dir="neutral"] {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.stax-net-gas {
+  color: var(--faint);
+  font-weight: 400;
+}
+
+/* Run-to-run inline diff ghost (no dashed box!) */
+.stax-run-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.stax-run-ghost-tag {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stax-run-ghost-item[data-tone="good"] {
+  color: var(--accent);
+}
+
+.stax-run-ghost-item[data-tone="bad"] {
+  color: var(--danger);
+}
+
+.stax-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stax-inline-act {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-inline-act:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.stax-inline-act[data-open="true"] {
+  background: var(--well-hover);
+  color: var(--ink);
+}
+
+.stax-inline-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--well);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stax-inline-run:hover {
+  background: var(--well-hover);
+}
+
+.stax-verdict-alert {
+  margin: 0;
+  padding-left: 10px;
+  box-shadow: inset 2px 0 0 var(--danger);
+  font-size: 13px;
+  line-height: 19px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.stax-compact-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0 6px;
+}
+
+.stax-sim-err {
+  margin: 10px 16px 0;
+}
+
+/* Main Trace Column */
+.stax-sim-main-col {
+  grid-area: main;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Flat Hairline Tab Bar + Raw Toggle (0ms color switch, GPU scaleX underline, zero jitter) */
+.stax-trace-studio {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stax-trace-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stax-trace-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.stax-trace-tab-btn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 9px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stax-trace-tab-btn:hover {
+  color: var(--ink);
+}
+
+.stax-trace-tab-btn[data-active="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.stax-trace-tab-btn::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -1px;
+  height: 2px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transition: transform 160ms var(--spring);
+}
+
+.stax-trace-tab-btn[data-active="true"]::after {
+  transform: scaleX(1);
+}
+
+.stax-tab-n {
+  margin-left: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.stax-rawtoggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--well);
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.stax-rawtoggle-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-rawtoggle-btn[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Instant Zero-Rerender Decoded <-> Raw Flip */
+.v-raw {
+  display: none;
+}
+
+[data-raw="true"] .v-raw {
+  display: inline;
+}
+
+[data-raw="true"] .v-dec {
+  display: none;
+}
+
+/* Zero-Shift Copy Glyph (reserved 12px ::after slot) */
+.stax-copy {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: copy;
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+
+.stax-copy::after {
+  content: "\29c9";
+  width: 12px;
+  flex-shrink: 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity 100ms linear;
+}
+
+.stax-copy:hover::after,
+.stax-copy:focus-visible::after {
+  opacity: 1;
+}
+
+.stax-copy[data-copied="true"]::after {
+  content: "\2713";
+  color: var(--accent);
+  opacity: 1;
+  animation: stax-pop 180ms var(--spring);
+}
+
+.stax-trace-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stax-sim-empty {
+  margin: 0;
+  padding: 24px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ==========================================================================
+   Tab 1: 28px Dense Shared-Axis Waterfall + Gradient Indent Guides + Inline Inspector
+   ========================================================================== */
+.stax-wf {
+  margin: 0;
+  padding: 4px 0 8px;
+  list-style: none;
+}
+
+.stax-wf-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 64px 112px;
+  align-items: center;
+  column-gap: 10px;
+  height: 28px;
+  padding: 0 16px 0 calc(16px + var(--d) * 16px);
+  outline: 0;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 16px)
+    23px 0 / calc(var(--d) * 16px) 100% no-repeat;
+}
+
+.stax-wf-row:hover {
+  background-color: var(--well);
+}
+
+.stax-wf-row[aria-selected="true"] {
+  background-color: var(--sel);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.stax-wf-row[data-status="revert"] {
+  color: var(--danger);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+.stax-wf[data-has-revert="true"] .stax-wf-row:not([data-error-path]) {
+  opacity: 0.45;
+}
+
+.stax-wf-op {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+.stax-wf-op[data-kind="DELEGATECALL"] {
+  color: var(--gold-ink);
+}
+
+.stax-wf-op[data-kind="REVERT"] {
+  color: var(--danger);
+}
+
+.stax-wf-call {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stax-wf-fn-head {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-wf-row[data-status="revert"] .stax-wf-fn-head {
+  color: var(--danger);
+}
+
+.stax-wf-args-inline {
+  color: var(--muted);
+}
+
+.stax-wf-val-inline {
+  color: var(--faint);
+}
+
+.stax-wf-fx {
+  font-size: 11px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.stax-wf-gasnum {
+  text-align: right;
+  color: var(--ink);
+}
+
+.stax-wf-gasbar {
+  display: block;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--well);
+  overflow: hidden;
+}
+
+.stax-wf-gasbar-i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--ink);
+  opacity: 0.56;
+  transform-origin: left center;
+  transform: translateX(calc(var(--g0) * 100%)) scaleX(var(--gw));
+}
+
+.stax-wf-row[aria-selected="true"] .stax-wf-gasbar-i {
+  background: var(--accent);
+  opacity: 0.9;
+}
+
+.stax-wf-row[data-status="revert"] .stax-wf-gasbar-i {
+  background: var(--danger);
+  opacity: 0.95;
+}
+
+/* Inline Expanded Frame Inspector */
+.stax-wf-detail {
+  padding: 8px 16px 12px calc(64px + var(--d) * 16px);
+  background: var(--sel);
+  box-shadow: inset 2px 0 0 var(--accent);
+  border-bottom: 1px solid var(--line);
+  animation: stax-in 140ms var(--spring);
+}
+
+.stax-wf-detail[data-status="revert"] {
+  background: var(--danger-soft);
+  box-shadow: inset 2px 0 0 var(--danger);
+}
+
+.stax-kv {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 2px 12px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.stax-kv dt {
+  color: var(--faint);
+}
+
+.stax-kv dd {
+  margin: 0;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.stax-kv-danger {
+  color: var(--danger) !important;
+  font-weight: 600;
+}
+
+.stax-kv-sub {
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Tab 2: 28px Aligned Balances Grid (No Monogram Boxes, No Noisy Green Pills!)
+   ========================================================================== */
+.stax-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(84px, auto));
+  column-gap: 18px;
+  padding: 0 16px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stax-ledger-compact {
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(66px, auto));
+  column-gap: 10px;
+  padding: 0 4px 8px;
+}
+
+.stax-ledger-colhead,
+.stax-ledger-row {
+  display: contents;
+}
+
+.stax-ledger-colhead > span {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 28px;
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.stax-ledger-group-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-slot-groups .stax-ledger-group-head {
+  padding: 10px 16px 6px;
+}
+
+.stax-slot-groups .stax-ledger-group-head:first-child {
+  border-top: 0;
+}
+
+.stax-ledger-acct {
+  color: var(--ink);
+}
+
+.stax-ledger-addr {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.stax-ledger-tok {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stax-ledger-sym {
+  font-weight: 600;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.stax-ledger-name {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.stax-flow-trust[data-verified="false"] {
-  color: var(--danger);
-}
-
-.stax-flow-addr {
-  font-family: var(--font-mono);
+.stax-ledger-prov {
   font-size: 11px;
   color: var(--faint);
   flex-shrink: 0;
 }
 
-.stax-flow-node-title {
-  font-size: 13.5px;
-  line-height: 18px;
+.stax-ledger-unver {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--danger);
+  flex-shrink: 0;
+}
+
+.stax-ledger [data-num] {
+  text-align: right;
+}
+
+.stax-ledger-num {
+  color: var(--muted);
+}
+
+.stax-ledger-delta {
   font-weight: 600;
   color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.stax-flow-deltas {
+.stax-ledger-delta[data-dir="in"] {
+  color: var(--accent);
+}
+
+.stax-ledger-delta[data-dir="danger"] {
+  color: var(--danger);
+}
+
+/* ==========================================================================
+   Tab 3: Vertically-Aligned Stacked Storage Word Diffs
+   ========================================================================== */
+.stax-slot-groups {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: auto;
+  padding-bottom: 12px;
 }
 
-.stax-flow-delta {
+.stax-slot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.stax-slot-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.stax-slot-var {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-slot-hash {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.stax-slot-dec {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stax-slot-before {
+  color: var(--muted);
+}
+
+.stax-slot-arrow {
+  color: var(--faint);
+}
+
+.stax-slot-after {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stax-slot-after[data-danger="true"] {
+  color: var(--danger);
+}
+
+.stax-slot-stack {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 5px 8px;
-  border-radius: 7px;
-  background: var(--well);
-  border-left: 2px solid var(--line-strong);
-}
-
-.stax-flow-delta[data-dir="in"] {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
-}
-
-.stax-flow-delta[data-dir="out"] {
-  background: var(--danger-soft);
-  border-left-color: var(--danger);
-}
-
-.stax-flow-delta[data-verified="false"] {
-  border-left-color: var(--danger);
-}
-
-.stax-flow-delta-amt {
+  padding-left: 10px;
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 17px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-.stax-flow-delta[data-dir="in"] .stax-flow-delta-amt {
-  color: var(--accent);
-}
-
-.stax-flow-delta[data-dir="out"] .stax-flow-delta-amt {
-  color: var(--danger);
-}
-
-.stax-flow-delta-meta {
   font-size: 11px;
-  line-height: 14px;
-  color: var(--muted);
+  line-height: 17px;
 }
 
-.stax-flow-rail {
+.stax-slot-wordline {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.stax-slot-wordline::-webkit-scrollbar {
+  display: none;
+}
+
+.stax-slot-sign {
+  width: 10px;
+  color: var(--faint);
+  flex-shrink: 0;
+}
+
+.stax-slot-prefix,
+.stax-slot-zeros,
+.stax-slot-same {
+  color: var(--faint);
+}
+
+.stax-slot-zeros {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--well);
+}
+
+.stax-slot-diff-old {
+  color: var(--muted);
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--well);
+}
+
+.stax-slot-diff-new {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+}
+
+.stax-slot-diff-new[data-danger="true"] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* ==========================================================================
+   Tab 4, 5, 6: Flattened Calldata/ABI, Logs, and WhatsABI (Zero Inner Boxes)
+   ========================================================================== */
+.stax-abi-pane {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 8px 6px;
-  min-width: 112px;
-  max-width: 150px;
-  text-align: center;
+  padding-bottom: 12px;
 }
 
-.stax-flow-selector {
+.stax-abi-head {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.stax-abi-sig-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stax-abi-sel-badge {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--r-tag);
   background: var(--well);
-  color: var(--muted);
+  color: var(--ink);
 }
 
-.stax-flow-fn {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+.stax-abi-fn-name {
+  font-size: 13px;
   font-weight: 600;
   color: var(--ink);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.stax-flow-arrow {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  color: var(--accent);
-}
-
-.stax-flow-rail[data-status="revert"] .stax-flow-arrow {
-  color: var(--danger);
-}
-
-.stax-flow-arrow-line {
-  flex: 1;
-  height: 1.5px;
-  background: currentColor;
-  opacity: 0.55;
-}
-
-.stax-flow-arrow-head {
-  font-size: 13px;
-  line-height: 1;
-  margin-left: -2px;
-}
-
-.stax-flow-rail-meta {
+.stax-abi-src-pill {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--faint);
-  font-variant-numeric: tabular-nums;
 }
 
-/* Risk Banner */
-.stax-sim-risk-banner {
+.stax-abi-sig-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.stax-param-table {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 9px 12px;
-  border-radius: 9px;
-  background: var(--danger-soft);
-  border: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
-  border-left: 3px solid var(--danger);
+  border-bottom: 1px solid var(--line);
 }
 
-.stax-sim-risk-item {
-  font-size: 12.5px;
-  line-height: 18px;
+.stax-param-head,
+.stax-param-tr {
+  display: grid;
+  grid-template-columns: minmax(90px, 145px) 84px minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 16px;
+  align-items: baseline;
+}
+
+.stax-param-head {
+  font-size: 11px;
   font-weight: 500;
-  color: var(--danger);
+  color: var(--faint);
+  border-bottom: 1px solid var(--line);
 }
 
-/* Compact Action & Envelope Toolbar */
-.stax-sim-toolbar {
+.stax-param-tr {
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.stax-param-tr:nth-child(2) {
+  border-top: 0;
+}
+
+.stax-param-name {
+  color: var(--ink);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stax-param-type {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.stax-param-val {
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.stax-word-map {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stax-word-map-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px 8px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-sim-env-summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
 }
 
-.stax-sim-env-dot {
+.stax-word-sel-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--faint);
 }
 
-.stax-sim-toolbar-actions {
+.stax-word-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stax-word-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.stax-word-idx {
+  color: var(--faint);
+}
+
+.stax-word-hex {
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.stax-word-more {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.stax-encoder-section {
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stax-encoder-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stax-encoder-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-encoder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stax-encoder-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Logs Tab */
+.stax-log-list {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.stax-log-row {
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stax-log-row:first-child {
+  border-top: 0;
+}
+
+.stax-log-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.stax-log-idx {
+  color: var(--faint);
+}
+
+.stax-log-event {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-log-sig {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.stax-log-kv {
+  padding-left: 20px;
+}
+
+/* WhatsABI Tab */
+.stax-wabi-pane {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+
+.stax-wabi-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+
+.stax-wabi-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.stax-wabi-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stax-wabi-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stax-wabi-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.stax-wabi-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
-.stax-sim-toggle-btn {
-  border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: var(--r-ctl);
-  height: 32px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+.stax-wabi-row:first-child {
+  border-top: 0;
 }
 
-.stax-sim-toggle-btn:hover {
-  background: var(--well-hover);
+.stax-wabi-mut {
+  font-size: 11px;
+  color: var(--faint);
 }
 
-.stax-sim-toggle-btn[data-open="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
+.stax-wabi-ev-tag {
+  font-size: 10px;
   font-weight: 600;
+  padding: 1px 5px;
+  border-radius: var(--r-tag);
+  background: var(--gold-soft);
+  color: var(--gold-ink);
 }
 
-/* Progressive Disclosure Drawers & Left Rail Control Blocks */
+.stax-wabi-sig {
+  color: var(--ink);
+  flex: 1 1 180px;
+  word-break: break-all;
+}
+
+.stax-wabi-use {
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: var(--r-tag);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-wabi-use:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   Right Control Rail (288px, Flat Hairline Sections, Zero Boxed Panels)
+   ========================================================================== */
+.stax-sim-rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+
 .stax-sim-drawers {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .stax-sim-panel-block {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.stax-sim-panel-block + .stax-sim-panel-block {
+  border-top: 1px solid var(--line);
 }
 
 .stax-sim-panel-head {
@@ -2007,42 +2970,89 @@ button {
 }
 
 .stax-sim-panel-title {
-  font-size: 11.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.045em;
-  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .stax-sim-mini-btns {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+}
+
+.stax-rail-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-rail-link:hover {
+  color: var(--ink);
+}
+
+/* Clean vertical list of Examples in the 288px rail (zero ragged pill wrapping!) */
+.stax-sim-preset-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stax-sim-preset-item {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 5px 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.stax-sim-preset-item:hover {
+  background: var(--well);
+  color: var(--ink);
+}
+
+.stax-sim-preset-item[data-active="true"] {
+  background: var(--well-hover);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .stax-whatif-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .stax-whatif-chip {
   border: 1px solid var(--line-strong);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: 7px;
-  padding: 4px 9px;
-  font-size: 11.5px;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 500;
-  cursor: pointer;
-  transition: background-color 130ms var(--ease), border-color 130ms var(--ease), color 130ms var(--ease);
 }
 
 .stax-whatif-chip:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--ink);
+  background: var(--well);
+}
+
+.stax-whatif-chip[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
 }
 
 .stax-sim-override-grid {
@@ -2059,953 +3069,76 @@ button {
 }
 
 .stax-sim-field-label {
-  font-size: 11.5px;
-  line-height: 15px;
+  font-size: 11px;
+  line-height: 14px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--faint);
 }
 
 .stax-sim-field .stax-name-input {
-  padding: 6px 9px;
-  font-size: 12.5px;
-  line-height: 18px;
-}
-
-/* Pro 6-Tab Trace Studio */
-.stax-trace-studio {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.stax-trace-tabbar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 0;
-  scrollbar-width: none;
-}
-
-.stax-trace-tabbar::-webkit-scrollbar {
-  display: none;
-}
-
-.stax-trace-tab-btn {
-  position: relative;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  padding: 8px 11px;
-  font-size: 12.5px;
-  line-height: 16px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 130ms var(--ease), border-color 130ms var(--ease), background-color 130ms var(--ease);
-}
-
-.stax-trace-tab-btn:hover {
-  color: var(--ink);
-  background: var(--well);
-}
-
-.stax-trace-tab-btn[data-active="true"] {
-  color: var(--ink);
-  font-weight: 650;
-  border-bottom-color: var(--accent);
-}
-
-.stax-trace-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.stax-sim-empty {
-  margin: 0;
-  padding: 16px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px dashed var(--line-strong);
-  font-size: 13px;
-  color: var(--muted);
-  text-align: center;
-}
-
-/* Tab 1: EVM Execution Call Waterfall */
-.stax-waterfall {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stax-wf-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 144px;
-  gap: 12px;
-  align-items: center;
-  padding: 9px 12px;
-  border-radius: 9px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-wf-row[data-depth="1"] {
-  margin-left: 18px;
-  border-left: 2.5px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-}
-
-.stax-wf-row[data-depth="2"],
-.stax-wf-row[data-depth="3"] {
-  margin-left: 36px;
-  border-left: 2.5px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-}
-
-.stax-wf-row[data-status="revert"] {
-  background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
-}
-
-.stax-wf-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.stax-wf-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-  min-width: 0;
-}
-
-.stax-wf-op {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 15px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.stax-wf-op[data-kind="STATICCALL"] {
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-wf-op[data-kind="DELEGATECALL"] {
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold);
-}
-
-.stax-wf-op[data-kind="REVERT"] {
-  background: var(--danger);
-  color: #fffefb;
-}
-
-.stax-wf-contract {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.stax-wf-dot {
-  color: var(--faint);
-}
-
-.stax-wf-fn {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.stax-wf-sel {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-}
-
-.stax-wf-val {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--well);
-  color: var(--ink);
-}
-
-.stax-wf-args {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.stax-wf-revert {
+  padding: 5px 8px;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--danger);
+  line-height: 16px;
 }
 
-.stax-wf-side {
+.stax-sim-calldata-area {
+  resize: vertical;
+  min-height: 58px;
+  word-break: break-all;
+}
+
+.stax-sim-rail-foot {
+  margin-top: auto;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
 
-.stax-wf-gas-head {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-wf-gas-num {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.stax-wf-gas-pct {
-  color: var(--faint);
-}
-
-.stax-wf-gas-track {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--well-hover);
-  overflow: hidden;
-}
-
-.stax-wf-gas-fill {
-  display: block;
+.stax-sim-rail-run {
   width: 100%;
-  height: 100%;
-  background: var(--accent);
-  border-radius: 999px;
-  transform-origin: left center;
+  justify-content: center;
 }
 
-.stax-wf-gas-fill[data-status="revert"] {
-  background: var(--danger);
+/* Night mode: keep Resimulate calm so the simulation result stays the brightest focal element */
+[data-theme="paper-dark"] .stax-sim-rail-run {
+  background: var(--well-hover);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
-.stax-wf-effects {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  justify-content: flex-end;
-}
-
-.stax-wf-chip {
+.stax-kbd-legend {
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 14px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-
-/* Tab 2 & 3: Account-Grouped Balances & Contract-Grouped Storage Ledger */
-.stax-ledger-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stax-ledger-group {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  overflow: hidden;
-}
-
-.stax-ledger-group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--well);
-  border-bottom: 1px solid var(--line);
-}
-
-.stax-ledger-acct {
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.stax-ledger-addr {
-  font-family: var(--font-mono);
-  font-size: 11px;
   color: var(--faint);
-}
-
-.stax-ledger-rows {
-  display: flex;
-  flex-direction: column;
-}
-
-.stax-bal-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-}
-
-.stax-bal-row:first-child {
-  border-top: 0;
-}
-
-.stax-bal-id {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.stax-bal-monogram {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  color: var(--ink);
-  flex-shrink: 0;
-}
-
-.stax-bal-monogram[data-verified="false"] {
-  background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
-  color: var(--danger);
-}
-
-.stax-bal-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.stax-bal-name-line {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-bal-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.stax-bal-sym {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.stax-bal-std {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--faint);
-}
-
-.stax-bal-lists {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.stax-list-pill {
-  font-size: 10.5px;
-  line-height: 15px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.stax-list-pill[data-verified="false"] {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.stax-bal-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-bal-delta {
-  font-family: var(--font-mono);
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.stax-bal-delta[data-dir="in"] {
-  color: var(--accent);
-}
-
-.stax-bal-delta[data-dir="out"] {
-  color: var(--danger);
-}
-
-.stax-bal-before-after {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-}
-
-/* Storage Slot Diff Cards */
-.stax-slot-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-}
-
-.stax-slot-card:first-child {
-  border-top: 0;
-}
-
-.stax-slot-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.stax-slot-var {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.stax-slot-decoded {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.stax-slot-before {
-  color: var(--muted);
-}
-
-.stax-slot-arrow {
-  color: var(--faint);
-}
-
-.stax-slot-after {
-  color: var(--accent);
-  font-weight: 650;
-}
-
-.stax-slot-words {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-}
-
-.stax-slot-word-hl {
-  color: var(--accent);
-  font-weight: 600;
-  background: var(--accent-soft);
-  padding: 0 3px;
-  border-radius: 3px;
-}
-
-/* Micro Copy / Action Button */
-.stax-copy-micro {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  border-radius: 5px;
-  padding: 1px 7px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 16px;
-  cursor: pointer;
-  transition: color 120ms var(--ease), border-color 120ms var(--ease), background-color 120ms var(--ease);
-}
-
-.stax-copy-micro:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-/* Tab 4: ABI & Calldata + Byte Word Map + Encoder Studio */
-.stax-abi-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stax-abi-sig-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-abi-sig-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.stax-abi-sel-badge {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.stax-abi-fn-name {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.stax-abi-src-pill {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-abi-sig-text {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 17px;
-  color: var(--muted);
-  word-break: break-all;
-}
-
-.stax-param-table {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  background: var(--surface-subtle);
-}
-
-.stax-param-head,
-.stax-param-tr {
-  display: grid;
-  grid-template-columns: minmax(90px, 145px) 84px minmax(0, 1fr);
-  gap: 10px;
-  padding: 8px 12px;
-  align-items: baseline;
-}
-
-.stax-param-head {
-  font-size: 10.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--faint);
-  background: var(--well);
-  border-bottom: 1px solid var(--line);
-}
-
-.stax-param-tr {
-  border-top: 1px solid var(--line);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.stax-param-tr:nth-child(2) {
-  border-top: 0;
-}
-
-.stax-param-name {
-  color: var(--ink);
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.stax-param-type {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.stax-param-val-col {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stax-param-human {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.stax-param-raw {
-  color: var(--muted);
-  font-size: 11.5px;
-  word-break: break-all;
-}
-
-.stax-word-map {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.stax-word-map-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.stax-word-sel-chip {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--accent);
-}
-
-.stax-word-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.stax-word-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.stax-word-idx {
-  color: var(--faint);
-}
-
-.stax-word-hex {
-  color: var(--muted);
-  word-break: break-all;
-}
-
-.stax-word-more {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-  padding-top: 2px;
-}
-
-.stax-encoder-box {
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--surface-subtle);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stax-encoder-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stax-encoder-title {
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.stax-encoder-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stax-encoder-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* Tab 5: Logs */
-.stax-log-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stax-log-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-log-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.stax-log-idx {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-log-contract {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.stax-log-event {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.stax-log-sig {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--faint);
-}
-
-.stax-log-args {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.stax-log-arg {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--surface);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
-.stax-log-arg-k {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.stax-log-arg-v {
-  color: var(--ink);
-  word-break: break-all;
-}
-
-/* Tab 6: WhatsABI Bytecode Decompiler */
-.stax-wabi-pane {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.stax-wabi-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.stax-wabi-banner {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px;
-  border-radius: 10px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-wabi-banner-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stax-wabi-title {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.stax-wabi-size {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.stax-wabi-caps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.stax-wabi-cap {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-wabi-cap[data-active="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.stax-wabi-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.stax-wabi-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--line);
-}
-
-.stax-wabi-mut {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--well);
-  color: var(--muted);
-}
-
-.stax-wabi-ev-tag {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: var(--gold);
-}
-
-.stax-wabi-sig {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink);
-  flex: 1 1 180px;
-  word-break: break-all;
-}
-
-@media (max-width: 960px) {
-  .stax-sim-studio[data-expanded="true"] {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .stax-sim-rail {
-    padding-right: 0;
-    padding-bottom: 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
+  text-align: center;
 }
 
 /* ==========================================================================
-   Responsive Mobile Polish (390px zero horizontal overflow)
+   Responsive Breakpoints (960px & 390px Mobile — Zero Horizontal Overflow)
    ========================================================================== */
+@media (max-width: 960px) {
+  .stax-sim-studio[data-expanded="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "verdict"
+      "main"
+      "rail";
+  }
+  .stax-sim-rail {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
 @media (max-width: 640px) {
   .stax-topbar {
     padding: 0 16px;
+  }
+  .stax-top-bal {
+    display: none;
   }
   .stax-main {
     padding: 0 16px;
@@ -3014,75 +3147,63 @@ button {
     margin-top: max(11vh, 44px);
   }
   .stax-composer-dock[data-docked="bottom"] {
-    padding: 14px 16px 16px;
+    padding: 12px 16px 14px;
   }
   .stax-frame-head {
-    padding: 8px 12px;
-    gap: 5px;
-  }
-  .stax-frame-name {
-    font-size: 14.5px;
-  }
-  .stax-frame-ver {
-    font-size: 11px;
-    padding: 1px 6px;
+    padding: 6px 12px;
+    gap: 6px;
   }
   .stax-frame-head .stax-keyhint,
-  .stax-composer-hints {
+  .stax-composer-hints,
+  .stax-wf-fx,
+  .stax-wf-gasbar {
     display: none;
   }
   .stax-frame-head .stax-text-btn {
     padding: 0 5px;
     height: 28px;
-    font-size: 13px;
-  }
-  .stax-chip-btn {
-    padding: 3px 7px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
   .stax-frame-body {
     padding: 14px 14px 16px;
   }
   .stax-flat-row {
-    grid-template-columns: 72px minmax(0, 1fr) auto;
+    grid-template-columns: 74px minmax(0, 1fr) auto;
     gap: 8px;
   }
   .stax-figure-input,
-  .stax-figure {
+  .stax-figure,
+  .stax-delta-sign {
     font-size: 22px;
     line-height: 28px;
   }
   .stax-approval-sheet {
-    padding: 16px;
+    padding: 14px 16px;
   }
-  .stax-flow-schematic {
-    grid-template-columns: minmax(0, 1fr);
+  .stax-verdict {
+    padding: 12px 14px;
   }
-  .stax-flow-rail {
-    max-width: none;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    padding: 4px 2px;
-  }
-  .stax-flow-arrow {
-    display: none;
+  .stax-verdict-sentence {
+    font-size: 15px;
+    line-height: 22px;
   }
   .stax-wf-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: 40px minmax(0, 1fr) 56px;
+    padding: 0 12px 0 calc(12px + var(--d) * 12px);
   }
-  .stax-wf-row[data-depth="1"] {
-    margin-left: 10px;
+  .stax-ledger {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 0 12px 10px;
   }
-  .stax-wf-row[data-depth="2"],
-  .stax-wf-row[data-depth="3"] {
-    margin-left: 18px;
+  .stax-ledger-colhead > span:nth-child(2),
+  .stax-ledger-colhead > span:nth-child(3),
+  .stax-ledger-num {
+    display: none;
   }
   .stax-param-head,
   .stax-param-tr {
     grid-template-columns: minmax(0, 1fr);
-    gap: 3px;
+    gap: 2px;
   }
   .stax-param-head {
     display: none;

@@ -183,6 +183,7 @@ export interface TraceStorageDiffModel {
   readonly after: string
   readonly decodedBefore: string
   readonly decodedAfter: string
+  readonly frameId?: string
 }
 
 export interface TraceLogModel {
@@ -197,6 +198,7 @@ export interface TraceLogModel {
     readonly value: string
     readonly display?: string
   }>
+  readonly frameId?: string
 }
 
 export interface TraceCallFrameModel {
@@ -210,11 +212,20 @@ export interface TraceCallFrameModel {
   readonly argsPreview: string
   readonly valueEth?: string
   readonly gasUsed: number
+  readonly gasSelf?: number
+  readonly gasStart?: number
   readonly gasSharePct: number
   readonly succeeded: boolean
   readonly revertReason?: string
+  readonly returnData?: string
   readonly sstoreCount: number
   readonly logCount: number
+}
+
+export interface TraceSuggestedFixModel {
+  readonly label: string
+  readonly kind: "gas" | "balance" | "block"
+  readonly value: string
 }
 
 export interface FullSimulationTraceModel {
@@ -227,10 +238,12 @@ export interface FullSimulationTraceModel {
   readonly chainId: number
   readonly succeeded: boolean
   readonly revertReason?: string
+  readonly suggestedFix?: TraceSuggestedFixModel
   readonly gasUsed: string
   readonly gasLimit: string
   readonly gasUsedNum: number
   readonly gasLimitNum: number
+  readonly gasCostEth?: string
   readonly from: string
   readonly fromLabel: string
   readonly to: string
@@ -308,6 +321,11 @@ export const SimulatorWorkbenchSchema = Schema.Struct({
   overridesOpen: Schema.Boolean,
   composerOpen: Schema.Boolean,
   abiStudioOpen: Schema.Boolean,
+  rawMode: Schema.Boolean,
+  showDiffGhosts: Schema.Boolean,
+  activeWhatIf: Schema.String,
+  selectedFrameId: Schema.String,
+  expandedFrameId: Schema.String,
   copiedTag: Schema.String,
   trace: Schema.NullOr(FullSimulationTraceSchema),
   previousTrace: Schema.NullOr(FullSimulationTraceSchema),
@@ -565,9 +583,10 @@ export const HostMsg = UiSchema.TaggedEnum({
     value: Schema.String,
   },
   SelectSimulatorTab: { tab: TraceTabSchema },
-  ToggleSimulatorOverrides: {},
-  ToggleSimulatorComposer: {},
-  ToggleSimulatorAbiStudio: {},
+  SimUi: { op: Schema.String, arg: Schema.optional(Schema.String) },
+  ApplyRevertFix: {},
+  AskAgentAboutTrace: {},
+  SendQuickAgentPrompt: { text: Schema.String },
   ApplySimulatorWhatIf: {
     kind: Schema.Literals(["oog", "whale-5x", "fund-10eth", "next-block", "reset"]),
   },
@@ -806,6 +825,11 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
     overridesOpen: false,
     composerOpen: false,
     abiStudioOpen: false,
+    rawMode: false,
+    showDiffGhosts: true,
+    activeWhatIf: "",
+    selectedFrameId: "call-0",
+    expandedFrameId: "",
     copiedTag: "",
     trace: null,
     previousTrace: null,
@@ -1671,6 +1695,9 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
             decodedPreview: trace.decodedCall,
             whatsAbiPreview: trace.whatsAbi,
             activeTab: "trace" as const,
+            selectedFrameId: trace.callTrace?.[0]?.id ?? "call-0",
+            expandedFrameId: "",
+            activeWhatIf: "",
             overridesOpen: false,
             composerOpen: false,
             errorText: "",
@@ -1713,11 +1740,17 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       )
     }
 
-    case "SelectSimulatorPreset":
+    case "SelectSimulatorPreset": {
+      const nextPreset = makeSimulatorPreset(msg.preset)
       return {
         ...model,
-        simulator: makeSimulatorPreset(msg.preset),
+        simulator: {
+          ...nextPreset,
+          rawMode: model.simulator.rawMode,
+          showDiffGhosts: model.simulator.showDiffGhosts,
+        },
       }
+    }
 
     case "UpdateSimulatorField":
       return {
@@ -1738,32 +1771,123 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         },
       }
 
-    case "ToggleSimulatorOverrides":
-      return {
-        ...model,
-        simulator: {
-          ...model.simulator,
-          overridesOpen: !model.simulator.overridesOpen,
-        },
+    case "SimUi": {
+      const sim = model.simulator
+      const op = msg.op
+      const arg = msg.arg ?? ""
+      if (op === "overrides") return { ...model, simulator: { ...sim, overridesOpen: !sim.overridesOpen } }
+      if (op === "composer") return { ...model, simulator: { ...sim, composerOpen: !sim.composerOpen } }
+      if (op === "abiStudio") return { ...model, simulator: { ...sim, abiStudioOpen: !sim.abiStudioOpen } }
+      if (op === "raw") return { ...model, simulator: { ...sim, rawMode: !sim.rawMode } }
+      if (op === "ghosts") return { ...model, simulator: { ...sim, showDiffGhosts: !sim.showDiffGhosts } }
+      if (op === "select") {
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            activeTab: "trace",
+            selectedFrameId: arg,
+            expandedFrameId: sim.selectedFrameId === arg && sim.expandedFrameId === arg ? "" : arg,
+          },
+        }
       }
+      if (op === "expand") {
+        const targetId = arg || sim.selectedFrameId || sim.trace?.callTrace?.[0]?.id || "call-0"
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            selectedFrameId: targetId,
+            expandedFrameId: sim.expandedFrameId === targetId ? "" : targetId,
+          },
+        }
+      }
+      if (op === "step") {
+        const frames = sim.trace?.callTrace ?? []
+        if (frames.length === 0) return model
+        const delta = Number(arg) || 1
+        const curIdx = Math.max(0, frames.findIndex((f) => f.id === sim.selectedFrameId))
+        const nextFrame = frames[Math.max(0, Math.min(frames.length - 1, curIdx + delta))]
+        return nextFrame ? { ...model, simulator: { ...sim, activeTab: "trace", selectedFrameId: nextFrame.id } } : model
+      }
+      if (op === "error") {
+        const failing = [...(sim.trace?.callTrace ?? [])].reverse().find((f) => !f.succeeded)
+        return failing
+          ? { ...model, simulator: { ...sim, activeTab: "trace", selectedFrameId: failing.id, expandedFrameId: failing.id } }
+          : model
+      }
+      return model
+    }
 
-    case "ToggleSimulatorComposer":
+    case "ApplyRevertFix": {
+      const fix = model.simulator.trace?.suggestedFix
+      if (!fix) return model
+      const sim = model.simulator
+      if (fix.kind === "gas") {
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            gasLimit: fix.value,
+            activeWhatIf: "",
+            errorText: "",
+          },
+        }
+      }
+      if (fix.kind === "balance") {
+        return {
+          ...model,
+          simulator: {
+            ...sim,
+            fromBalanceEth: fix.value,
+            activeWhatIf: "",
+            errorText: "",
+          },
+        }
+      }
       return {
         ...model,
         simulator: {
-          ...model.simulator,
-          composerOpen: !model.simulator.composerOpen,
+          ...sim,
+          blockNumber: fix.value,
+          activeWhatIf: "",
+          errorText: "",
         },
       }
+    }
 
-    case "ToggleSimulatorAbiStudio":
-      return {
-        ...model,
-        simulator: {
-          ...model.simulator,
-          abiStudioOpen: !model.simulator.abiStudioOpen,
+    case "AskAgentAboutTrace": {
+      const trace = model.simulator.trace
+      if (!trace || !model.agentConnected) return model
+      const prompt = [
+        `Inspect my simulation Run #${trace.runNumber} (${trace.succeeded ? "Passed" : `Reverted: ${trace.revertReason ?? "revert"}`}):`,
+        `Target: ${trace.toLabel} (${trace.to}) · ${trace.decodedCall.functionName}() [${trace.decodedCall.selector}]`,
+        `Gas: ${trace.gasUsed} / ${trace.gasLimit} · Value: ${trace.valueEth} ETH · ${trace.storageDiffs.length} storage writes · ${trace.logs.length} logs`,
+        ...(trace.warnings.length > 0 ? [`Warnings: ${trace.warnings.join(" | ")}`] : []),
+        "What risks or edge cases should I check before signing?",
+      ].join("\n")
+      const stream = activeStream(model)
+      const withUser = withActiveStream(
+        {
+          ...model,
+          maximizedFrameId: null,
+          stageRailOpen: false,
+          composerDraft: "",
+          commandPaletteOpen: false,
+          agentTyping: true,
+          agentStreamingId: "",
+          agentStreamingText: "",
         },
-      }
+        [...stream, { id: `u-${stream.length + 1}`, role: "user", text: prompt }],
+      )
+      return withUser
+    }
+
+    case "SendQuickAgentPrompt": {
+      const text = msg.text.trim()
+      if (!text) return model
+      return updateHostModel({ ...model, composerDraft: text }, { _tag: "SubmitComposer" })
+    }
 
     case "ApplySimulatorWhatIf": {
       const sim = model.simulator
@@ -1773,6 +1897,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           simulator: {
             ...sim,
             gasLimit: "30000",
+            activeWhatIf: "oog",
             overridesOpen: true,
             errorText: "",
           },
@@ -1787,6 +1912,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
             ...sim,
             valueEth: nextVal,
             fromBalanceEth: sim.fromBalanceEth || "10",
+            activeWhatIf: "whale-5x",
             overridesOpen: true,
             errorText: "",
           },
@@ -1798,6 +1924,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           simulator: {
             ...sim,
             fromBalanceEth: "10",
+            activeWhatIf: "fund-10eth",
             overridesOpen: true,
             errorText: "",
           },
@@ -1810,6 +1937,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           simulator: {
             ...sim,
             blockNumber: String((Number.isFinite(curBlock) ? curBlock : 25000000) + 1),
+            activeWhatIf: "next-block",
             overridesOpen: true,
             errorText: "",
           },
@@ -1820,6 +1948,8 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         ...model,
         simulator: {
           ...clean,
+          rawMode: sim.rawMode,
+          showDiffGhosts: sim.showDiffGhosts,
           previousTrace: sim.trace,
           overridesOpen: sim.overridesOpen,
         },
@@ -1859,7 +1989,10 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
     case "RequestWhatsAbiExtract":
       return { ...model, simulator: { ...model.simulator, errorText: "" } }
 
-    case "SimulatorTraceReceived":
+    case "SimulatorTraceReceived": {
+      const frames = msg.trace.callTrace ?? []
+      const deepestFail = !msg.trace.succeeded ? [...frames].reverse().find((f) => !f.succeeded) : undefined
+      const defaultSelected = deepestFail?.id ?? frames[0]?.id ?? "call-0"
       return {
         ...model,
         simulator: {
@@ -1868,9 +2001,13 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
           trace: msg.trace,
           decodedPreview: msg.trace.decodedCall,
           whatsAbiPreview: msg.trace.whatsAbi,
+          selectedFrameId: defaultSelected,
+          expandedFrameId: deepestFail ? deepestFail.id : "",
+          activeTab: deepestFail ? "trace" : model.simulator.activeTab,
           errorText: "",
         },
       }
+    }
 
     case "AbiEncodedResult":
       return {

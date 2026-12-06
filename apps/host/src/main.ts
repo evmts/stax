@@ -678,7 +678,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
                 entry: {
                   id: `agent-conn-${Date.now()}`,
                   role: "system",
-                  text: `Connected 2-way to ${data.agent.name}. Ask anything in the composer below.`,
+                  text: `Connected to ${data.agent.name}.`,
                 },
               }),
             )
@@ -963,10 +963,14 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
-    // Escape pops one layer cleanly and restores focus
+    // Escape stops active agent stream or pops one layer cleanly and restores focus
     if (key === "Escape") {
       event.preventDefault()
-      mounted.send(HostMsg.DismissOverlay())
+      if (rootElement.querySelector("[data-stop-agent]")) {
+        mounted.send(HostMsg.RequestStopAgent())
+      } else {
+        mounted.send(HostMsg.DismissOverlay())
+      }
       queueMicrotask(focusComposer)
       return
     }
@@ -1048,6 +1052,74 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         event.preventDefault()
         mounted.send(HostMsg.MoveCommandIndex({ delta: -1 }))
         return
+      }
+    }
+
+    // Simulator Studio keyboard layer: Cmd+Enter anywhere (incl. inputs), bare keys when !inEditable
+    const simStudio = rootElement.querySelector<HTMLElement>(".stax-sim-studio")
+    if (simStudio) {
+      if (mod && key === "Enter") {
+        event.preventDefault()
+        mounted.send(HostMsg.RequestRunSimulator())
+        return
+      }
+      if (!inEditable && !mod && !event.altKey) {
+        const tabKeys: Record<string, "trace" | "tokens" | "storage" | "calldata" | "logs" | "whatsabi"> = {
+          "1": "trace",
+          "2": "tokens",
+          "3": "storage",
+          "4": "calldata",
+          "5": "logs",
+          "6": "whatsabi",
+        }
+        const hitTab = tabKeys[key]
+        if (hitTab) {
+          event.preventDefault()
+          mounted.send(HostMsg.SelectSimulatorTab({ tab: hitTab }))
+          return
+        }
+        if (lower === "j" || key === "ArrowDown") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "step", arg: "1" }))
+          return
+        }
+        if (lower === "k" || key === "ArrowUp") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "step", arg: "-1" }))
+          return
+        }
+        if (key === "Enter" || lower === "l") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "expand" }))
+          return
+        }
+        if (lower === "h") {
+          if (simStudio.querySelector("[data-frame-detail]")) {
+            event.preventDefault()
+            mounted.send(HostMsg.SimUi({ op: "expand" }))
+            return
+          }
+        }
+        if (lower === "e") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "error" }))
+          return
+        }
+        if (lower === "r") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "raw" }))
+          return
+        }
+        if (lower === "d") {
+          event.preventDefault()
+          mounted.send(HostMsg.SimUi({ op: "ghosts" }))
+          return
+        }
+        if (lower === "f" && simStudio.querySelector("[data-apply-revert-fix]")) {
+          event.preventDefault()
+          mounted.send(HostMsg.ApplyRevertFix())
+          return
+        }
       }
     }
 

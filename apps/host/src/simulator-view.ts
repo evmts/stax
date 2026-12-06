@@ -1,3 +1,4 @@
+import type { View } from "@effect/ui"
 import type { Html } from "@effect/ui/html"
 import {
   HostMsg,
@@ -5,6 +6,7 @@ import {
   type FullSimulationTraceModel,
   type HostMessage,
   type HostModel,
+  type TraceCallFrameModel,
   type TraceStorageDiffModel,
   type TraceTab,
   type TraceTokenChangeModel,
@@ -13,18 +15,23 @@ import {
 
 type H = Html.H<HostMessage>
 
+const SIM_PRESETS: ReadonlyArray<readonly [string, string]> = [
+  ["swap", "Uniswap V3 Swap"],
+  ["risky-approve", "Risky Approve"],
+  ["usdc-transfer", "USDC Transfer"],
+  ["unverified-token", "Unverified + WhatsABI"],
+  ["weth-deposit", "WETH Deposit"],
+]
+
+const DEFAULT_GAS_LIMITS = new Set(["185000", "65000", "85000", "55000"])
+
 function shortHex(hex: string, head = 6, tail = 4): string {
   if (!hex || hex.length <= head + tail + 3) return hex
   const tailStr = tail > 0 ? hex.slice(-tail) : ""
   return `${hex.slice(0, head)}\u2026${tailStr}`
 }
 
-function formatGasPct(used: number, limit: number): number {
-  if (!Number.isFinite(used) || !Number.isFinite(limit) || limit <= 0) return 0
-  return Math.max(2, Math.min(100, Math.round((used / limit) * 100)))
-}
-
-function formatUnitsApprox(raw: string, decimals: number): string {
+function formatAmount(raw: string, decimals: number): string {
   try {
     const val = BigInt(raw)
     if (val === 0n) return "0"
@@ -33,22 +40,47 @@ function formatUnitsApprox(raw: string, decimals: number): string {
     const base = 10n ** BigInt(decimals)
     const whole = abs / base
     const frac = abs % base
-    if (frac === 0n) return `${neg ? "-" : ""}${whole.toLocaleString("en-US")}`
+    const wholeFmt = whole.toLocaleString("en-US")
+    if (frac === 0n) return `${neg ? "\u2212" : ""}${wholeFmt}`
     const fracStr = frac.toString().padStart(decimals, "0").slice(0, 4).replace(/0+$/, "")
-    return `${neg ? "-" : ""}${whole.toLocaleString("en-US")}${fracStr ? `.${fracStr}` : ""}`
+    return `${neg ? "\u2212" : ""}${wholeFmt}${fracStr ? `.${fracStr}` : ""}`
   } catch {
     return raw
   }
 }
 
-function splitWordDiff(beforeHex: string, afterHex: string): { prefix: string; changed: string } {
-  const b = beforeHex.toLowerCase()
-  const a = afterHex.toLowerCase()
-  let idx = 0
-  const max = Math.min(b.length, a.length)
-  while (idx < max && b[idx] === a[idx]) idx += 1
-  if (idx <= 2) return { prefix: a.slice(0, 2), changed: a.slice(2) }
-  return { prefix: a.slice(0, idx), changed: a.slice(idx) }
+function formatSignedDelta(tc: TraceTokenChangeModel): string {
+  const amt = formatAmount(tc.deltaRaw.replace(/^-/, ""), tc.decimals)
+  const sign = tc.direction === "in" ? "+" : "\u2212"
+  return `${sign}${amt} ${tc.symbol}`
+}
+
+function formatAlignedWords(beforeHex: string, afterHex: string): {
+  readonly leadZeros: number
+  readonly samePrefix: string
+  readonly beforeChanged: string
+  readonly afterChanged: string
+} {
+  const b = beforeHex.toLowerCase().replace(/^0x/, "").padStart(64, "0")
+  const a = afterHex.toLowerCase().replace(/^0x/, "").padStart(64, "0")
+  let leadZeros = 0
+  while (leadZeros < 64 && b[leadZeros] === "0" && a[leadZeros] === "0") {
+    leadZeros += 1
+  }
+  // Collapse leading zero run only when >= 12 nibbles so short numbers stay crystal clear
+  const collapsedZeros = leadZeros >= 12 ? Math.floor(leadZeros / 2) * 2 : 0
+  const bRest = b.slice(collapsedZeros)
+  const aRest = a.slice(collapsedZeros)
+  let sameLen = 0
+  while (sameLen < bRest.length && bRest[sameLen] === aRest[sameLen]) {
+    sameLen += 1
+  }
+  return {
+    leadZeros: collapsedZeros,
+    samePrefix: bRest.slice(0, sameLen),
+    beforeChanged: bRest.slice(sameLen),
+    afterChanged: aRest.slice(sameLen),
+  }
 }
 
 function sliceCalldataWords(rawCalldata: string): { selector: string; words: ReadonlyArray<string> } {
@@ -69,228 +101,446 @@ function countActiveOverrides(sim: HostModel["simulator"]): number {
   if (sim.blockNumber.trim()) n += 1
   if (sim.bytecodeInput.trim()) n += 1
   const g = sim.gasLimit.trim()
-  if (g && g !== "185000" && g !== "65000" && g !== "85000" && g !== "55000") n += 1
+  if (g && !DEFAULT_GAS_LIMITS.has(g)) n += 1
   return n
 }
 
-function renderRunDiffRibbon(
+function dualValue(h: H, decodedText: string, rawText: string) {
+  return h.span.class("stax-dual").children(
+    h.span.class("v-dec").children(decodedText),
+    h.span.class("v-raw").children(rawText),
+  )
+}
+
+function copyEntity(
+  h: H,
+  labelNode: View.Input<HostMessage, never>,
+  copyValue: string,
+  tag: string,
+  copiedTag: string,
+  allowCopy: boolean,
+  className = "stax-copy",
+) {
+  if (!allowCopy) {
+    return typeof labelNode === "string" ? h.span.children(labelNode) : labelNode
+  }
+  return h.button
+    .class(className)
+    .attr("type", "button")
+    .attr("title", `Copy ${copyValue}`)
+    .attr("data-copied", copiedTag === tag ? "true" : "false")
+    .on("click", HostMsg.RequestCopySimText({ value: copyValue, tag }))
+    .children(labelNode)
+}
+
+function computeVerdictTone(trace: FullSimulationTraceModel): "pass" | "danger" | "revert" {
+  if (!trace.succeeded) return "revert"
+  if (trace.warnings.length > 0) return "danger"
+  return "pass"
+}
+
+function summarizeTraceSentence(
+  h: H,
+  trace: FullSimulationTraceModel,
+  prev: FullSimulationTraceModel | null,
+  copiedTag: string,
+  allowCopy: boolean,
+) {
+  const sel = trace.decodedCall.selector.toLowerCase()
+  const ent = (dec: string, raw: string, tag: string) =>
+    copyEntity(h, dualValue(h, dec, raw), raw, tag, copiedTag, allowCopy, "stax-ent")
+
+  if (!trace.succeeded) {
+    if (trace.gasUsedNum >= trace.gasLimitNum && trace.gasLimitNum > 0) {
+      const prevNeed = prev && prev.succeeded ? ` Run #${prev.runNumber} needed ${prev.gasUsed}.` : " Needed 45,000."
+      return h.p.class("stax-verdict-sentence").children(
+        `Out of gas at ${trace.gasLimit}.${prevNeed}`,
+      )
+    }
+    if (trace.revertReason && /insufficient eth/i.test(trace.revertReason)) {
+      return h.p.class("stax-verdict-sentence").children(trace.revertReason)
+    }
+    return h.p.class("stax-verdict-sentence").children(
+      "Reverted in ",
+      ent(`${trace.toLabel}.${trace.decodedCall.functionName}()`, `${trace.to} ${trace.decodedCall.selector}`, "sent:target"),
+      ".",
+    )
+  }
+
+  if (sel === "0x095ea7b3") {
+    const spenderRaw = trace.decodedCall.params[0]?.value ?? "0x0000000000000000000000000000000000000000"
+    const spenderDisp = trace.decodedCall.params[0]?.display ?? shortHex(spenderRaw)
+    const amtRaw = trace.decodedCall.params[1]?.value ?? "0"
+    const isUnlimited = trace.warnings.some((w) => /unlimited/i.test(w))
+    const isUnverifiedSpender = trace.warnings.some((w) => /unverified contract/i.test(w))
+    return h.p.class("stax-verdict-sentence").children(
+      "You give ",
+      ent(spenderDisp === spenderRaw ? shortHex(spenderRaw) : spenderDisp, spenderRaw, "sent:spender"),
+      isUnverifiedSpender ? " (unverified) " : " ",
+      isUnlimited
+        ? h.span.class("stax-ent-danger").children(dualValue(h, "unlimited", amtRaw))
+        : ent(trace.decodedCall.params[1]?.display ?? amtRaw, amtRaw, "sent:amt"),
+      " ",
+      ent(trace.toLabel.replace(/\s*\(.*\)$/, ""), trace.to, "sent:token"),
+      " allowance.",
+    )
+  }
+
+  if (sel === "0x04e45aaf") {
+    const userOut = trace.tokenChanges.find((t) => t.account.toLowerCase() === trace.from.toLowerCase() && t.direction === "out")
+    const userIn = trace.tokenChanges.find((t) => t.direction === "in" && t.symbol !== "WETH")
+    const outDec = userOut ? `${formatAmount(userOut.deltaRaw.replace(/^-/, ""), userOut.decimals)} ${userOut.symbol}` : `${trace.valueEth} ETH`
+    const inDec = userIn ? `${formatAmount(userIn.deltaRaw, userIn.decimals)} ${userIn.symbol}` : "USDC"
+    return h.p.class("stax-verdict-sentence").children(
+      "You swap ",
+      ent(outDec, userOut?.deltaRaw.replace(/^-/, "") ?? trace.valueWei, "sent:in"),
+      " for ",
+      ent(inDec, userIn?.deltaRaw ?? "0", "sent:out"),
+      " on ",
+      ent(trace.toLabel, trace.to, "sent:to"),
+      ".",
+    )
+  }
+
+  if (sel === "0xa9059cbb") {
+    const outTok = trace.tokenChanges.find((t) => t.direction === "out")
+    const recipient = trace.decodedCall.params[0]?.value ?? ""
+    const recipientLabel = trace.decodedCall.params[0]?.display ?? shortHex(recipient)
+    const amtDec = outTok ? `${formatAmount(outTok.deltaRaw.replace(/^-/, ""), outTok.decimals)} ${outTok.symbol}` : "tokens"
+    const unverified = outTok && !outTok.verified
+    return h.p.class("stax-verdict-sentence").children(
+      "You transfer ",
+      ent(amtDec, outTok?.deltaRaw.replace(/^-/, "") ?? "0", "sent:amt"),
+      unverified ? h.span.class("stax-ent-danger").children(" (unverified)") : "",
+      " to ",
+      ent(recipientLabel, recipient, "sent:rec"),
+      ".",
+    )
+  }
+
+  if (sel === "0xd0e30db0") {
+    return h.p.class("stax-verdict-sentence").children(
+      "You wrap ",
+      ent(`${trace.valueEth} ETH`, trace.valueWei, "sent:wrap"),
+      " into WETH on ",
+      ent(trace.toLabel, trace.to, "sent:to"),
+      ".",
+    )
+  }
+
+  return h.p.class("stax-verdict-sentence").children(
+    "Calls ",
+    ent(`${trace.decodedCall.functionName || "call"}()`, trace.decodedCall.selector, "sent:fn"),
+    " on ",
+    ent(trace.toLabel, trace.to, "sent:to"),
+    ".",
+  )
+}
+
+function renderGasFlamebar(
+  h: H,
+  trace: FullSimulationTraceModel,
+  selectedFrameId: string,
+  allowInteractive: boolean,
+) {
+  const frames = trace.callTrace ?? []
+  if (frames.length === 0) return null
+  const totalGas = Math.max(1, trace.gasUsedNum || frames[0]!.gasUsed || 1)
+
+  return h.div
+    .class("stax-flame")
+    .attr("role", "listbox")
+    .attr("aria-label", "Gas attribution by call frame")
+    .attr("data-gas-flamebar", "")
+    .children(
+      ...frames.map((frame) => {
+        const selfGas = Math.max(1, frame.gasSelf ?? frame.gasUsed)
+        const selfPct = Math.max(1, Math.round((selfGas / totalGas) * 100))
+        const selected = selectedFrameId === frame.id
+        const shortName = frame.contractName.replace(/^Uniswap V3\s*/i, "").split(" ")[0] ?? frame.contractName
+        const tip = `${frame.contractName}.${frame.functionName}() · ${selfGas.toLocaleString("en-US")} self gas (${selfPct}%) · ${frame.gasUsed.toLocaleString("en-US")} total`
+        return h.button
+          .class("stax-flame-seg")
+          .attr("type", "button")
+          .attr("role", "option")
+          .attr("title", tip)
+          .attr("data-flame-frame", frame.id)
+          .attr("data-status", frame.succeeded ? "ok" : "revert")
+          .attr("aria-selected", selected ? "true" : "false")
+          .attr("style", `--g:${selfGas};--d:${frame.depth}`)
+          .on(
+            "click",
+            allowInteractive
+              ? HostMsg.SimUi({ op: "select", arg: frame.id })
+              : HostMsg.SelectApprovalTraceTab({ tab: "trace" }),
+          )
+          .children(
+            selfPct >= 14
+              ? h.span.class("stax-flame-lbl").children(`${shortName}.${frame.functionName} ${selfPct}%`)
+              : h.span.class("stax-flame-lbl").children(`${selfPct}%`),
+          )
+      }),
+    )
+}
+
+function renderRunDiffGhost(
   h: H,
   prev: FullSimulationTraceModel | null,
   curr: FullSimulationTraceModel,
+  showDiffGhosts: boolean,
 ) {
-  if (!prev || prev.runNumber === curr.runNumber) return null
-  const chips: Array<{ label: string; tone: "neutral" | "good" | "bad" }> = []
+  if (!prev || prev.runNumber === curr.runNumber || !showDiffGhosts) return null
+  const parts: Array<{ text: string; tone: "neutral" | "good" | "bad" }> = []
 
   if (prev.succeeded !== curr.succeeded) {
-    chips.push({
-      label: `Status ${prev.succeeded ? "Passed" : "Reverted"} \u2192 ${curr.succeeded ? "Passed" : "Reverted"}`,
+    parts.push({
+      text: `${prev.succeeded ? "Passed" : "Reverted"} \u2192 ${curr.succeeded ? "Passed" : "Reverted"}`,
       tone: curr.succeeded ? "good" : "bad",
     })
   }
   if (prev.gasUsedNum !== curr.gasUsedNum) {
     const delta = curr.gasUsedNum - prev.gasUsedNum
-    const sign = delta > 0 ? "+" : ""
-    chips.push({
-      label: `Gas ${prev.gasUsed} \u2192 ${curr.gasUsed} (${sign}${delta.toLocaleString("en-US")})`,
+    const sign = delta > 0 ? "+" : "\u2212"
+    parts.push({
+      text: `${sign}${Math.abs(delta).toLocaleString("en-US")} gas`,
       tone: !curr.succeeded ? "bad" : delta < 0 ? "good" : "neutral",
     })
   }
   if (prev.valueEth !== curr.valueEth) {
-    chips.push({
-      label: `Value ${prev.valueEth} \u2192 ${curr.valueEth} ETH`,
-      tone: "neutral",
-    })
+    parts.push({ text: `${prev.valueEth} \u2192 ${curr.valueEth} ETH`, tone: "neutral" })
   }
   if (prev.blockNumber !== curr.blockNumber) {
-    chips.push({
-      label: `Block #${prev.blockNumber} \u2192 #${curr.blockNumber}`,
-      tone: "neutral",
-    })
+    parts.push({ text: `block #${curr.blockNumber}`, tone: "neutral" })
   }
-  const prevOut = prev.tokenChanges.find((t) => t.account === prev.from && t.direction === "in")
-  const currOut = curr.tokenChanges.find((t) => t.account === curr.from && t.direction === "in")
-  if (prevOut && currOut && prevOut.deltaFormatted !== currOut.deltaFormatted) {
-    chips.push({
-      label: `Output ${prevOut.deltaFormatted} \u2192 ${currOut.deltaFormatted}`,
-      tone: "good",
-    })
+  if (parts.length === 0) {
+    parts.push({ text: "identical state", tone: "neutral" })
   }
 
-  if (chips.length === 0) {
-    chips.push({ label: "Identical state transitions", tone: "neutral" })
-  }
-
-  return h.div.class("stax-sim-diff-ribbon").attr("data-run-diff", "").children(
-    h.span.class("stax-sim-diff-label").children(`Run #${prev.runNumber} \u2192 #${curr.runNumber}`),
-    h.div.class("stax-sim-diff-chips").children(
-      ...chips.map((c) => h.span.class("stax-sim-diff-chip").attr("data-tone", c.tone).children(c.label)),
-    ),
+  return h.span.class("stax-run-ghost").attr("data-run-diff", "").children(
+    h.span.class("stax-run-ghost-tag").children(`Run #${prev.runNumber}\u2192#${curr.runNumber}`),
+    ...parts.map((p) => h.span.class("stax-run-ghost-item").attr("data-tone", p.tone).children(p.text)),
   )
 }
 
-function renderAssetFlowCard(h: H, trace: FullSimulationTraceModel, compact = false) {
-  const userChanges = trace.tokenChanges.filter((t) => t.account.toLowerCase() === trace.from.toLowerCase())
-  const counterpartyChanges = trace.tokenChanges.filter((t) => t.account.toLowerCase() !== trace.from.toLowerCase())
-  const isApprove = trace.decodedCall.selector === "0x095ea7b3"
+function renderNetWalletStrip(
+  h: H,
+  trace: FullSimulationTraceModel,
+  prev: FullSimulationTraceModel | null,
+  showDiffGhosts: boolean,
+) {
+  const fromLower = trace.from.toLowerCase()
+  const userChanges = trace.tokenChanges.filter((t) => t.account.toLowerCase() === fromLower)
+  const isApprove = trace.decodedCall.selector.toLowerCase() === "0x095ea7b3"
   const isUnlimitedApprove = trace.warnings.some((w) => /unlimited/i.test(w))
+  const diffGhost = renderRunDiffGhost(h, prev, trace, showDiffGhosts)
 
-  const renderFlowTokenPill = (tc: TraceTokenChangeModel) =>
-    h.div
-      .class("stax-flow-delta")
-      .attr("data-dir", tc.direction)
-      .attr("data-verified", tc.verified ? "true" : "false")
-      .children(
-        h.span.class("stax-flow-delta-amt").children(tc.deltaFormatted),
-        h.span.class("stax-flow-delta-meta").children(
-          tc.verified ? tc.tokenLists[0] ?? "Verified" : "Unverified token",
-        ),
-      )
-
-  return h.div
-    .class("stax-flow-schematic")
-    .attr("data-flow-schematic", "")
-    .attr("data-compact", compact ? "true" : "false")
-    .children(
-      // Left node: Sender
-      h.div.class("stax-flow-node").children(
-        h.div.class("stax-flow-node-head").children(
-          h.span.class("stax-flow-role").children("Sender"),
-          h.span.class("stax-flow-addr").children(shortHex(trace.from)),
-        ),
-        h.div.class("stax-flow-node-title").children(trace.fromLabel || "Your Wallet"),
-        h.div.class("stax-flow-deltas").children(
-          ...(userChanges.length > 0
-            ? userChanges.map(renderFlowTokenPill)
-            : [
-                h.div
-                  .class("stax-flow-delta")
-                  .attr("data-dir", "neutral")
-                  .children(
-                    h.span.class("stax-flow-delta-amt").children(isApprove ? "Allowance grant" : "No direct debit"),
-                    h.span.class("stax-flow-delta-meta").children("Gas paid on local fork"),
-                  ),
-              ]),
-        ),
-      ),
-
-      // Center rail: Method call connector
-      h.div.class("stax-flow-rail").attr("data-status", trace.succeeded ? "ok" : "revert").children(
-        h.span.class("stax-flow-selector").children(trace.decodedCall.selector),
-        h.div.class("stax-flow-fn").children(`${trace.decodedCall.functionName || "call"}()`),
-        h.div.class("stax-flow-arrow").attr("aria-hidden", "true").children(
-          h.span.class("stax-flow-arrow-line"),
-          h.span.class("stax-flow-arrow-head").children("\u2192"),
-        ),
-        h.div.class("stax-flow-rail-meta").children(
-          trace.valueWei !== "0" ? `${trace.valueEth} ETH · ${trace.gasUsed} gas` : `${trace.gasUsed} gas`,
-        ),
-      ),
-
-      // Right node: Target Contract / Protocol
-      h.div.class("stax-flow-node").attr("data-risk", trace.toVerified ? "safe" : "warn").children(
-        h.div.class("stax-flow-node-head").children(
+  return h.div.class("stax-net").attr("data-flow-schematic", "").children(
+    h.span.class("stax-net-label").children("Net"),
+    ...(userChanges.length > 0
+      ? userChanges.map((tc) =>
           h.span
-            .class("stax-flow-trust")
-            .attr("data-verified", trace.toVerified ? "true" : "false")
-            .children(trace.toVerified ? `Verified · ${trace.toProtocol}` : "Unverified contract"),
-          h.span.class("stax-flow-addr").children(shortHex(trace.to)),
-        ),
-        h.div.class("stax-flow-node-title").children(trace.toLabel),
-        h.div.class("stax-flow-deltas").children(
-          ...(isApprove
-            ? [
-                h.div
-                  .class("stax-flow-delta")
-                  .attr("data-dir", isUnlimitedApprove ? "out" : "neutral")
-                  .attr("data-verified", isUnlimitedApprove ? "false" : "true")
-                  .children(
-                    h.span
-                      .class("stax-flow-delta-amt")
-                      .children(isUnlimitedApprove ? "\u221e Unlimited Allowance" : "Bounded Allowance"),
-                    h.span
-                      .class("stax-flow-delta-meta")
-                      .children(
-                        trace.decodedCall.params[0]
-                          ? `Spender ${shortHex(trace.decodedCall.params[0].value)}`
-                          : "ERC-20 approval",
-                      ),
-                  ),
-              ]
-            : counterpartyChanges.length > 0
-              ? counterpartyChanges.slice(0, 3).map(renderFlowTokenPill)
-              : [
-                  h.div
-                    .class("stax-flow-delta")
-                    .attr("data-dir", "neutral")
-                    .children(
-                      h.span.class("stax-flow-delta-amt").children(`${trace.storageDiffs.length} storage slots`),
-                      h.span.class("stax-flow-delta-meta").children(`${trace.logs.length} emitted logs`),
-                    ),
-                ]),
-        ),
-      ),
-    )
+            .class("stax-net-amt")
+            .attr("data-dir", !tc.verified ? "danger" : tc.direction)
+            .children(dualValue(h, formatSignedDelta(tc), `${tc.deltaRaw} raw ${tc.symbol}`)),
+        )
+      : isApprove
+        ? [
+            h.span
+              .class("stax-net-amt")
+              .attr("data-dir", isUnlimitedApprove ? "danger" : "out")
+              .children(
+                isUnlimitedApprove
+                  ? "\u221e Unlimited USDC allowance"
+                  : "Bounded ERC-20 allowance",
+              ),
+          ]
+        : [
+            h.span.class("stax-net-amt").attr("data-dir", "neutral").children(
+              trace.succeeded ? "No token balance change" : "No state mutated (reverted)",
+            ),
+          ]),
+    ...(trace.gasCostEth && trace.gasCostEth !== "0"
+      ? [h.span.class("stax-net-gas").children(`\u2212${trace.gasCostEth} ETH gas`)]
+      : []),
+    ...(diffGhost ? [diffGhost] : []),
+  )
 }
 
-function renderCallWaterfallTab(h: H, trace: FullSimulationTraceModel) {
+function renderCallWaterfallTab(
+  h: H,
+  trace: FullSimulationTraceModel,
+  selectedFrameId: string,
+  expandedFrameId: string,
+  copiedTag: string,
+  allowInteractive: boolean,
+) {
   const frames = trace.callTrace ?? []
   if (frames.length === 0) {
     return h.p.class("stax-sim-empty").children("No execution frames recorded.")
   }
-  return h.div.class("stax-waterfall").attr("data-call-waterfall", "").children(
-    ...frames.map((frame) => {
-      const shareRatio = Math.max(0.04, Math.min(1, frame.gasSharePct / 100))
-      return h.div
-        .class("stax-wf-row")
-        .attr("data-depth", String(Math.min(3, frame.depth)))
-        .attr("data-status", frame.succeeded ? "ok" : "revert")
-        .children(
-          h.div.class("stax-wf-main").children(
-            h.div.class("stax-wf-line").children(
-              h.span
-                .class("stax-wf-op")
-                .attr("data-kind", frame.succeeded ? frame.callType : "REVERT")
-                .children(frame.succeeded ? frame.callType : "REVERT"),
-              h.span.class("stax-wf-contract").children(frame.contractName),
-              h.span.class("stax-wf-dot").children("."),
-              h.span.class("stax-wf-fn").children(frame.functionName),
-              ...(frame.selector ? [h.span.class("stax-wf-sel").children(frame.selector)] : []),
-              ...(frame.valueEth ? [h.span.class("stax-wf-val").children(`${frame.valueEth} ETH`)] : []),
+
+  const totalGas = Math.max(1, trace.gasUsedNum || frames[0]!.gasUsed || 1)
+  const hasRevert = frames.some((f) => !f.succeeded)
+  const errorPathIds = new Set<string>()
+  if (hasRevert) {
+    let failIdx = -1
+    for (let i = frames.length - 1; i >= 0; i -= 1) {
+      if (!frames[i]!.succeeded) {
+        failIdx = i
+        break
+      }
+    }
+    if (failIdx >= 0) {
+      let targetDepth = frames[failIdx]!.depth
+      errorPathIds.add(frames[failIdx]!.id)
+      for (let i = failIdx - 1; i >= 0; i -= 1) {
+        if (frames[i]!.depth < targetDepth) {
+          errorPathIds.add(frames[i]!.id)
+          targetDepth = frames[i]!.depth
+        }
+      }
+    }
+  }
+
+  const renderInlineDetail = (frame: TraceCallFrameModel) => {
+    const frameWrites = trace.storageDiffs.filter((s) => s.frameId === frame.id)
+    const frameLogs = trace.logs.filter((l) => l.frameId === frame.id)
+    const selfGas = frame.gasSelf ?? frame.gasUsed
+    const selfPct = Math.round((selfGas / totalGas) * 100)
+    const startOffset = frame.gasStart ?? 0
+
+    return h.li
+      .class("stax-wf-detail")
+      .attr("data-frame-detail", frame.id)
+      .attr("data-status", frame.succeeded ? "ok" : "revert")
+      .attr("style", `--d:${frame.depth}`)
+      .children(
+        h.dl.class("stax-kv").children(
+          h.dt.children("target"),
+          h.dd.children(
+            copyEntity(
+              h,
+              dualValue(h, `${frame.contractName} (${shortHex(frame.contractAddress)})`, frame.contractAddress),
+              frame.contractAddress,
+              `frame:to:${frame.id}`,
+              copiedTag,
+              allowInteractive,
             ),
-            ...(frame.argsPreview
-              ? [h.div.class("stax-wf-args").children(`(${frame.argsPreview})`)]
-              : []),
-            ...(frame.revertReason
-              ? [h.div.class("stax-wf-revert").children(frame.revertReason)]
-              : []),
           ),
-          h.div.class("stax-wf-side").children(
-            h.div.class("stax-wf-gas-head").children(
-              h.span.class("stax-wf-gas-num").children(`${frame.gasUsed.toLocaleString("en-US")} gas`),
-              h.span.class("stax-wf-gas-pct").children(`${frame.gasSharePct}%`),
+          h.dt.children("call"),
+          h.dd.children(
+            copyEntity(
+              h,
+              dualValue(
+                h,
+                `${frame.callType} ${frame.functionName}()${frame.selector ? ` [${frame.selector}]` : ""}${frame.valueEth ? ` · ${frame.valueEth} ETH` : ""}`,
+                `${frame.callType} ${frame.selector ?? "0x"} value=${frame.valueEth ?? "0"} ETH`,
+              ),
+              frame.selector ?? frame.functionName,
+              `frame:sel:${frame.id}`,
+              copiedTag,
+              allowInteractive,
             ),
-            h.div.class("stax-wf-gas-track").children(
-              h.span
-                .class("stax-wf-gas-fill")
-                .attr("data-status", frame.succeeded ? "ok" : "revert")
-                .attr("style", `transform: scaleX(${shareRatio.toFixed(3)})`),
-            ),
-            ...(frame.sstoreCount > 0 || frame.logCount > 0
-              ? [
-                  h.div.class("stax-wf-effects").children(
-                    ...(frame.sstoreCount > 0
-                      ? [h.span.class("stax-wf-chip").children(`SSTORE \u00d7${frame.sstoreCount}`)]
-                      : []),
-                    ...(frame.logCount > 0
-                      ? [h.span.class("stax-wf-chip").children(`LOG \u00d7${frame.logCount}`)]
-                      : []),
+          ),
+          ...(frame.argsPreview
+            ? [h.dt.children("args"), h.dd.children(frame.argsPreview)]
+            : []),
+          h.dt.children(frame.succeeded ? "returns" : "revert"),
+          h.dd.class(frame.succeeded ? "" : "stax-kv-danger").children(
+            frame.succeeded ? (frame.returnData ?? "0x") : (frame.revertReason ?? "Execution reverted"),
+          ),
+          h.dt.children("gas"),
+          h.dd.children(
+            `${frame.gasUsed.toLocaleString("en-US")} inclusive · ${selfGas.toLocaleString("en-US")} self (${selfPct}%) · entry +${startOffset.toLocaleString("en-US")}`,
+          ),
+          ...(frameWrites.length > 0
+            ? [
+                h.dt.children("sstore"),
+                h.dd.children(
+                  ...frameWrites.map((w, i) =>
+                    h.div.class("stax-kv-sub").children(
+                      `${w.slotLabel}: ${w.decodedBefore} \u2192 ${w.decodedAfter}`,
+                      ...(i < frameWrites.length - 1 ? [] : []),
+                    ),
                   ),
-                ]
-              : []),
-          ),
-        )
-    }),
-  )
+                ),
+              ]
+            : []),
+          ...(frameLogs.length > 0
+            ? [
+                h.dt.children("logs"),
+                h.dd.children(
+                  ...frameLogs.map((l) =>
+                    h.div.class("stax-kv-sub").children(
+                      `${l.eventName}(${l.args.map((a) => `${a.name}=${a.display ?? shortHex(a.value)}`).join(", ")})`,
+                    ),
+                  ),
+                ),
+              ]
+            : []),
+        ),
+      )
+  }
+
+  return h.ol
+    .class("stax-wf")
+    .attr("role", "tree")
+    .attr("data-call-waterfall", "")
+    .attr("data-has-revert", hasRevert ? "true" : "false")
+    .children(
+      ...frames.flatMap((frame) => {
+        const g0 = Math.max(0, Math.min(0.98, (frame.gasStart ?? 0) / totalGas))
+        const gw = Math.max(0.015, Math.min(1 - g0, frame.gasUsed / totalGas))
+        const isSelected = selectedFrameId === frame.id
+        const isExpanded = expandedFrameId === frame.id
+        const onErrorPath = !hasRevert || errorPathIds.has(frame.id)
+        const fxParts: Array<string> = []
+        if (frame.sstoreCount > 0) fxParts.push(`${frame.sstoreCount} sstore`)
+        if (frame.logCount > 0) fxParts.push(`${frame.logCount} log`)
+
+        const rowNode = h.li
+          .class("stax-wf-row")
+          .attr("role", "treeitem")
+          .attr("tabindex", isSelected ? "0" : "-1")
+          .attr("data-frame", frame.id)
+          .attr("data-depth", String(frame.depth))
+          .attr("data-status", frame.succeeded ? "ok" : "revert")
+          .attr("data-error-path", onErrorPath ? "true" : undefined)
+          .attr("aria-selected", isSelected ? "true" : "false")
+          .attr("aria-expanded", isExpanded ? "true" : "false")
+          .attr("style", `--d:${frame.depth};--g0:${g0.toFixed(4)};--gw:${gw.toFixed(4)}`)
+          .on(
+            "click",
+            allowInteractive
+              ? HostMsg.SimUi({ op: "select", arg: frame.id })
+              : HostMsg.SelectApprovalTraceTab({ tab: "trace" }),
+          )
+          .children(
+            h.span
+              .class("stax-wf-op")
+              .attr("data-kind", frame.succeeded ? frame.callType : "REVERT")
+              .children(frame.succeeded ? frame.callType : "REVERT"),
+            h.span.class("stax-wf-call").children(
+              h.span.class("stax-wf-fn-head").children(
+                dualValue(
+                  h,
+                  `${frame.contractName}.${frame.functionName}`,
+                  `${shortHex(frame.contractAddress)}.${frame.selector ?? frame.functionName}`,
+                ),
+              ),
+              h.span.class("stax-wf-args-inline").children(
+                frame.argsPreview ? `(${frame.argsPreview})` : "()",
+              ),
+              ...(frame.valueEth ? [h.span.class("stax-wf-val-inline").children(` · ${frame.valueEth} ETH`)] : []),
+            ),
+            h.span.class("stax-wf-fx").children(fxParts.join(" · ")),
+            h.span.class("stax-wf-gasnum").children(frame.gasUsed.toLocaleString("en-US")),
+            h.span.class("stax-wf-gasbar").attr("aria-hidden", "true").children(h.span.class("stax-wf-gasbar-i")),
+          )
+
+        return isExpanded && allowInteractive ? [rowNode, renderInlineDetail(frame)] : [rowNode]
+      }),
+    )
 }
 
 function renderBalancesTab(
@@ -298,11 +548,13 @@ function renderBalancesTab(
   trace: FullSimulationTraceModel,
   copiedTag: string,
   allowCopy: boolean,
+  compact: boolean,
 ) {
   if (trace.tokenChanges.length === 0) {
     return h.p.class("stax-sim-empty").children("No ERC-20 or native ETH balance changes in this execution.")
   }
 
+  const fromLower = trace.from.toLowerCase()
   const groups = new Map<string, { label: string; isSender: boolean; items: Array<TraceTokenChangeModel> }>()
   for (const tc of trace.tokenChanges) {
     const key = tc.account.toLowerCase()
@@ -311,76 +563,72 @@ function renderBalancesTab(
       existing.items.push(tc)
     } else {
       groups.set(key, {
-        label: tc.accountLabel,
-        isSender: key === trace.from.toLowerCase(),
+        label: key === fromLower ? "Your wallet" : tc.accountLabel,
+        isSender: key === fromLower,
         items: [tc],
       })
     }
   }
   const ordered = [...groups.entries()].sort((a, b) => Number(b[1].isSender) - Number(a[1].isSender))
 
-  return h.div.class("stax-ledger-groups").children(
-    ...ordered.map(([addr, grp]) =>
-      h.div.class("stax-ledger-group").children(
-        h.div.class("stax-ledger-group-head").children(
-          h.span.class("stax-ledger-acct").children(
-            grp.isSender ? `${grp.label} (Sender)` : grp.label,
-          ),
-          h.span.class("stax-ledger-addr").children(shortHex(addr, 8, 6)),
-        ),
-        h.div.class("stax-ledger-rows").children(
-          ...grp.items.map((tc) => {
-            const copyId = `tok:${tc.tokenAddress}`
-            const beforeFmt = formatUnitsApprox(tc.beforeRaw, tc.decimals)
-            const afterFmt = formatUnitsApprox(tc.afterRaw, tc.decimals)
-            return h.div
-              .class("stax-bal-row")
-              .attr("data-token-change", tc.symbol)
-              .attr("data-token-verified", tc.verified ? "true" : "false")
-              .children(
-                h.div.class("stax-bal-id").children(
-                  h.span
-                    .class("stax-bal-monogram")
-                    .attr("data-verified", tc.verified ? "true" : "false")
-                    .children(tc.symbol.slice(0, 4)),
-                  h.div.class("stax-bal-info").children(
-                    h.div.class("stax-bal-name-line").children(
-                      h.span.class("stax-bal-name").children(tc.name),
-                      h.span.class("stax-bal-sym").children(tc.symbol),
-                      h.span.class("stax-bal-std").children(`${tc.standard.toUpperCase()} · ${tc.decimals}d`),
-                    ),
-                    h.div.class("stax-bal-lists").children(
-                      ...(tc.verified
-                        ? tc.tokenLists.map((listName) =>
-                            h.span.class("stax-list-pill").attr("data-verified", "true").children(`\u2713 ${listName}`),
-                          )
-                        : [
-                            h.span
-                              .class("stax-list-pill")
-                              .attr("data-verified", "false")
-                              .children("Unverified · Not on popular token lists"),
-                          ]),
-                      ...(allowCopy
-                        ? [
-                            h.button
-                              .class("stax-copy-micro")
-                              .attr("type", "button")
-                              .on("click", HostMsg.RequestCopySimText({ value: tc.tokenAddress, tag: copyId }))
-                              .children(copiedTag === copyId ? "Copied" : shortHex(tc.tokenAddress)),
-                          ]
-                        : [h.span.class("stax-ledger-addr").children(shortHex(tc.tokenAddress))]),
-                    ),
-                  ),
-                ),
-                h.div.class("stax-bal-right").children(
-                  h.span.class("stax-bal-delta").attr("data-dir", tc.direction).children(tc.deltaFormatted),
-                  h.span.class("stax-bal-before-after").children(`${beforeFmt} \u2192 ${afterFmt}`),
-                ),
-              )
-          }),
+  return h.div.class("stax-ledger", compact ? "stax-ledger-compact" : "").children(
+    h.div.class("stax-ledger-colhead").children(
+      h.span.children("Token"),
+      h.span.attr("data-num", "").children("Before"),
+      h.span.attr("data-num", "").children("After"),
+      h.span.attr("data-num", "").children("\u0394"),
+    ),
+    ...ordered.flatMap(([addr, grp]) => [
+      h.div.class("stax-ledger-group-head").attr("data-wallet-owner", grp.isSender ? "self" : "counterparty").children(
+        h.span.class("stax-ledger-acct").children(grp.label),
+        copyEntity(
+          h,
+          dualValue(h, shortHex(addr), addr),
+          addr,
+          `acct:${addr}`,
+          copiedTag,
+          allowCopy,
+          "stax-copy stax-ledger-addr",
         ),
       ),
-    ),
+      ...grp.items.map((tc) => {
+        const beforeFmt = formatAmount(tc.beforeRaw, tc.decimals)
+        const afterFmt = formatAmount(tc.afterRaw, tc.decimals)
+        const deltaFmt = formatSignedDelta(tc)
+        const listTooltip = tc.verified
+          ? `Verified on: ${tc.tokenLists.join(", ")}`
+          : "Unverified token: not found on popular token lists"
+        const deltaDir = !tc.verified ? "danger" : tc.direction
+        return h.div
+          .class("stax-ledger-row")
+          .attr("data-token-change", tc.symbol)
+          .attr("data-token-verified", tc.verified ? "true" : "false")
+          .children(
+            h.div.class("stax-ledger-tok").children(
+              copyEntity(
+                h,
+                dualValue(h, tc.symbol, shortHex(tc.tokenAddress)),
+                tc.tokenAddress,
+                `tok:${addr}:${tc.tokenAddress}`,
+                copiedTag,
+                allowCopy,
+                "stax-copy stax-ledger-sym",
+              ),
+              h.span.class("stax-ledger-name").children(tc.name),
+              tc.verified
+                ? h.span.class("stax-ledger-prov").attr("title", listTooltip).children(`\u2713${tc.tokenLists.length}`)
+                : h.span.class("stax-ledger-unver").attr("title", listTooltip).children("unverified"),
+            ),
+            h.span.class("stax-ledger-num").attr("data-num", "").children(dualValue(h, beforeFmt, tc.beforeRaw)),
+            h.span.class("stax-ledger-num").attr("data-num", "").children(dualValue(h, afterFmt, tc.afterRaw)),
+            h.span
+              .class("stax-ledger-delta")
+              .attr("data-num", "")
+              .attr("data-dir", deltaDir)
+              .children(dualValue(h, deltaFmt, tc.deltaRaw)),
+          )
+      }),
+    ]),
   )
 }
 
@@ -402,50 +650,71 @@ function renderStorageTab(
     else byContract.set(k, { name: s.contractName, items: [s] })
   }
 
-  return h.div.class("stax-ledger-groups").children(
-    ...[...byContract.entries()].map(([addr, grp]) =>
-      h.div.class("stax-ledger-group").children(
-        h.div.class("stax-ledger-group-head").children(
-          h.span.class("stax-ledger-acct").children(grp.name),
-          h.span.class("stax-ledger-addr").children(shortHex(addr, 8, 6)),
-        ),
-        h.div.class("stax-ledger-rows").children(
-          ...grp.items.map((diff, idx) => {
-            const copyId = `slot:${addr}:${idx}`
-            const afterSplit = splitWordDiff(diff.before, diff.after)
-            return h.div.class("stax-slot-card").attr("data-storage-diff", String(idx)).children(
-              h.div.class("stax-slot-top").children(
-                h.span.class("stax-slot-var").children(diff.slotLabel),
-                ...(allowCopy
-                  ? [
-                      h.button
-                        .class("stax-copy-micro")
-                        .attr("type", "button")
-                        .on("click", HostMsg.RequestCopySimText({ value: diff.slot, tag: copyId }))
-                        .children(copiedTag === copyId ? "Copied slot" : `slot ${shortHex(diff.slot, 10, 6)}`),
-                    ]
-                  : [h.span.class("stax-ledger-addr").children(`slot ${shortHex(diff.slot, 10, 6)}`)]),
-              ),
-              h.div.class("stax-slot-decoded").children(
-                h.span.class("stax-slot-before").children(diff.decodedBefore),
-                h.span.class("stax-slot-arrow").children("\u2192"),
-                h.span.class("stax-slot-after").children(diff.decodedAfter),
-              ),
-              h.div.class("stax-slot-words").children(
-                h.span.class("stax-slot-word-before").children(shortHex(diff.before, 10, 8)),
-                h.span.class("stax-slot-arrow").children("\u2192"),
-                h.span.class("stax-slot-word-after").children(
-                  afterSplit.prefix.length > 10 ? `${afterSplit.prefix.slice(0, 8)}\u2026` : afterSplit.prefix,
-                  h.span.class("stax-slot-word-hl").children(
-                    afterSplit.changed.length > 14 ? `\u2026${afterSplit.changed.slice(-12)}` : afterSplit.changed,
-                  ),
-                ),
-              ),
-            )
-          }),
+  return h.div.class("stax-slot-groups").children(
+    ...[...byContract.entries()].flatMap(([addr, grp]) => [
+      h.div.class("stax-ledger-group-head").children(
+        h.span.class("stax-ledger-acct").children(grp.name),
+        copyEntity(
+          h,
+          dualValue(h, shortHex(addr), addr),
+          addr,
+          `stacct:${addr}`,
+          copiedTag,
+          allowCopy,
+          "stax-copy stax-ledger-addr",
         ),
       ),
-    ),
+      ...grp.items.map((diff, idx) => {
+        const copyId = `slot:${addr}:${idx}`
+        const aligned = formatAlignedWords(diff.before, diff.after)
+        const isDangerVal = /MAX_UINT256|unlimited/i.test(diff.decodedAfter)
+        return h.div.class("stax-slot-row").attr("data-storage-diff", String(idx)).children(
+          h.div.class("stax-slot-head").children(
+            h.span.class("stax-slot-var").children(diff.slotLabel),
+            copyEntity(
+              h,
+              dualValue(h, shortHex(diff.slot), diff.slot),
+              diff.slot,
+              copyId,
+              copiedTag,
+              allowCopy,
+              "stax-copy stax-slot-hash",
+            ),
+            h.span.class("stax-slot-dec").children(
+              h.span.class("stax-slot-before").children(diff.decodedBefore),
+              h.span.class("stax-slot-arrow").children("\u2192"),
+              h.span
+                .class("stax-slot-after")
+                .attr("data-danger", isDangerVal ? "true" : "false")
+                .children(diff.decodedAfter),
+            ),
+          ),
+          h.div.class("stax-slot-stack").children(
+            h.div.class("stax-slot-wordline", "stax-slot-word-old").children(
+              h.span.class("stax-slot-sign").children("\u2212"),
+              h.span.class("stax-slot-prefix").children("0x"),
+              ...(aligned.leadZeros > 0
+                ? [h.span.class("stax-slot-zeros").children(`0\u00d7${aligned.leadZeros}`)]
+                : []),
+              ...(aligned.samePrefix ? [h.span.class("stax-slot-same").children(aligned.samePrefix)] : []),
+              h.span.class("stax-slot-diff-old").children(aligned.beforeChanged || "0"),
+            ),
+            h.div.class("stax-slot-wordline", "stax-slot-word-new").children(
+              h.span.class("stax-slot-sign").children("+"),
+              h.span.class("stax-slot-prefix").children("0x"),
+              ...(aligned.leadZeros > 0
+                ? [h.span.class("stax-slot-zeros").children(`0\u00d7${aligned.leadZeros}`)]
+                : []),
+              ...(aligned.samePrefix ? [h.span.class("stax-slot-same").children(aligned.samePrefix)] : []),
+              h.span
+                .class("stax-slot-diff-new")
+                .attr("data-danger", isDangerVal ? "true" : "false")
+                .children(aligned.afterChanged || "0"),
+            ),
+          ),
+        )
+      }),
+    ]),
   )
 }
 
@@ -461,20 +730,21 @@ function renderCalldataAbiTab(
   return h.div.class("stax-abi-pane").children(
     ...(decoded
       ? [
-          h.div.class("stax-abi-sig-card").children(
+          h.div.class("stax-abi-head").children(
             h.div.class("stax-abi-sig-top").children(
               h.span.class("stax-abi-sel-badge").children(decoded.selector),
               h.span.class("stax-abi-fn-name").children(decoded.functionName),
               h.span.class("stax-abi-src-pill").children(decoded.abiSource),
-              ...(allowEncoder
-                ? [
-                    h.button
-                      .class("stax-copy-micro")
-                      .attr("type", "button")
-                      .on("click", HostMsg.RequestCopySimText({ value: decoded.rawCalldata, tag: "calldata" }))
-                      .children(copiedTag === "calldata" ? "Copied calldata" : "Copy calldata"),
-                  ]
-                : []),
+              h.span.class("stax-spacer"),
+              copyEntity(
+                h,
+                `Copy calldata (${Math.max(0, (decoded.rawCalldata.length - 2) / 2)} B)`,
+                decoded.rawCalldata,
+                "calldata",
+                copiedTag,
+                allowEncoder,
+                "stax-copy stax-slot-hash",
+              ),
             ),
             h.div.class("stax-abi-sig-text").children(decoded.signature),
           ),
@@ -484,26 +754,33 @@ function renderCalldataAbiTab(
                   h.div.class("stax-param-head").children(
                     h.span.children("Parameter"),
                     h.span.children("Type"),
-                    h.span.children("Decoded value"),
+                    h.span.children("Value"),
                   ),
-                  ...decoded.params.map((p) =>
+                  ...decoded.params.map((p, idx) =>
                     h.div.class("stax-param-tr").children(
                       h.span.class("stax-param-name").children(p.name),
                       h.span.class("stax-param-type").children(p.type),
                       h.div.class("stax-param-val-col").children(
-                        ...(p.display ? [h.span.class("stax-param-human").children(p.display)] : []),
-                        h.span.class("stax-param-raw").children(p.value),
+                        copyEntity(
+                          h,
+                          dualValue(h, p.display ?? p.value, p.value),
+                          p.value,
+                          `param:${idx}`,
+                          copiedTag,
+                          allowEncoder,
+                          "stax-copy stax-param-val",
+                        ),
                       ),
                     ),
                   ),
                 ),
               ]
-            : [h.p.class("stax-sim-empty").children("Zero calldata parameters (no-arg function or ETH transfer).")]),
+            : [h.p.class("stax-sim-empty").children("Zero calldata parameters (no-arg call or ETH transfer).")]),
           ...(words.length > 0
             ? [
                 h.div.class("stax-word-map").children(
                   h.div.class("stax-word-map-head").children(
-                    h.span.children(`ABI Byte Layout (${Math.max(0, (decoded.rawCalldata.length - 2) / 2)} bytes)`),
+                    h.span.children(`32-Byte ABI Words (${words.length})`),
                     h.span.class("stax-word-sel-chip").children(`selector ${selector}`),
                   ),
                   h.div.class("stax-word-grid").children(
@@ -514,7 +791,7 @@ function renderCalldataAbiTab(
                       ),
                     ),
                     ...(words.length > 10
-                      ? [h.div.class("stax-word-more").children(`+ ${words.length - 10} more 32-byte words`)]
+                      ? [h.div.class("stax-word-more").children(`+ ${words.length - 10} more words`)]
                       : []),
                   ),
                 ),
@@ -525,14 +802,14 @@ function renderCalldataAbiTab(
 
     ...(allowEncoder && sim
       ? [
-          h.div.class("stax-encoder-box").children(
+          h.div.class("stax-encoder-section").children(
             h.div.class("stax-encoder-head").children(
-              h.span.class("stax-encoder-title").children("ABI Encoder & Decoder Studio"),
+              h.span.class("stax-encoder-title").children("ABI Encoder & Decoder"),
               h.button
                 .class("stax-text-btn")
                 .attr("type", "button")
                 .attr("data-toggle-abi-studio", "")
-                .on("click", HostMsg.ToggleSimulatorAbiStudio())
+                .on("click", HostMsg.SimUi({ op: "abiStudio" }))
                 .children(sim.abiStudioOpen ? "Hide encoder" : "Encode / edit params"),
             ),
             ...(sim.abiStudioOpen
@@ -579,7 +856,7 @@ function renderCalldataAbiTab(
                         .class("stax-primary-btn")
                         .attr("type", "button")
                         .on("click", HostMsg.RequestRunSimulator())
-                        .children("Simulate Calldata", h.span.class("stax-keyhint").children("\u21b5")),
+                        .children("Simulate", h.span.class("stax-keyhint").children("\u2318\u21b5")),
                     ),
                   ),
                 ]
@@ -600,42 +877,47 @@ function renderLogsTab(
     return h.p.class("stax-sim-empty").children("No EVM event logs emitted.")
   }
   return h.div.class("stax-log-list").children(
-    ...trace.logs.map((log, idx) => {
-      const copyId = `topic:${idx}`
-      return h.div.class("stax-log-card").attr("data-trace-log", String(idx)).children(
+    ...trace.logs.map((log, idx) =>
+      h.div.class("stax-log-row").attr("data-trace-log", String(idx)).children(
         h.div.class("stax-log-head").children(
           h.span.class("stax-log-idx").children(`#${idx}`),
-          h.span.class("stax-log-contract").children(log.contractName),
-          h.span.class("stax-log-event").children(log.eventName),
-          ...(allowCopy
-            ? [
-                h.button
-                  .class("stax-copy-micro")
-                  .attr("type", "button")
-                  .on("click", HostMsg.RequestCopySimText({ value: log.topic0, tag: copyId }))
-                  .children(copiedTag === copyId ? "Copied topic0" : `topic0 ${shortHex(log.topic0, 10, 4)}`),
-              ]
-            : [h.span.class("stax-ledger-addr").children(shortHex(log.topic0, 10, 4))]),
-        ),
-        h.div.class("stax-log-sig").children(log.signature),
-        h.div.class("stax-log-args").children(
-          ...log.args.map((arg) =>
-            h.div.class("stax-log-arg").children(
-              h.span.class("stax-log-arg-k").children(arg.name),
-              h.span.class("stax-log-arg-v").children(
-                arg.display ? `${arg.display} (${shortHex(arg.value, 10, 4)})` : arg.value,
-              ),
-            ),
+          h.span.class("stax-log-event").children(`${log.contractName}.${log.eventName}`),
+          h.span.class("stax-log-sig").children(log.signature.replace(/^[^(]+/, "")),
+          h.span.class("stax-spacer"),
+          copyEntity(
+            h,
+            dualValue(h, `topic0 ${shortHex(log.topic0)}`, log.topic0),
+            log.topic0,
+            `topic:${idx}`,
+            copiedTag,
+            allowCopy,
+            "stax-copy stax-slot-hash",
           ),
         ),
-      )
-    }),
+        h.dl.class("stax-kv", "stax-log-kv").children(
+          ...log.args.flatMap((arg, aIdx) => [
+            h.dt.children(arg.name),
+            h.dd.children(
+              copyEntity(
+                h,
+                dualValue(h, arg.display ?? arg.value, arg.value),
+                arg.value,
+                `logarg:${idx}:${aIdx}`,
+                copiedTag,
+                allowCopy,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    ),
   )
 }
 
 function renderWhatsAbiTab(
   h: H,
   whatsAbi: WhatsAbiReportModel | null,
+  copiedTag: string,
   allowLoadInEncoder: boolean,
 ) {
   if (!whatsAbi || whatsAbi.bytecodeBytes === 0) {
@@ -655,22 +937,10 @@ function renderWhatsAbiTab(
   }
 
   return h.div.class("stax-wabi-pane").children(
-    h.div.class("stax-wabi-banner").children(
-      h.div.class("stax-wabi-banner-top").children(
-        h.span.class("stax-wabi-title").children("Voltaire WhatsABI Bytecode Extraction"),
-        h.span.class("stax-wabi-size").children(`${whatsAbi.bytecodeBytes} bytes`),
-      ),
-      h.div.class("stax-wabi-caps").children(
-        h.span.class("stax-wabi-cap").children(`Selectors: ${whatsAbi.selectorCount}`),
-        h.span.class("stax-wabi-cap").children(`Events: ${whatsAbi.eventCount}`),
-        h.span
-          .class("stax-wabi-cap")
-          .attr("data-active", whatsAbi.hasSstore ? "true" : "false")
-          .children(`SSTORE: ${whatsAbi.hasSstore ? "yes" : "no"}`),
-        h.span
-          .class("stax-wabi-cap")
-          .attr("data-active", whatsAbi.hasSload ? "true" : "false")
-          .children(`SLOAD: ${whatsAbi.hasSload ? "yes" : "no"}`),
+    h.div.class("stax-wabi-summary").children(
+      h.span.class("stax-wabi-title").children("Voltaire WhatsABI"),
+      h.span.class("stax-wabi-meta").children(
+        `${whatsAbi.bytecodeBytes} B · ${whatsAbi.selectorCount} selectors · ${whatsAbi.eventCount} events · SSTORE ${whatsAbi.hasSstore ? "yes" : "no"} · SLOAD ${whatsAbi.hasSload ? "yes" : "no"}`,
       ),
     ),
     ...(whatsAbi.selectors.length > 0
@@ -678,13 +948,20 @@ function renderWhatsAbiTab(
           h.div.class("stax-wabi-list").children(
             ...whatsAbi.selectors.map((s) =>
               h.div.class("stax-wabi-row").attr("data-whatsabi-selector", s.selector).children(
-                h.span.class("stax-abi-sel-badge").children(s.selector),
+                copyEntity(
+                  h,
+                  h.span.class("stax-abi-sel-badge").children(s.selector),
+                  s.selector,
+                  `wabi:${s.selector}`,
+                  copiedTag,
+                  allowLoadInEncoder,
+                ),
                 h.span.class("stax-wabi-mut").children(s.stateMutability),
                 h.span.class("stax-wabi-sig").children(s.signature ?? "Unknown 4-byte selector"),
                 ...(allowLoadInEncoder && s.signature
                   ? [
                       h.button
-                        .class("stax-copy-micro")
+                        .class("stax-wabi-use")
                         .attr("type", "button")
                         .attr("data-use-whatsabi-selector", s.selector)
                         .on(
@@ -694,7 +971,7 @@ function renderWhatsAbiTab(
                             selector: s.selector,
                           }),
                         )
-                        .children("Use in Encoder"),
+                        .children("Load in encoder"),
                     ]
                   : []),
               ),
@@ -705,11 +982,19 @@ function renderWhatsAbiTab(
     ...(whatsAbi.events.length > 0
       ? [
           h.div.class("stax-wabi-list").children(
-            ...whatsAbi.events.map((e) =>
+            ...whatsAbi.events.map((e, idx) =>
               h.div.class("stax-wabi-row").children(
                 h.span.class("stax-wabi-ev-tag").children("EVENT"),
-                h.span.class("stax-wabi-sig").children(e.signature ?? shortHex(e.topic0, 14, 8)),
-                h.span.class("stax-ledger-addr").children(shortHex(e.topic0, 10, 4)),
+                h.span.class("stax-wabi-sig").children(e.signature ?? shortHex(e.topic0)),
+                copyEntity(
+                  h,
+                  shortHex(e.topic0),
+                  e.topic0,
+                  `wabiev:${idx}`,
+                  copiedTag,
+                  allowLoadInEncoder,
+                  "stax-copy stax-slot-hash",
+                ),
               ),
             ),
           ),
@@ -737,82 +1022,114 @@ export function renderTraceInspectorPro(
   const allowInteractive = sim !== null
   const decoded = trace?.decodedCall ?? options?.decodedFallback ?? null
   const whatsAbi = trace?.whatsAbi ?? options?.whatsAbiFallback ?? null
+  const rawMode = sim?.rawMode === true
+  const selectedFrameId = sim?.selectedFrameId || trace?.callTrace?.[0]?.id || "call-0"
+  const expandedFrameId = sim?.expandedFrameId || ""
 
-  const tabs: ReadonlyArray<readonly [TraceTab, string]> = [
-    ["trace", `Trace (${trace?.callTrace?.length ?? 0})`],
-    ["tokens", `Balances (${trace?.tokenChanges.length ?? 0})`],
-    ["storage", `Storage (${trace?.storageDiffs.length ?? 0})`],
-    ["calldata", "ABI & Calldata"],
-    ["logs", `Logs (${trace?.logs.length ?? 0})`],
-    ["whatsabi", `WhatsABI (${whatsAbi?.selectorCount ?? 0})`],
+  const tabs: ReadonlyArray<readonly [TraceTab, string, number | null]> = [
+    ["trace", "Trace", trace?.callTrace?.length ?? 0],
+    ["tokens", "Balances", trace?.tokenChanges.length ?? 0],
+    ["storage", "Storage", trace?.storageDiffs.length ?? 0],
+    ["calldata", "Calldata", null],
+    ["logs", "Logs", trace?.logs.length ?? 0],
+    ["whatsabi", "WhatsABI", whatsAbi?.selectorCount ?? 0],
   ]
 
   return h.div
     .class("stax-trace-studio")
     .attr("data-trace-panel", "")
     .attr("data-compact", compact ? "true" : "false")
+    .attr("data-raw", rawMode ? "true" : "false")
     .children(
-      ...(compact && trace ? [renderAssetFlowCard(h, trace, true)] : []),
       ...(compact && trace && trace.warnings.length > 0
         ? [
-            h.div.class("stax-sim-risk-banner").children(
-              ...trace.warnings.map((w) => h.div.class("stax-sim-risk-item").children(w)),
+            h.div.class("stax-compact-alerts").children(
+              ...trace.warnings.map((w) => h.p.class("stax-verdict-alert").children(w)),
             ),
           ]
         : []),
-      h.div.class("stax-trace-tabbar").attr("role", "tablist").children(
-        ...tabs.map(([id, label]) =>
+      h.nav.class("stax-trace-tabbar").attr("role", "tablist").children(
+        ...tabs.map(([id, label, count], idx) =>
           h.button
             .class("stax-trace-tab-btn")
             .attr("type", "button")
             .attr("role", "tab")
             .attr("data-trace-tab", id)
+            .attr("title", allowInteractive ? `${label} (press ${idx + 1})` : label)
             .attr("aria-selected", activeTab === id ? "true" : "false")
             .attr("data-active", activeTab === id ? "true" : "false")
             .on("click", onSelectTab(id))
-            .children(label),
+            .children(
+              label,
+              ...(count !== null ? [h.span.class("stax-tab-n").children(String(count))] : []),
+            ),
         ),
+        h.span.class("stax-spacer"),
+        ...(allowInteractive
+          ? [
+              h.div
+                .class("stax-rawtoggle")
+                .attr("role", "group")
+                .attr("aria-label", "Display format (press R)")
+                .children(
+                  h.button
+                    .class("stax-rawtoggle-btn")
+                    .attr("type", "button")
+                    .attr("data-raw-toggle", "decoded")
+                    .attr("aria-pressed", !rawMode ? "true" : "false")
+                    .on("click", rawMode ? HostMsg.SimUi({ op: "raw" }) : HostMsg.SelectSimulatorTab({ tab: activeTab }))
+                    .children("Decoded"),
+                  h.button
+                    .class("stax-rawtoggle-btn")
+                    .attr("type", "button")
+                    .attr("data-raw-toggle", "raw")
+                    .attr("aria-pressed", rawMode ? "true" : "false")
+                    .on("click", !rawMode ? HostMsg.SimUi({ op: "raw" }) : HostMsg.SelectSimulatorTab({ tab: activeTab }))
+                    .children("Raw"),
+                ),
+            ]
+          : []),
       ),
       h.div.class("stax-trace-stage").children(
         activeTab === "trace"
           ? trace
-            ? renderCallWaterfallTab(h, trace)
+            ? renderCallWaterfallTab(h, trace, selectedFrameId, expandedFrameId, copiedTag, allowInteractive)
             : h.p.class("stax-sim-empty").children("Run a simulation to inspect the EVM call tree.")
           : activeTab === "tokens"
             ? trace
-              ? renderBalancesTab(h, trace, copiedTag, allowInteractive)
+              ? renderBalancesTab(h, trace, copiedTag, allowInteractive, compact)
               : h.p.class("stax-sim-empty").children("Run a simulation to inspect token balance changes.")
             : activeTab === "storage"
               ? trace
                 ? renderStorageTab(h, trace, copiedTag, allowInteractive)
                 : h.p.class("stax-sim-empty").children("Run a simulation to inspect storage slot diffs.")
               : activeTab === "calldata"
-                ? renderCalldataAbiTab(h, decoded, decoded?.rawCalldata ?? sim?.calldata ?? "0x", sim, copiedTag, allowInteractive)
+                ? renderCalldataAbiTab(
+                    h,
+                    decoded,
+                    decoded?.rawCalldata ?? sim?.calldata ?? "0x",
+                    sim,
+                    copiedTag,
+                    allowInteractive,
+                  )
                 : activeTab === "logs"
                   ? trace
                     ? renderLogsTab(h, trace, copiedTag, allowInteractive)
                     : h.p.class("stax-sim-empty").children("Run a simulation to inspect emitted EVM logs.")
-                  : renderWhatsAbiTab(h, whatsAbi, allowInteractive),
+                  : renderWhatsAbiTab(h, whatsAbi, copiedTag, allowInteractive),
       ),
     )
 }
 
 function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
   const sim = model.simulator
-  const presets: ReadonlyArray<readonly [string, string]> = [
-    ["swap", "Uniswap V3 Swap"],
-    ["risky-approve", "Risky Approve"],
-    ["usdc-transfer", "USDC Transfer"],
-    ["unverified-token", "Unverified + WhatsABI"],
-    ["weth-deposit", "WETH Deposit"],
-  ]
 
   const renderOverridesBody = () =>
-    h.div.class("stax-sim-panel-block").attr("data-sim-overrides-panel", "").children(
+    h.section.class("stax-sim-panel-block").attr("data-sim-overrides-panel", "").children(
       h.div.class("stax-sim-panel-head").children(
         h.span.class("stax-sim-panel-title").children("What-if state overrides"),
         h.button
-          .class("stax-copy-micro")
+          .class("stax-rail-link")
           .attr("type", "button")
           .attr("data-whatif", "reset")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "reset" }))
@@ -823,24 +1140,28 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "oog")
+          .attr("aria-pressed", sim.activeWhatIf === "oog" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "oog" }))
-          .children("Low gas (30k · OOG)"),
+          .children("Low gas (30k)"),
         h.button
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "whale-5x")
+          .attr("aria-pressed", sim.activeWhatIf === "whale-5x" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "whale-5x" }))
           .children("5\u00d7 size"),
         h.button
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "fund-10eth")
+          .attr("aria-pressed", sim.activeWhatIf === "fund-10eth" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "fund-10eth" }))
-          .children("+10 ETH balance"),
+          .children("+10 ETH"),
         h.button
           .class("stax-whatif-chip")
           .attr("type", "button")
           .attr("data-whatif", "next-block")
+          .attr("aria-pressed", sim.activeWhatIf === "next-block" ? "true" : "false")
           .on("click", HostMsg.ApplySimulatorWhatIf({ kind: "next-block" }))
           .children("Block +1"),
       ),
@@ -866,7 +1187,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
             .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "gasLimit", value })),
         ),
         h.label.class("stax-sim-field").children(
-          h.span.class("stax-sim-field-label").children("Wallet ETH override"),
+          h.span.class("stax-sim-field-label").children("Wallet ETH"),
           h.input
             .class("stax-name-input", "stax-mono")
             .attr("type", "text")
@@ -875,7 +1196,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
             .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "fromBalanceEth", value })),
         ),
         h.label.class("stax-sim-field").children(
-          h.span.class("stax-sim-field-label").children("Block # override"),
+          h.span.class("stax-sim-field-label").children("Block #"),
           h.input
             .class("stax-name-input", "stax-mono")
             .attr("type", "text")
@@ -887,18 +1208,18 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
     )
 
   const renderEnvelopeBody = () =>
-    h.div.class("stax-sim-panel-block").attr("data-sim-composer-panel", "").children(
+    h.section.class("stax-sim-panel-block").attr("data-sim-composer-panel", "").children(
       h.div.class("stax-sim-panel-head").children(
-        h.span.class("stax-sim-panel-title").children("Transaction envelope & bytecode"),
+        h.span.class("stax-sim-panel-title").children("Transaction"),
         h.div.class("stax-sim-mini-btns").children(
           h.button
-            .class("stax-copy-micro")
+            .class("stax-rail-link")
             .attr("type", "button")
             .attr("data-sim-decode-btn", "")
             .on("click", HostMsg.RequestDecodeAbi())
             .children("Decode"),
           h.button
-            .class("stax-copy-micro")
+            .class("stax-rail-link")
             .attr("type", "button")
             .attr("data-sim-whatsabi-btn", "")
             .on("click", HostMsg.RequestWhatsAbiExtract())
@@ -906,7 +1227,7 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
         ),
       ),
       h.label.class("stax-sim-field").children(
-        h.span.class("stax-sim-field-label").children("Target contract (To)"),
+        h.span.class("stax-sim-field-label").children("To"),
         h.input
           .class("stax-name-input", "stax-mono")
           .attr("type", "text")
@@ -916,22 +1237,22 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
           .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "to", value })),
       ),
       h.label.class("stax-sim-field").children(
-        h.span.class("stax-sim-field-label").children("Calldata (0x...)"),
-        h.input
-          .class("stax-name-input", "stax-mono")
-          .attr("type", "text")
+        h.span.class("stax-sim-field-label").children("Calldata"),
+        h.textarea
+          .class("stax-name-input", "stax-mono", "stax-sim-calldata-area")
+          .attr("rows", "3")
           .attr("data-sim-calldata", "")
           .attr("placeholder", "0x...")
           .value(sim.calldata)
           .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "calldata", value })),
       ),
       h.label.class("stax-sim-field").children(
-        h.span.class("stax-sim-field-label").children("Bytecode override (WhatsABI / revert test)"),
+        h.span.class("stax-sim-field-label").children("Bytecode override"),
         h.input
           .class("stax-name-input", "stax-mono")
           .attr("type", "text")
           .attr("data-sim-bytecode", "")
-          .attr("placeholder", "Optional EVM bytecode hex (e.g. 0x60006000fd)")
+          .attr("placeholder", "Optional EVM hex (e.g. 0x60006000fd)")
           .value(sim.bytecodeInput)
           .on("input", ({ value }) => HostMsg.UpdateSimulatorField({ field: "bytecodeInput", value })),
       ),
@@ -939,14 +1260,14 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
 
   if (expanded) {
     return h.aside.class("stax-sim-rail").children(
-      h.div.class("stax-sim-panel-block").children(
+      h.section.class("stax-sim-panel-block").children(
         h.div.class("stax-sim-panel-head").children(
-          h.span.class("stax-sim-panel-title").children("Scenarios"),
+          h.span.class("stax-sim-panel-title").children("Examples"),
         ),
-        h.div.class("stax-sim-preset-col").children(
-          ...presets.map(([id, label]) =>
+        h.div.class("stax-sim-preset-list").children(
+          ...SIM_PRESETS.map(([id, label]) =>
             h.button
-              .class("stax-sim-preset-pill")
+              .class("stax-sim-preset-item")
               .attr("type", "button")
               .attr("data-sim-preset", id)
               .attr("data-active", sim.preset === id ? "true" : "false")
@@ -957,12 +1278,15 @@ function renderControlPanel(h: H, model: HostModel, expanded: boolean) {
       ),
       renderOverridesBody(),
       renderEnvelopeBody(),
-      h.button
-        .class("stax-primary-btn", "stax-sim-rail-run")
-        .attr("type", "button")
-        .attr("data-sim-run-btn", "")
-        .on("click", HostMsg.RequestRunSimulator())
-        .children("Resimulate on local fork", h.span.class("stax-keyhint").children("\u21b5")),
+      h.div.class("stax-sim-rail-foot").children(
+        h.button
+          .class("stax-primary-btn", "stax-sim-rail-run")
+          .attr("type", "button")
+          .attr("data-sim-run-btn", "")
+          .on("click", HostMsg.RequestRunSimulator())
+          .children("Resimulate", h.span.class("stax-keyhint").children("\u2318\u21b5")),
+        h.div.class("stax-kbd-legend").children("J/K step · Enter inspect · R raw · E revert · F fix"),
+      ),
     )
   }
 
@@ -976,139 +1300,117 @@ export function renderSimulatorFramePro(h: H, model: HostModel, expanded: boolea
   const sim = model.simulator
   const trace = sim.trace
   const overrideCount = countActiveOverrides(sim)
-  const presets: ReadonlyArray<readonly [string, string]> = [
-    ["swap", "Uniswap V3 Swap"],
-    ["risky-approve", "Risky Approve"],
-    ["usdc-transfer", "USDC Transfer"],
-    ["unverified-token", "Unverified + WhatsABI"],
-    ["weth-deposit", "WETH Deposit"],
-  ]
+  const verdictTone = trace ? computeVerdictTone(trace) : "idle"
+  const verdictLabel =
+    verdictTone === "idle"
+      ? "Simulating"
+      : verdictTone === "revert"
+        ? "Reverted"
+        : verdictTone === "danger"
+          ? "Danger"
+          : "Passed"
+  const gasDanger = Boolean(trace && trace.gasLimitNum > 0 && trace.gasUsedNum / trace.gasLimitNum >= 0.9)
+  const selectedFrameId = sim.selectedFrameId || trace?.callTrace?.[0]?.id || "call-0"
 
-  const gasPct = trace ? formatGasPct(trace.gasUsedNum ?? 45000, trace.gasLimitNum ?? 185000) : 0
-  const hasHighRisk = Boolean(trace && (!trace.succeeded || trace.warnings.length > 0))
-  const verdictTone = !trace ? "idle" : !trace.succeeded ? "revert" : trace.warnings.length > 0 ? "risk" : "pass"
-  const verdictLabel = !trace
-    ? "Ready to simulate"
-    : !trace.succeeded
-      ? "Simulation Reverted"
-      : trace.warnings.length > 0
-        ? "Passed with Warnings"
-        : "Simulation Passed"
-  const diffRibbon = trace ? renderRunDiffRibbon(h, sim.previousTrace, trace) : null
-
-  const heroAndTrace = h.div.class("stax-sim-main-col").children(
-    ...(!expanded
-      ? [
-          h.div.class("stax-sim-preset-strip").children(
-            ...presets.map(([id, label]) =>
-              h.button
-                .class("stax-sim-preset-pill")
-                .attr("type", "button")
-                .attr("data-sim-preset", id)
-                .attr("data-active", sim.preset === id ? "true" : "false")
-                .on("click", HostMsg.SelectSimulatorPreset({ preset: id }))
-                .children(label),
-            ),
-          ),
-        ]
-      : []),
-
-    ...(trace
-      ? [
-          h.div.class("stax-sim-hero").attr("data-verdict", verdictTone).children(
-            h.div.class("stax-sim-hero-top").children(
-              h.div.class("stax-sim-verdict-col").children(
-                h.div.class("stax-sim-verdict-row").children(
-                  h.span
-                    .class("stax-sim-verdict-badge")
-                    .attr("data-trace-status", trace.succeeded ? "ok" : "revert")
-                    .attr("data-tone", verdictTone)
-                    .children(h.span.class("stax-sim-led"), h.span.children(verdictLabel)),
-                  h.span.class("stax-sim-run-pill").children(`Run #${trace.runNumber}`),
-                  h.span
-                    .class("stax-sim-block-pill")
-                    .children(`Block #${Number(trace.blockNumber).toLocaleString("en-US")}`),
-                ),
-                h.div.class("stax-sim-headline").children(
-                  h.span.class("stax-sim-headline-target").children(trace.toLabel),
-                  h.span.class("stax-sim-headline-sep").children("·"),
-                  h.code.class("stax-sim-headline-fn").children(`${trace.decodedCall.functionName}()`),
-                ),
-              ),
-              h.div.class("stax-sim-gas-meter").children(
-                h.div.class("stax-sim-gas-meta").children(
-                  h.span.class("stax-sim-gas-used").children(`${trace.gasUsed} / ${trace.gasLimit} gas`),
-                  h.span.class("stax-sim-gas-pct").children(`${gasPct}%`),
-                ),
-                h.div.class("stax-sim-gas-bar").children(
-                  h.span
-                    .class("stax-sim-gas-bar-fill")
-                    .attr("data-tone", verdictTone)
-                    .attr("style", `transform: scaleX(${(gasPct / 100).toFixed(3)})`),
-                ),
+  const verdictBand = h.header
+    .class("stax-verdict")
+    .attr("data-verdict", verdictTone)
+    .children(
+      ...(!expanded
+        ? [
+            h.div.class("stax-sim-preset-strip").children(
+              ...SIM_PRESETS.map(([id, label]) =>
+                h.button
+                  .class("stax-sim-preset-tab")
+                  .attr("type", "button")
+                  .attr("data-sim-preset", id)
+                  .attr("data-active", sim.preset === id ? "true" : "false")
+                  .on("click", HostMsg.SelectSimulatorPreset({ preset: id }))
+                  .children(label),
               ),
             ),
-            ...(diffRibbon ? [diffRibbon] : []),
-            renderAssetFlowCard(h, trace, false),
-            ...(hasHighRisk && trace.warnings.length > 0
-              ? [
-                  h.div.class("stax-sim-risk-banner").children(
-                    ...trace.warnings.map((w) => h.div.class("stax-sim-risk-item").children(w)),
-                  ),
-                ]
-              : []),
-          ),
-        ]
-      : [
-          h.div.class("stax-sim-hero", "stax-sim-hero-loading").children(
-            h.span
-              .class("stax-sim-verdict-badge")
-              .attr("data-tone", "idle")
-              .children("Running simulation on local Base fork\u2026"),
-          ),
-        ]),
-
-    ...(!expanded
-      ? [
-          h.div.class("stax-sim-toolbar").children(
-            h.div.class("stax-sim-env-summary").children(
-              h.span.class("stax-sim-env-item").children(`To ${shortHex(sim.to)}`),
-              h.span.class("stax-sim-env-dot").children("·"),
-              h.span.class("stax-sim-env-item").children(`${sim.valueEth || "0"} ETH`),
-              h.span.class("stax-sim-env-dot").children("·"),
+          ]
+        : []),
+      ...(trace
+        ? [
+            h.div.class("stax-verdict-line").children(
               h.span
-                .class("stax-sim-env-item")
-                .children(`${Math.max(0, sim.calldata.replace(/^0x/, "").length / 2)} B`),
+                .class("stax-verdict-mark")
+                .attr("data-trace-status", trace.succeeded ? "ok" : "revert")
+                .children(verdictLabel),
+              summarizeTraceSentence(h, trace, sim.previousTrace, sim.copiedTag, true),
+              h.div.class("stax-verdict-right").children(
+                h.span
+                  .class("stax-verdict-gas")
+                  .attr("data-high", gasDanger ? "true" : "false")
+                  .children(`${trace.gasUsed} / ${trace.gasLimit} gas`),
+                ...(trace.suggestedFix
+                  ? [
+                      h.button
+                        .class("stax-fix-btn")
+                        .attr("type", "button")
+                        .attr("data-apply-revert-fix", "")
+                        .on("click", HostMsg.ApplyRevertFix())
+                        .children(trace.suggestedFix.label, h.span.class("stax-keyhint").children("F")),
+                    ]
+                  : []),
+                ...(model.agentConnected
+                  ? [
+                      h.button
+                        .class("stax-ask-agent-btn")
+                        .attr("type", "button")
+                        .attr("data-ask-agent-trace", "")
+                        .on("click", HostMsg.AskAgentAboutTrace())
+                        .children(`Ask ${model.agentName}`),
+                    ]
+                  : []),
+              ),
             ),
-            h.div.class("stax-sim-toolbar-actions").children(
-              h.button
-                .class("stax-sim-toggle-btn")
-                .attr("type", "button")
-                .attr("data-toggle-overrides", "")
-                .attr("data-open", sim.overridesOpen ? "true" : "false")
-                .on("click", HostMsg.ToggleSimulatorOverrides())
-                .children(overrideCount > 0 ? `Overrides (${overrideCount})` : "Overrides"),
-              h.button
-                .class("stax-sim-toggle-btn")
-                .attr("type", "button")
-                .attr("data-toggle-composer", "")
-                .attr("data-open", sim.composerOpen ? "true" : "false")
-                .on("click", HostMsg.ToggleSimulatorComposer())
-                .children("Edit Tx"),
-              h.button
-                .class("stax-primary-btn")
-                .attr("type", "button")
-                .attr("data-sim-run-btn", "")
-                .on("click", HostMsg.RequestRunSimulator())
-                .children("Resimulate", h.span.class("stax-keyhint").children("\u21b5")),
+            ...(renderGasFlamebar(h, trace, selectedFrameId, true) ? [renderGasFlamebar(h, trace, selectedFrameId, true)!] : []),
+            h.div.class("stax-verdict-foot").children(
+              renderNetWalletStrip(h, trace, sim.previousTrace, sim.showDiffGhosts),
+              ...(!expanded
+                ? [
+                    h.div.class("stax-inline-actions").children(
+                      h.button
+                        .class("stax-inline-act")
+                        .attr("type", "button")
+                        .attr("data-toggle-overrides", "")
+                        .attr("data-open", sim.overridesOpen ? "true" : "false")
+                        .on("click", HostMsg.SimUi({ op: "overrides" }))
+                        .children(overrideCount > 0 ? `Overrides (${overrideCount})` : "Overrides"),
+                      h.button
+                        .class("stax-inline-act")
+                        .attr("type", "button")
+                        .attr("data-toggle-composer", "")
+                        .attr("data-open", sim.composerOpen ? "true" : "false")
+                        .on("click", HostMsg.SimUi({ op: "composer" }))
+                        .children("Edit"),
+                      h.button
+                        .class("stax-inline-run")
+                        .attr("type", "button")
+                        .attr("data-sim-run-btn", "")
+                        .on("click", HostMsg.RequestRunSimulator())
+                        .children("Resimulate", h.span.class("stax-keyhint").children("\u2318\u21b5")),
+                    ),
+                  ]
+                : []),
             ),
-          ),
-          renderControlPanel(h, model, false),
-        ]
-      : []),
+            ...(trace.warnings.length > 0 && trace.succeeded
+              ? trace.warnings.map((w) => h.p.class("stax-verdict-alert").children(w))
+              : []),
+          ]
+        : [
+            h.div.class("stax-verdict-line").children(
+              h.span.class("stax-verdict-mark").children("Simulating"),
+              h.p.class("stax-verdict-sentence").children("Running transaction on your local Base fork\u2026"),
+            ),
+          ]),
+    )
 
-    ...(sim.errorText ? [h.p.class("stax-danger-text").children(sim.errorText)] : []),
-
+  const mainCol = h.div.class("stax-sim-main-col").children(
+    ...(!expanded ? [renderControlPanel(h, model, false)] : []),
+    ...(sim.errorText ? [h.p.class("stax-verdict-alert", "stax-sim-err").children(sim.errorText)] : []),
     ...(trace || sim.decodedPreview || sim.whatsAbiPreview
       ? [
           renderTraceInspectorPro(
@@ -1132,5 +1434,7 @@ export function renderSimulatorFramePro(h: H, model: HostModel, expanded: boolea
     .class("stax-frame-body", "stax-sim-studio")
     .attr("data-simulator-workbench", "")
     .attr("data-expanded", expanded ? "true" : "false")
-    .children(...(expanded ? [renderControlPanel(h, model, true), heroAndTrace] : [heroAndTrace]))
+    .attr("data-verdict", verdictTone)
+    .attr("data-raw", sim.rawMode ? "true" : "false")
+    .children(verdictBand, mainCol, ...(expanded ? [renderControlPanel(h, model, true)] : []))
 }

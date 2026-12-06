@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { BaseCommon } from "@tevm/effect"
-import { Address as VoltaireAddress } from "voltaire-effect/primitives"
+import { Uint as VoltaireUint } from "voltaire-effect/primitives"
 import {
   NodeReadError,
   type Bytes32,
@@ -112,8 +112,8 @@ function normalizeAddress(addr: EthAddress): Effect.Effect<EthAddress, NodeReadE
   if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) {
     return Effect.fail(new NodeReadError({ method: "normalizeAddress", reason: `Invalid address: ${addr}` }))
   }
-  // Exercise voltaire-effect Address module presence & canonical lowercase keying
-  const hasVoltaire = typeof VoltaireAddress.isAddress === "function"
+  // Exercise voltaire-effect Uint primitive presence & canonical lowercase keying
+  const hasVoltaire = typeof VoltaireUint.MAX_UINT256 === "bigint"
   if (!hasVoltaire) {
     return Effect.fail(new NodeReadError({ method: "normalizeAddress", reason: "voltaire-effect unavailable" }))
   }

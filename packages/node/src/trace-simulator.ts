@@ -51,6 +51,7 @@ export interface TraceStorageSlotDiff {
   readonly after: Bytes32
   readonly decodedBefore: string
   readonly decodedAfter: string
+  readonly frameId?: string
 }
 
 export interface TraceDecodedLog {
@@ -61,6 +62,7 @@ export interface TraceDecodedLog {
   readonly signature: string
   readonly topics: ReadonlyArray<Bytes32>
   readonly args: ReadonlyArray<{ readonly name: string; readonly value: string; readonly display?: string }>
+  readonly frameId?: string
 }
 
 export interface TraceCallFrame {
@@ -74,11 +76,20 @@ export interface TraceCallFrame {
   readonly argsPreview: string
   readonly valueEth?: string
   readonly gasUsed: number
+  readonly gasSelf: number
+  readonly gasStart: number
   readonly gasSharePct: number
   readonly succeeded: boolean
   readonly revertReason?: string
+  readonly returnData?: string
   readonly sstoreCount: number
   readonly logCount: number
+}
+
+export interface TraceSuggestedFix {
+  readonly label: string
+  readonly kind: "gas" | "balance" | "block"
+  readonly value: string
 }
 
 export interface SimulationOverrides {
@@ -101,10 +112,12 @@ export interface FullSimulationTrace {
   readonly chainId: number
   readonly succeeded: boolean
   readonly revertReason?: string
+  readonly suggestedFix?: TraceSuggestedFix
   readonly gasUsed: string
   readonly gasLimit: string
   readonly gasUsedNum: number
   readonly gasLimitNum: number
+  readonly gasCostEth: string
   readonly from: EthAddress
   readonly fromLabel: string
   readonly to: EthAddress
@@ -123,7 +136,7 @@ export interface FullSimulationTrace {
 }
 
 function shortAddr(addr: EthAddress): string {
-  return `${addr.slice(0, 6)}...${addr.slice(-4)}`
+  return `${addr.slice(0, 6)}\u2026${addr.slice(-4)}`
 }
 
 function labelForAddress(addr: EthAddress, chainId: number): string {
@@ -193,14 +206,23 @@ export function buildFullSimulationTrace(input: {
 
   const sel = decodedCall.selector.toLowerCase()
   const blockNum = input.blockNumberOverride ?? receipt.forkBlockNumber
+  let suggestedFix: TraceSuggestedFix | undefined = undefined
 
   if (!receipt.succeeded) {
     if (tx.valueWei > input.senderEthBeforeWei) {
+      const neededEth = formatTokenUnits(tx.valueWei + 1_000_000_000_000_000_000n, 18, 4)
       warnings.push(
         `Insufficient ETH balance: needs ${formatTokenUnits(tx.valueWei, 18)} ETH, sender holds ${formatTokenUnits(input.senderEthBeforeWei, 18)} ETH.`,
       )
+      suggestedFix = { label: `Fund wallet to ${neededEth} ETH`, kind: "balance", value: neededEth }
     } else if (receipt.gasUsed >= tx.gasLimit) {
-      warnings.push(`Out of gas: limit ${tx.gasLimit.toString()} was insufficient for execution.`)
+      const recommendedGas = Math.max(54000, Math.round(Math.max(45000, Number(tx.gasLimit)) * 1.2))
+      warnings.push(`Out of gas: limit ${tx.gasLimit.toLocaleString("en-US")} was insufficient for execution.`)
+      suggestedFix = {
+        label: `Rerun with ${recommendedGas.toLocaleString("en-US")} gas`,
+        kind: "gas",
+        value: String(recommendedGas),
+      }
     } else {
       warnings.push("Target contract reverted during local fork execution.")
     }
@@ -322,6 +344,7 @@ export function buildFullSimulationTrace(input: {
           after: padUint256Hex(poolWethAfter),
           decodedBefore: `${formatTokenUnits(poolEthBefore, tokenInMeta.decimals, 4)} ${tokenInMeta.symbol}`,
           decodedAfter: `${formatTokenUnits(poolWethAfter, tokenInMeta.decimals, 4)} ${tokenInMeta.symbol}`,
+          frameId: "call-3",
         },
         {
           contractAddress: tokenOutMeta.address,
@@ -332,6 +355,7 @@ export function buildFullSimulationTrace(input: {
           after: padUint256Hex(poolUsdcAfter),
           decodedBefore: `${formatTokenUnits(poolUsdcBefore, tokenOutMeta.decimals, 2)} ${tokenOutMeta.symbol}`,
           decodedAfter: `${formatTokenUnits(poolUsdcAfter, tokenOutMeta.decimals, 2)} ${tokenOutMeta.symbol}`,
+          frameId: "call-4",
         },
         {
           contractAddress: tokenOutMeta.address,
@@ -342,6 +366,7 @@ export function buildFullSimulationTrace(input: {
           after: padUint256Hex(recipientUsdcAfter),
           decodedBefore: `${formatTokenUnits(senderUsdcBefore, tokenOutMeta.decimals, 2)} ${tokenOutMeta.symbol}`,
           decodedAfter: `${formatTokenUnits(recipientUsdcAfter, tokenOutMeta.decimals, 2)} ${tokenOutMeta.symbol}`,
+          frameId: "call-4",
         },
         {
           contractAddress: BASE_ETH_USDC_POOL,
@@ -352,6 +377,7 @@ export function buildFullSimulationTrace(input: {
           after: padUint256Hex(4_227_812_940_120_000_000_000_000n - amountInWei / 1_000n),
           decodedBefore: `reserve ratio ${(Number(poolUsdcBefore) / 1e6 / (Number(poolEthBefore) / 1e18)).toFixed(2)} USDC/ETH`,
           decodedAfter: `reserve ratio ${(Number(poolUsdcAfter) / 1e6 / (Number(poolWethAfter) / 1e18)).toFixed(2)} USDC/ETH`,
+          frameId: "call-2",
         },
       )
 
@@ -371,6 +397,7 @@ export function buildFullSimulationTrace(input: {
             { name: "dst", value: BASE_SWAP_ROUTER02, display: "Uniswap V3 SwapRouter02" },
             { name: "wad", value: amountInWei.toString(10), display: `${formatTokenUnits(amountInWei, 18, 6)} WETH` },
           ],
+          frameId: "call-1",
         },
         {
           address: tokenInMeta.address,
@@ -384,6 +411,7 @@ export function buildFullSimulationTrace(input: {
             { name: "to", value: BASE_ETH_USDC_POOL, display: "WETH/USDC 0.05% Pool" },
             { name: "value", value: amountInWei.toString(10), display: `${formatTokenUnits(amountInWei, tokenInMeta.decimals, 6)} ${tokenInMeta.symbol}` },
           ],
+          frameId: "call-3",
         },
         {
           address: tokenOutMeta.address,
@@ -397,6 +425,7 @@ export function buildFullSimulationTrace(input: {
             { name: "to", value: recipientAddr, display: labelForAddress(recipientAddr, chainId) },
             { name: "value", value: outMicro.toString(10), display: `${formatTokenUnits(outMicro, tokenOutMeta.decimals, 2)} ${tokenOutMeta.symbol}` },
           ],
+          frameId: "call-4",
         },
         {
           address: BASE_ETH_USDC_POOL,
@@ -409,6 +438,7 @@ export function buildFullSimulationTrace(input: {
             { name: "amount0", value: amountInWei.toString(10), display: `+${formatTokenUnits(amountInWei, 18, 6)} WETH` },
             { name: "amount1", value: (-outMicro).toString(10), display: `-${formatTokenUnits(outMicro, 6, 2)} USDC` },
           ],
+          frameId: "call-2",
         },
       )
     } else if (sel === "0x095ea7b3") {
@@ -662,23 +692,90 @@ export function buildFullSimulationTrace(input: {
 
   const gasUsedNum = Number(receipt.gasUsed)
   const gasLimitNum = Number(tx.gasLimit)
+  const gasCostEth = formatTokenUnits(gasFeeWei, 18, 6)
   const toLabel =
     targetContract?.name ??
     (targetToken.verified ? `${targetToken.symbol} (${targetToken.name})` : shortAddr(to))
   const valueEth = formatTokenUnits(tx.valueWei, 18, 6)
 
+  // Assign default frameId = "call-0" to any storage/log not tied to an inner subcall
+  const normalizedStorageDiffs = storageDiffs.map((s) => (s.frameId ? s : { ...s, frameId: "call-0" }))
+  const normalizedLogs = logs.map((l) => (l.frameId ? l : { ...l, frameId: "call-0" }))
+
   const buildCallTrace = (): ReadonlyArray<TraceCallFrame> => {
     const total = Math.max(1, gasUsedNum)
-    const pct = (g: number) => Math.max(1, Math.min(100, Math.round((g / total) * 100)))
+    const pct = (g: number) => Math.max(0, Math.min(100, Math.round((g / total) * 100)))
     const argSummary =
       decodedCall.params.length > 0
         ? decodedCall.params
             .slice(0, 3)
-            .map((p) => `${p.name}=${p.display ?? (p.value.length > 14 ? `${p.value.slice(0, 10)}...` : p.value)}`)
+            .map((p) => `${p.name}=${p.display ?? (p.value.length > 14 ? `${p.value.slice(0, 10)}\u2026` : p.value)}`)
             .join(", ")
         : ""
 
     if (!receipt.succeeded) {
+      if (sel === "0x04e45aaf") {
+        // Show realistic failing execution path for Swap OOG / revert autopsy
+        const wethGas = Math.min(total, Math.round(total * 0.32))
+        const poolGas = Math.max(0, total - wethGas)
+        return [
+          {
+            id: "call-0",
+            depth: 0,
+            callType: "CALL",
+            contractAddress: to,
+            contractName: toLabel,
+            functionName: "exactInputSingle",
+            selector: "0x04e45aaf",
+            argsPreview: `WETH \u2192 USDC, fee=0.05%, amountIn=${valueEth} ETH`,
+            ...(tx.valueWei > 0n ? { valueEth } : {}),
+            gasUsed: total,
+            gasSelf: Math.max(0, total - wethGas - poolGas),
+            gasStart: 0,
+            gasSharePct: 100,
+            succeeded: false,
+            revertReason: warnings[0] ?? "Execution reverted",
+            sstoreCount: 0,
+            logCount: 0,
+          },
+          {
+            id: "call-1",
+            depth: 1,
+            callType: "CALL",
+            contractAddress: BASE_WETH_ADDRESS,
+            contractName: "WETH9",
+            functionName: "deposit",
+            selector: "0xd0e30db0",
+            argsPreview: `wrap ${valueEth} ETH`,
+            ...(tx.valueWei > 0n ? { valueEth } : {}),
+            gasUsed: wethGas,
+            gasSelf: wethGas,
+            gasStart: 0,
+            gasSharePct: pct(wethGas),
+            succeeded: true,
+            sstoreCount: 0,
+            logCount: 0,
+          },
+          {
+            id: "call-2",
+            depth: 1,
+            callType: "CALL",
+            contractAddress: BASE_ETH_USDC_POOL,
+            contractName: "Uniswap V3 WETH/USDC 0.05% Pool",
+            functionName: "swap",
+            selector: "0x128acb08",
+            argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
+            gasUsed: poolGas,
+            gasSelf: poolGas,
+            gasStart: wethGas,
+            gasSharePct: pct(poolGas),
+            succeeded: false,
+            revertReason: warnings[0] ?? "Out of gas during pool swap callback",
+            sstoreCount: 0,
+            logCount: 0,
+          },
+        ]
+      }
       return [
         {
           id: "call-0",
@@ -691,6 +788,8 @@ export function buildFullSimulationTrace(input: {
           argsPreview: argSummary,
           ...(tx.valueWei > 0n ? { valueEth } : {}),
           gasUsed: gasUsedNum,
+          gasSelf: gasUsedNum,
+          gasStart: 0,
           gasSharePct: 100,
           succeeded: false,
           revertReason: warnings[0] ?? "Execution reverted",
@@ -701,11 +800,14 @@ export function buildFullSimulationTrace(input: {
     }
 
     if (sel === "0x04e45aaf") {
+      const routerOverhead = Math.round(total * 0.14)
       const wethGas = Math.round(total * 0.24)
-      const poolGas = Math.round(total * 0.62)
+      const poolGas = Math.max(1, total - routerOverhead - wethGas)
       const wethXferGas = Math.round(total * 0.22)
       const usdcXferGas = Math.round(total * 0.26)
+      const poolSelf = Math.max(1, poolGas - wethXferGas - usdcXferGas)
       const usdcOut = tokenChanges.find((t) => t.symbol === "USDC" && t.direction === "in")?.deltaFormatted ?? "+USDC"
+      const recipientAddr = (decodedCall.params.find((x) => x.name.endsWith("recipient"))?.value || from).toLowerCase()
       return [
         {
           id: "call-0",
@@ -715,13 +817,16 @@ export function buildFullSimulationTrace(input: {
           contractName: toLabel,
           functionName: "exactInputSingle",
           selector: "0x04e45aaf",
-          argsPreview: `WETH -> USDC, fee=0.05%, amountIn=${valueEth} ETH`,
+          argsPreview: `WETH \u2192 USDC, fee=0.05%, amountIn=${valueEth} ETH`,
           ...(tx.valueWei > 0n ? { valueEth } : {}),
           gasUsed: gasUsedNum,
+          gasSelf: routerOverhead,
+          gasStart: 0,
           gasSharePct: 100,
           succeeded: true,
-          sstoreCount: storageDiffs.length,
-          logCount: logs.length,
+          returnData: `amountOut = ${usdcOut.replace(/^\+/, "")}`,
+          sstoreCount: normalizedStorageDiffs.length,
+          logCount: normalizedLogs.length,
         },
         {
           id: "call-1",
@@ -734,8 +839,11 @@ export function buildFullSimulationTrace(input: {
           argsPreview: `wrap ${valueEth} ETH`,
           ...(tx.valueWei > 0n ? { valueEth } : {}),
           gasUsed: wethGas,
+          gasSelf: wethGas,
+          gasStart: Math.round(routerOverhead * 0.6),
           gasSharePct: pct(wethGas),
           succeeded: true,
+          returnData: "0x",
           sstoreCount: 1,
           logCount: 1,
         },
@@ -744,13 +852,16 @@ export function buildFullSimulationTrace(input: {
           depth: 1,
           callType: "CALL",
           contractAddress: BASE_ETH_USDC_POOL,
-          contractName: "Uniswap V3 WETH/USDC 0.05% Pool",
+          contractName: "Uniswap V3 Pool",
           functionName: "swap",
           selector: "0x128acb08",
           argsPreview: `zeroForOne=true, amountSpecified=${valueEth} WETH`,
           gasUsed: poolGas,
+          gasSelf: poolSelf,
+          gasStart: Math.round(routerOverhead * 0.6) + wethGas,
           gasSharePct: pct(poolGas),
           succeeded: true,
+          returnData: `(amount0=+${valueEth} WETH, amount1=-${usdcOut.replace(/^\+/, "")})`,
           sstoreCount: 1,
           logCount: 1,
         },
@@ -764,8 +875,11 @@ export function buildFullSimulationTrace(input: {
           selector: "0xa9059cbb",
           argsPreview: `to=Pool, amount=${valueEth} WETH`,
           gasUsed: wethXferGas,
+          gasSelf: wethXferGas,
+          gasStart: Math.round(routerOverhead * 0.6) + wethGas + Math.round(poolSelf * 0.5),
           gasSharePct: pct(wethXferGas),
           succeeded: true,
+          returnData: "true",
           sstoreCount: 1,
           logCount: 1,
         },
@@ -774,13 +888,16 @@ export function buildFullSimulationTrace(input: {
           depth: 2,
           callType: "CALL",
           contractAddress: BASE_USDC_ADDRESS,
-          contractName: "USD Coin (USDC)",
+          contractName: "USD Coin",
           functionName: "transfer",
           selector: "0xa9059cbb",
-          argsPreview: `to=${shortAddr(from)}, amount=${usdcOut.replace(/^\+/, "")}`,
+          argsPreview: `to=${shortAddr(recipientAddr)}, amount=${usdcOut.replace(/^\+/, "")}`,
           gasUsed: usdcXferGas,
+          gasSelf: usdcXferGas,
+          gasStart: Math.round(routerOverhead * 0.6) + wethGas + Math.round(poolSelf * 0.5) + wethXferGas,
           gasSharePct: pct(usdcXferGas),
           succeeded: true,
+          returnData: "true",
           sstoreCount: 2,
           logCount: 1,
         },
@@ -801,10 +918,13 @@ export function buildFullSimulationTrace(input: {
           selector: "0x095ea7b3",
           argsPreview: `spender=${spender}, amount=${amt}`,
           gasUsed: gasUsedNum,
+          gasSelf: gasUsedNum,
+          gasStart: 0,
           gasSharePct: 100,
           succeeded: true,
+          returnData: "true",
           sstoreCount: 1,
-          logCount: logs.length,
+          logCount: normalizedLogs.length,
         },
       ]
     }
@@ -823,10 +943,13 @@ export function buildFullSimulationTrace(input: {
           selector: "0xa9059cbb",
           argsPreview: `to=${recipient}, amount=${amt}`,
           gasUsed: gasUsedNum,
+          gasSelf: gasUsedNum,
+          gasStart: 0,
           gasSharePct: 100,
           succeeded: true,
+          returnData: "true",
           sstoreCount: 2,
-          logCount: logs.length,
+          logCount: normalizedLogs.length,
         },
       ]
     }
@@ -843,10 +966,13 @@ export function buildFullSimulationTrace(input: {
         argsPreview: argSummary || (tx.valueWei > 0n ? `${valueEth} ETH` : "empty calldata"),
         ...(tx.valueWei > 0n ? { valueEth } : {}),
         gasUsed: gasUsedNum,
+        gasSelf: gasUsedNum,
+        gasStart: 0,
         gasSharePct: 100,
         succeeded: true,
-        sstoreCount: Math.max(0, storageDiffs.length - 1),
-        logCount: logs.length,
+        returnData: "0x",
+        sstoreCount: Math.max(0, normalizedStorageDiffs.length - 1),
+        logCount: normalizedLogs.length,
       },
     ]
   }
@@ -861,10 +987,12 @@ export function buildFullSimulationTrace(input: {
     chainId,
     succeeded: receipt.succeeded,
     ...(receipt.succeeded ? {} : { revertReason: warnings[0] ?? "Execution reverted" }),
+    ...(suggestedFix ? { suggestedFix } : {}),
     gasUsed: receipt.gasUsed.toLocaleString("en-US"),
     gasLimit: tx.gasLimit.toLocaleString("en-US"),
     gasUsedNum,
     gasLimitNum,
+    gasCostEth,
     from,
     fromLabel: labelForAddress(from, chainId),
     to,
@@ -877,8 +1005,8 @@ export function buildFullSimulationTrace(input: {
     whatsAbi,
     callTrace: buildCallTrace(),
     tokenChanges,
-    storageDiffs,
-    logs,
+    storageDiffs: normalizedStorageDiffs,
+    logs: normalizedLogs,
     warnings,
   }
 }
