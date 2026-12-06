@@ -5,7 +5,7 @@
 Opinionated full-stack local-first Ethereum framework built with Smithers, stock VibeLang, Effect 4, `@effect/ui`, `@tevm/effect`, `voltaire-effect`, `alchemy-effect`, Electrobun, Foundry, Lean 4, and Uphill.
 
 - **Repository:** [evmts/stax](https://github.com/evmts/stax) (`git+https://github.com/evmts/stax.git`)
-- **Hosted Shell:** [stack.tevm.sh](https://stack.tevm.sh)
+- **Hosted Shell (Planned):** `stack.tevm.sh` (deployment and DNS cutover pending; see GitHub issues)
 - **Smithers Cloud Factory:** [smithers.sh/evmts/stax](https://smithers.sh/evmts/stax)
 
 ## Architecture
