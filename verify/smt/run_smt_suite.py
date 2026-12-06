@@ -82,6 +82,8 @@ PINS: Dict[str, Tuple[str, str]] = {
     "router.routeNodeRead": (ROUTER, "routeNodeRead"),
     "sync.applyFencedEvent": (SYNC, "applyFencedEvent"),
     "wallet.makeMemoryWalletService": (WALLET, "makeMemoryWalletService"),
+    "wallet.signingRefusalReason": (WALLET, "signingRefusalReason"),
+    "wallet.trustTierFor": (WALLET, "trustTierFor"),
 }
 
 
@@ -167,6 +169,11 @@ THEOREMS: Tuple[Theorem, ...] = (
         "wallet_signature_bounded_by_simulation_expiry",
         ("wallet.makeMemoryWalletService",),
         "signApprovedEnvelope never signs after the envelope or simulation receipt expires, whatever expiry the caller claims",
+    ),
+    Theorem(
+        "wallet_signing_scope_admissibility",
+        ("wallet.makeMemoryWalletService", "wallet.signingRefusalReason", "wallet.trustTierFor"),
+        "an admitted receipt is never overridden, has the tier its kind earns, and a canonical wallet never admits local_evm or T0",
     ),
 )
 

@@ -9,7 +9,11 @@
     "./router": "./src/router.ts",
     "./abi-inspector": "./src/abi-inspector.ts",
     "./trace-simulator": "./src/trace-simulator.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./execution-engine": "./src/execution-engine.ts",
+    "./engine-local": "./src/execution-engine-local.ts",
+    "./engine-web": "./src/execution-engine-web.ts",
+    "./dev-chain": "./src/dev-chain.ts"
   },
   "scripts": {
     "typecheck": "vibelang -p tsconfig.json --noEmit",

@@ -196,6 +196,16 @@ const RAW_SIGNATURES: ReadonlyArray<{
     protocol: "Stax TipJar",
   },
   {
+    canonical: "swap(address,uint256)",
+    humanReadable: "function swap(address recipient, uint256 minUsdcOut) returns (uint256 usdcOut)",
+    protocol: "Stax Dev Pool",
+  },
+  {
+    canonical: "increment()",
+    humanReadable: "function increment() returns (uint256)",
+    protocol: "Stax Dev Counter",
+  },
+  {
     canonical: "pinRelease(bytes32,bytes32)",
     humanReadable: "function pinRelease(bytes32 appId, bytes32 sriDigest)",
     protocol: "Stax AppEntrypoint",
@@ -214,6 +224,8 @@ const RAW_EVENT_SIGNATURES: ReadonlyArray<string> = [
   "Transfer(address,address,uint256)",
   "Approval(address,address,uint256)",
   "Swap(address,address,int256,int256,uint160,uint128,int24)",
+  "Swap(address,address,int256,int256,uint256,uint256)",
+  "Incremented(address,uint256)",
   "Deposit(address,uint256)",
   "Withdrawal(address,uint256)",
   "ApprovalForAll(address,address,bool)",
@@ -224,90 +236,6 @@ const RAW_EVENT_SIGNATURES: ReadonlyArray<string> = [
 export const KNOWN_EVENT_TOPICS: ReadonlyMap<Bytes32, string> = new Map(
   RAW_EVENT_SIGNATURES.map((sig) => [computeEventTopic(sig).toLowerCase(), sig]),
 )
-
-function buildDispatcherBytecode(
-  selectors: ReadonlyArray<HexString>,
-  events: ReadonlyArray<Bytes32>,
-  includeSstore = true,
-): HexString {
-  // Valid EVM dispatcher bytecode: PUSH4 <sel> EQ PUSH1 <dest> JUMPI ... JUMPDEST SSTORE/SLOAD PUSH32 <topic0> LOG3 + realistic handler bodies
-  const chunks: Array<string> = []
-  let destOffset = selectors.length * 10 + 4
-  for (const sel of selectors) {
-    const cleanSel = sel.replace(/^0x/i, "").padStart(8, "0")
-    const destHex = Math.min(250, destOffset).toString(16).padStart(2, "0")
-    chunks.push(`63${cleanSel}1460${destHex}57`)
-    destOffset += 4
-  }
-  chunks.push("5b")
-  if (includeSstore) chunks.push("5554")
-  for (const topic of events) {
-    const cleanTopic = topic.replace(/^0x/i, "").padStart(64, "0")
-    chunks.push(`7f${cleanTopic}a3`)
-  }
-  // Realistic non-selector, non-topic EVM handler padding (JUMPDEST + free-mem setup + ABI bounds check + RETURN)
-  const handlerStub = "5b604051806020016040528060008152505060043610156020575b600080fd5b6020604051f3"
-  const bodyRepeats = Math.max(8, selectors.length * 6 + events.length * 3)
-  for (let i = 0; i < bodyRepeats; i += 1) {
-    chunks.push(handlerStub)
-  }
-  chunks.push("00")
-  return `0x${chunks.join("")}`
-}
-
-export const SEEDED_CONTRACT_BYTECODES: Readonly<Record<string, HexString>> = {
-  [BASE_SWAP_ROUTER02.toLowerCase()]: buildDispatcherBytecode(
-    [
-      computeSelector("exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))"),
-      computeSelector("multicall(uint256,bytes[])"),
-    ],
-    [
-      computeEventTopic("Swap(address,address,int256,int256,uint160,uint128,int24)"),
-      computeEventTopic("Transfer(address,address,uint256)"),
-    ],
-    true,
-  ),
-  [BASE_USDC_ADDRESS.toLowerCase()]: buildDispatcherBytecode(
-    [
-      computeSelector("transfer(address,uint256)"),
-      computeSelector("approve(address,uint256)"),
-      computeSelector("transferFrom(address,address,uint256)"),
-      computeSelector("balanceOf(address)"),
-      computeSelector("allowance(address,address)"),
-      computeSelector("permit(address,address,uint256,uint256,uint8,bytes32,bytes32)"),
-    ],
-    [
-      computeEventTopic("Transfer(address,address,uint256)"),
-      computeEventTopic("Approval(address,address,uint256)"),
-    ],
-    true,
-  ),
-  [BASE_WETH_ADDRESS.toLowerCase()]: buildDispatcherBytecode(
-    [
-      computeSelector("deposit()"),
-      computeSelector("withdraw(uint256)"),
-      computeSelector("transfer(address,uint256)"),
-      computeSelector("approve(address,uint256)"),
-      computeSelector("balanceOf(address)"),
-    ],
-    [
-      computeEventTopic("Deposit(address,uint256)"),
-      computeEventTopic("Withdrawal(address,uint256)"),
-      computeEventTopic("Transfer(address,address,uint256)"),
-    ],
-    true,
-  ),
-  "0x8a3e000000000000000000000000000000004f91": buildDispatcherBytecode(
-    [computeSelector("tip(address,uint256)")],
-    [computeEventTopic("TipReceived(address,address,uint256)")],
-    true,
-  ),
-  "0x3f91a04c8b201e77d41c92a1e8f0043b9a2c0000": buildDispatcherBytecode(
-    [computeSelector("transferFrom(address,address,uint256)"), computeSelector("approve(address,uint256)")],
-    [computeEventTopic("Approval(address,address,uint256)")],
-    true,
-  ),
-}
 
 function scanEvmOpcodes(
   bytecode: Uint8Array,

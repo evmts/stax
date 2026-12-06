@@ -19,7 +19,8 @@ Every coding agent and contributor working in `stax` must follow these rules wit
 
 - **Zero Soft-Fail Integrity**: `@stax/integrity` and `stax://` loaders must hard-fail on any digest mismatch, unlisted resource, or self-claim mismatch. Never add bypass or soft-fail flags.
 - **`personOnly` Enforcement**: Actions marked `personOnly` (`wallet/approve`, `app/publish`, `view/maximize`, `view/minimize`) must unconditionally reject `trigger === "agent"` in both `@stax/mcp` and `@stax/host`.
-- **Simulation-Before-Sign**: `WalletService` must refuse signing without a verified `SimulationReceipt` from the local ZEVM fork and must never expose raw private key bytes.
+- **Simulation-Before-Sign**: `WalletService` must refuse signing without a verified `SimulationReceipt` produced by a real `ExecutionEngine` run in `StaxNode`, and must never expose raw private key bytes. A `canonical` wallet must refuse `local_evm` receipts and every receipt with `stateOverridden === true`.
+- **Real Execution Only**: `@stax/node` must never estimate gas, infer a revert from bytecode shape, fabricate a block hash, or synthesize a trace. Every receipt and trace field comes from `ExecutionEngine` (ZEVM WebAssembly). Immutable cache keys use the block hash, never the block number.
 - **Private IaC Layer (`deploys-iac-private-layer`)**: Never commit Cloudflare account IDs, zone IDs, API tokens, or local machine home paths into tracked files. Inject deployment secrets through the `DeploymentConfig` Effect service layer.
 - **Untrusted External Agent Frameworks (Sandbox-Only Rule)**: Untrusted third-party agent frameworks are strictly prohibited on local machines and non-sandboxed build hosts. Never clone, install, build, or execute untrusted external agent repos locally; run any isolated inspection strictly inside an isolated Cloudflare Sandbox with zero host secrets.
 
@@ -44,6 +45,7 @@ Run before landing any change:
 bun run typecheck
 bun run test
 bun run test:contracts
+node scripts/build-dev-contracts.mjs --check
 bun run test:formal
 bun run test:oracle
 bun run test:smt

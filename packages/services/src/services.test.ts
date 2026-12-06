@@ -20,6 +20,7 @@ import {
   VfsService,
   VfsServiceMemory,
   WalletService,
+  SIMULATION_EXECUTION_KINDS,
   WalletServiceMemory,
   computeCanonicalEnvelopeDigest,
   computeTxDigest,
@@ -29,6 +30,8 @@ import {
   intersectCapabilities,
   makeInMemorySyncService,
   makeMemoryWalletService,
+  signingRefusalReason,
+  trustTierFor,
   normalizeTransactionEnvelope,
   requireCapability,
   resolveIndexedContract,
@@ -169,7 +172,9 @@ describe("@stax/services", () => {
       expiresAtMs: expiresAt,
       expiresAt,
       verifierTag: "zevm-local-fork" as const,
-      executionKind: "fork_execution" as const,
+      executionKind: "local_fork_lazy" as const,
+      trustTier: "T1" as const,
+      stateOverridden: false,
       blockHash: STATE_HASH_1,
       simulationBlockHash: STATE_HASH_1,
       envelopeDigest,
@@ -223,7 +228,7 @@ describe("@stax/services", () => {
 
         // H3: estimator_only receipt unconditionally rejected even with valid attestation!
         const estimatorOnly = yield* Effect.promise(() =>
-          makeAttestedReceipt({ ...validReceipt, executionKind: "estimator_only" }),
+          makeAttestedReceipt({ ...validReceipt, executionKind: "estimator_only" as never }),
         )
         const estimatorExit = yield* Effect.exit(
           wallet.signTransaction({ tx, simulation: estimatorOnly, trigger: "user", nowMs: now }),
@@ -373,7 +378,9 @@ describe("@stax/services", () => {
       expiresAtMs: now + 60_000,
       expiresAt: now + 30_000,
       verifierTag: "zevm-local-fork" as const,
-      executionKind: "fork_execution" as const,
+      executionKind: "local_fork_lazy" as const,
+      trustTier: "T1" as const,
+      stateOverridden: false,
     })
 
     await Effect.runPromise(
@@ -403,7 +410,7 @@ describe("@stax/services", () => {
 
         // 2b. estimator_only and forged attestation rejected in approveEnvelope
         const estReceipt = yield* Effect.promise(() =>
-          makeAttestedReceipt({ ...receipt, executionKind: "estimator_only" }),
+          makeAttestedReceipt({ ...receipt, executionKind: "estimator_only" as never }),
         )
         const estApprove = yield* Effect.exit(
           wallet.approveEnvelope({
@@ -805,6 +812,51 @@ describe("@stax/services ExplorerService.getBlock tiers", () => {
       const err = Cause.squash(missing.cause)
       expect(err).toBeInstanceOf(NodeReadError)
       expect((err as NodeReadError).method).toBe("explorer_getBlock")
+    }
+  })
+})
+
+describe("@stax/services simulation trust tiers and signing scope", () => {
+  const receipt = (
+    executionKind: unknown,
+    trustTier: unknown,
+    stateOverridden: unknown,
+  ) => ({ executionKind, trustTier, stateOverridden })
+
+  it("assigns exactly one trust tier to each execution kind, and T0 to any override", () => {
+    expect(trustTierFor("local_evm", false)).toBe("T0")
+    expect(trustTierFor("local_fork_lazy", false)).toBe("T1")
+    expect(trustTierFor("witness_reexecution", false)).toBe("T2")
+    expect(trustTierFor("proven", false)).toBe("T2")
+    for (const kind of SIMULATION_EXECUTION_KINDS) expect(trustTierFor(kind, true)).toBe("T0")
+  })
+
+  it("canonical scope admits only unmodified canonical state", () => {
+    expect(signingRefusalReason(receipt("local_fork_lazy", "T1", false), "canonical")).toBeUndefined()
+    expect(signingRefusalReason(receipt("witness_reexecution", "T2", false), "canonical")).toBeUndefined()
+    expect(signingRefusalReason(receipt("proven", "T2", false), "canonical")).toBeUndefined()
+    expect(signingRefusalReason(receipt("local_evm", "T0", false), "canonical")).toContain("local development chain")
+    for (const kind of SIMULATION_EXECUTION_KINDS) {
+      expect(signingRefusalReason(receipt(kind, "T0", true), "canonical")).toContain("state overrides")
+      expect(signingRefusalReason(receipt(kind, "T0", true), "local_dev")).toContain("state overrides")
+    }
+  })
+
+  it("local_dev scope admits only local development receipts", () => {
+    expect(signingRefusalReason(receipt("local_evm", "T0", false), "local_dev")).toBeUndefined()
+    expect(signingRefusalReason(receipt("local_fork_lazy", "T1", false), "local_dev")).toContain("only local_evm")
+    expect(signingRefusalReason(receipt("proven", "T2", false), "local_dev")).toContain("only local_evm")
+  })
+
+  it("refuses unknown kinds, a tier that contradicts the kind, and a missing override flag", () => {
+    for (const scope of ["canonical", "local_dev"] as const) {
+      expect(signingRefusalReason(receipt("fork_execution", "T1", false), scope)).toContain("not real EVM execution")
+      expect(signingRefusalReason(receipt("estimator_only", "T0", false), scope)).toContain("not real EVM execution")
+      expect(signingRefusalReason(receipt(undefined, "T1", false), scope)).toContain("not real EVM execution")
+      expect(signingRefusalReason(receipt("local_fork_lazy", "T2", false), scope)).toContain("does not match")
+      expect(signingRefusalReason(receipt("local_evm", "T1", false), scope)).toContain("does not match")
+      expect(signingRefusalReason(receipt("local_fork_lazy", "T1", true), scope)).toContain("does not match")
+      expect(signingRefusalReason(receipt("local_fork_lazy", "T1", undefined), scope)).toContain("does not state")
     }
   })
 })

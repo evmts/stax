@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import type { IntegrityHash } from "@stax/core"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { VfsService } from "@stax/services"
 import {
   HostPlatform,
@@ -14,12 +15,15 @@ import {
   getFilteredCommands,
   initialHostModel,
   makeHostLayers,
+  makeSimulatorPreset,
   makeWebHostLayers,
   mintLocalTestnetEth,
   parseEthToWei,
+  quoteEthForUsdcMicro,
   renderHostModelToHtml,
   resetLocalTestnet,
   resolveInput,
+  runArbitraryTxSimulation,
   runPracticeSwapPreview,
   sanitizeAppSlug,
   sealAndVerifyAppBundle,
@@ -103,7 +107,7 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(min100).toBeLessThan(min50)
 
     // Real WebCrypto SHA-384 seal + VfsService write + verifyManifest/verifyResourceBytes
-    const layers = makeWebHostLayers(ALICE, "https://stack.tevm.sh")
+    const layers = makeWebHostLayers(ALICE, ExecutionEngineLocal, "https://stack.tevm.sh")
     const sealed = await Effect.runPromise(
       Effect.gen(function* () {
         const res = yield* sealAndVerifyAppBundle({
@@ -181,20 +185,20 @@ describe("@stax/host calm chat-first Ethereum host", () => {
   })
 
   it("executes a real local StaxNode simulation + WalletService HMAC-verified swap, faucet mint, and fork reset", async () => {
-    const layers = makeWebHostLayers(ALICE)
+    const layers = makeWebHostLayers(ALICE, ExecutionEngineLocal)
     const amountWei = parseEthToWei("0.1")!
     expect(amountWei).toBe(100_000_000_000_000_000n)
 
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const preview = yield* runPracticeSwapPreview(amountWei, INITIAL_PRACTICE_POOL)
-        const agentAttempt = yield* executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "agent").pipe(
+        const preview = yield* runPracticeSwapPreview(amountWei)
+        const agentAttempt = yield* executePracticeSwap(preview, "agent").pipe(
           Effect.match({
             onFailure: (error) => ({ ok: false as const, error }),
             onSuccess: (value) => ({ ok: true as const, value }),
           }),
         )
-        const executed = yield* executePracticeSwap(preview, INITIAL_PRACTICE_POOL, "user")
+        const executed = yield* executePracticeSwap(preview, "user")
         const minted = yield* mintLocalTestnetEth()
         const reset = yield* resetLocalTestnet()
         return { preview, agentAttempt, executed, minted, reset }
@@ -202,22 +206,40 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     )
 
     expect(result.preview.receipt.succeeded).toBe(true)
-    expect(result.preview.receipt.executionKind).toBe("fork_execution")
+    // The receipt comes from a real ZEVM execution on the local development chain.
+    expect(result.preview.receipt.executionKind).toBe("local_evm")
+    expect(result.preview.receipt.trustTier).toBe("T0")
+    expect(result.preview.receipt.stateOverridden).toBe(false)
     expect(result.preview.receipt.attestation.startsWith("0x")).toBe(true)
+    // The router's real return value equals the constant-product quote on genesis reserves.
+    expect(result.preview.expectedOutUsdcMicro).toBe(quoteEthForUsdcMicro(amountWei, INITIAL_PRACTICE_POOL))
     expect(Number(result.preview.usdcDisplay)).toBeGreaterThan(280)
+    // Real gas for deposit + transfer + pool swap: far above a plain 21,000 gas transfer.
+    expect(result.preview.receipt.gasUsed).toBeGreaterThan(60_000n)
+    expect(result.preview.receipt.gasUsed).toBeLessThan(185_000n)
     expect(result.agentAttempt.ok).toBe(false)
 
-    // User trigger verifies HMAC attestation + 12-field canonical envelope digest and mutates StaxNode balance
+    // User trigger verifies the attestation and envelope digest, then StaxNode executes the
+    // transaction and commits its state: ETH out (value plus gas), USDC in, reserves moved.
     expect(result.executed.matchedPreview).toBe(true)
-    expect(result.executed.nextEthWei).toBe(900_000_000_000_000_000n)
+    expect(result.executed.feeWei).toBeGreaterThan(0n)
+    expect(result.executed.nextEthWei).toBe(900_000_000_000_000_000n - result.executed.feeWei)
+    expect(result.executed.nextPool.userUsdcMicro).toBe(
+      INITIAL_PRACTICE_POOL.userUsdcMicro + result.preview.expectedOutUsdcMicro,
+    )
+    expect(result.executed.nextPool.ethReserveWei).toBe(INITIAL_PRACTICE_POOL.ethReserveWei + amountWei)
+    expect(result.executed.nextPool.usdcReserveMicro).toBe(
+      INITIAL_PRACTICE_POOL.usdcReserveMicro - result.preview.expectedOutUsdcMicro,
+    )
+    expect(result.executed.nextPool.nonce).toBe(1)
     expect(result.executed.blockNumber).toBe(25_000_001n)
     expect(result.executed.signed.receiptId).toBe(result.preview.receipt.receiptId)
 
-    // Real local testnet faucet mints +1 ETH directly onto the SAME StaxNode instance and advances block height
-    expect(result.minted.nextEthWei).toBe(1_900_000_000_000_000_000n)
+    // The faucet mints +1 ETH onto the SAME StaxNode instance and mines a block
+    expect(result.minted.nextEthWei).toBe(result.executed.nextEthWei + 1_000_000_000_000_000_000n)
     expect(result.minted.blockNumber).toBe(25_000_002n)
 
-    // Real local testnet reset calls StaxNode.resetFork() and restores fresh 1 ETH snapshot
+    // Reset calls StaxNode.resetFork() and restores the genesis 1 ETH state
     expect(result.reset.nextEthWei).toBe(1_000_000_000_000_000_000n)
     expect(result.reset.blockNumber).toBe(25_000_003n)
   })
@@ -302,7 +324,7 @@ describe("@stax/host calm chat-first Ethereum host", () => {
 
   it("shares 100% of host logic across Web and Electrobun via pure HostLayers DI", async () => {
     const webPlatform = await Effect.runPromise(
-      HostPlatform.pipe(Effect.provide(makeWebHostLayers(ALICE))),
+      HostPlatform.pipe(Effect.provide(makeWebHostLayers(ALICE, ExecutionEngineLocal))),
     )
     const desktopPlatform = await Effect.runPromise(
       HostPlatform.pipe(
@@ -315,6 +337,7 @@ describe("@stax/host calm chat-first Ethereum host", () => {
               supportsNativeZevm: true,
             },
             account: ALICE,
+            engineLayer: ExecutionEngineLocal,
           }),
         ),
       ),
@@ -377,9 +400,9 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(afterAgentHtml).not.toContain("data-recommendation=")
 
     // Previewing a real local testnet swap populates full trace (tokens, storage slots, calldata, logs, WhatsABI)
-    const layers = makeWebHostLayers(ALICE)
+    const layers = makeWebHostLayers(ALICE, ExecutionEngineLocal)
     const preview1 = await Effect.runPromise(
-      runPracticeSwapPreview(parseEthToWei("0.1")!, INITIAL_PRACTICE_POOL, undefined, {
+      runPracticeSwapPreview(parseEthToWei("0.1")!, undefined, {
         slippageBps: 50,
         runNumber: 1,
       }).pipe(Effect.provide(layers)),
@@ -392,7 +415,7 @@ describe("@stax/host calm chat-first Ethereum host", () => {
 
     // Resimulating with overrides increments runNumber and reflects updated value
     const preview2 = await Effect.runPromise(
-      runPracticeSwapPreview(parseEthToWei("0.25")!, INITIAL_PRACTICE_POOL, undefined, {
+      runPracticeSwapPreview(parseEthToWei("0.25")!, undefined, {
         slippageBps: 50,
         runNumber: 2,
         overrides: { gasLimit: 300_000n, blockNumber: 25_000_042n },
@@ -448,5 +471,89 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(expandedHtml).toContain('data-expanded="true"')
     expect(expandedHtml).toContain("What-if state overrides")
     expect(expandedHtml).toContain("Copy cast call")
+  })
+
+  it("every Simulator Studio preset executes real EVM bytecode on the local chain", async () => {
+    const layers = makeWebHostLayers(ALICE, ExecutionEngineLocal)
+    const run = (preset: string, overrides?: { readonly gasLimit?: bigint; readonly customBytecode?: string }) => {
+      const p = makeSimulatorPreset(preset)
+      return Effect.runPromise(
+        runArbitraryTxSimulation({
+          to: p.to,
+          calldata: p.calldata,
+          valueWei: p.valueEth === "0" ? 0n : parseEthToWei(p.valueEth)!,
+          gasLimit: overrides?.gasLimit ?? BigInt(p.gasLimit),
+          signatureHint: p.signature,
+          ...(overrides?.customBytecode !== undefined
+            ? { customBytecode: overrides.customBytecode }
+            : p.bytecodeInput
+              ? { customBytecode: p.bytecodeInput }
+              : {}),
+        }).pipe(Effect.provide(layers)),
+      )
+    }
+
+    const swap = await run("swap")
+    expect(swap.receipt.succeeded).toBe(true)
+    expect(swap.receipt.executionKind).toBe("local_evm")
+    expect(swap.trace.callTrace.map((f) => `${f.depth}:${f.callType}:${f.contractShort}.${f.functionName}`)).toEqual([
+      "0:CALL:SwapRouter02.exactInputSingle",
+      "1:CALL:WETH9.deposit",
+      "1:CALL:WETH9.transfer",
+      "1:CALL:Pool.swap",
+      "2:STATICCALL:WETH9.balanceOf",
+      "2:CALL:USDC.transfer",
+    ])
+    expect(swap.trace.logs.map((l) => l.eventName)).toEqual(["Deposit", "Transfer", "Transfer", "Swap"])
+    expect(swap.trace.storageDiffs.map((d) => d.slotLabel).some((l) => l.startsWith("reserveUsdc"))).toBe(true)
+    const swapUsdcIn = swap.trace.tokenChanges.find((c) => c.account === ALICE && c.symbol === "USDC")!
+    expect(swapUsdcIn.deltaRaw).toBe(quoteEthForUsdcMicro(parseEthToWei("0.1")!, INITIAL_PRACTICE_POOL).toString())
+
+    const approve = await run("risky-approve")
+    expect(approve.receipt.succeeded).toBe(true)
+    expect(approve.trace.logs.map((l) => l.eventName)).toEqual(["Approval"])
+    expect(approve.trace.warnings.some((w) => /^Unlimited USDC approval/.test(w))).toBe(true)
+    expect(approve.trace.warnings.some((w) => /unverified contract/.test(w))).toBe(true)
+    expect(approve.trace.storageDiffs).toHaveLength(1)
+    expect(approve.trace.storageDiffs[0]!.slotLabel).toContain("allowances[")
+    expect(approve.trace.storageDiffs[0]!.decodedAfter).toBe("unlimited USDC")
+
+    const transfer = await run("usdc-transfer")
+    expect(transfer.receipt.succeeded).toBe(true)
+    expect(transfer.trace.tokenChanges.map((c) => c.deltaRaw).sort()).toEqual(["-100000000", "100000000"])
+    expect(transfer.trace.tokenChanges.find((c) => c.account === ALICE)!.beforeRaw).toBe("250000000")
+    expect(transfer.trace.storageDiffs).toHaveLength(2)
+
+    const unlisted = await run("unverified-token")
+    expect(unlisted.receipt.succeeded).toBe(true)
+    expect(unlisted.trace.warnings.some((w) => /NOT on any popular token list/.test(w))).toBe(true)
+    expect(unlisted.trace.whatsAbi.selectors.some((x) => x.selector === "0xa9059cbb")).toBe(true)
+
+    const deposit = await run("weth-deposit")
+    expect(deposit.receipt.succeeded).toBe(true)
+    expect(deposit.trace.logs.map((l) => l.eventName)).toEqual(["Deposit"])
+    expect(deposit.trace.tokenChanges.map((c) => `${c.symbol}:${c.deltaRaw}`).sort()).toEqual(
+      ["ETH:-250000000000000000", "ETH:250000000000000000", "WETH:250000000000000000"].sort(),
+    )
+
+    // Gas differs per preset because the EVM ran different code, not because of a table.
+    const gas = [swap, approve, transfer, unlisted, deposit].map((r) => r.receipt.gasUsed)
+    expect(new Set(gas.map(String)).size).toBe(gas.length)
+
+    // What-if: 30,000 gas really runs out, and the suggested limit comes from a second real run.
+    const oog = await run("swap", { gasLimit: 30_000n })
+    expect(oog.receipt.succeeded).toBe(false)
+    expect(oog.receipt.gasUsed).toBe(30_000n)
+    expect(oog.receipt.stateOverridden).toBe(false)
+    expect(oog.trace.suggestedFix?.kind).toBe("gas")
+    expect(Number(oog.trace.suggestedFix!.value)).toBe(Math.ceil((Number(swap.receipt.gasUsed) * 1.2) / 1000) * 1000)
+
+    // What-if: overriding the target with bytecode that reverts really executes that bytecode,
+    // and the resulting receipt is marked overridden so no wallet will sign it.
+    const reverted = await run("swap", { customBytecode: "0x60006000fd" })
+    expect(reverted.receipt.succeeded).toBe(false)
+    expect(reverted.receipt.stateOverridden).toBe(true)
+    expect(reverted.trace.revertReason).toBe("Execution reverted without a reason.")
+    expect(reverted.trace.callTrace).toHaveLength(1)
   })
 })

@@ -771,8 +771,8 @@ function renderBalancesTab(
         ),
       ),
       ...grp.items.map((tc) => {
-        const beforeFmt = formatAmount(tc.beforeRaw, tc.decimals)
-        const afterFmt = formatAmount(tc.afterRaw, tc.decimals)
+        const beforeFmt = tc.balanceKnown === false ? "unknown" : formatAmount(tc.beforeRaw, tc.decimals)
+        const afterFmt = tc.balanceKnown === false ? "unknown" : formatAmount(tc.afterRaw, tc.decimals)
         const deltaFmt = formatSignedDelta(tc, false)
         const listTooltip = tc.verified
           ? `Verified on: ${tc.tokenLists.join(", ")}`

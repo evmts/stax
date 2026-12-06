@@ -18,6 +18,8 @@ Abstractions, stated once:
   type) is a Boolean computed by the caller. The model decides what the wallet
   does with a valid or invalid field, not how validity is parsed.
 * `attestationOk` is the result of the HMAC-SHA256 receipt attestation check.
+* A receipt field that holds a value outside its TypeScript union (an unknown or legacy
+  `executionKind`, an unknown `trustTier`, a non-boolean `stateOverridden`) is `none`.
 -/
 
 /-- Who triggered the call: a person, or a connected AI agent. -/
@@ -40,13 +42,58 @@ inductive WalletError where
   | opaqueRawSignRefused
   deriving DecidableEq, Repr
 
+/-- `SimulationExecutionKind`: how a simulation obtained its state. Every kind is real EVM
+    execution. Any other string, including the retired estimator and fork kinds, parses to
+    `none`. -/
+inductive ExecutionKind where
+  | localEvm
+  | witnessReexecution
+  | localForkLazy
+  | proven
+  deriving DecidableEq, Repr
+
+/-- `SimulationTrustTier`: how far a result predicts the canonical chain. -/
+inductive TrustTier where
+  | t0
+  | t1
+  | t2
+  deriving DecidableEq, Repr
+
+/-- `SigningScope`: what the wallet signs for, fixed when the wallet is built. -/
+inductive SigningScope where
+  | canonical
+  | localDev
+  deriving DecidableEq, Repr
+
+/-- `trustTierFor(kind, stateOverridden)`. A state override always drops to `T0`. -/
+def trustTierFor : ExecutionKind → Bool → TrustTier
+  | _, true => TrustTier.t0
+  | ExecutionKind.localEvm, false => TrustTier.t0
+  | ExecutionKind.localForkLazy, false => TrustTier.t1
+  | ExecutionKind.witnessReexecution, false => TrustTier.t2
+  | ExecutionKind.proven, false => TrustTier.t2
+
+/-- The refusal reasons of `signingRefusalReason`, one per `return` in source order. -/
+inductive SigningRefusal where
+  | notRealExecution
+  | overrideUnstated
+  | tierMismatch
+  | stateOverridden
+  | localChainInCanonicalScope
+  | nonLocalInLocalDevScope
+  deriving DecidableEq, Repr
+
 /-- A `SimulationReceipt` as the wallet sees it. -/
 structure Receipt where
   receiptId : Nat
   /-- `verifierTag === "zevm-local-fork"`. -/
   verifierOk : Bool
-  /-- `executionKind === "fork_execution"`. -/
-  forkExecution : Bool
+  /-- `executionKind`, or `none` when it is not one of `SIMULATION_EXECUTION_KINDS`. -/
+  executionKind : Option ExecutionKind
+  /-- `trustTier`, or `none` when it is not one of `SIMULATION_TRUST_TIERS`. -/
+  trustTier : Option TrustTier
+  /-- `stateOverridden`, or `none` when it is not a boolean. -/
+  stateOverridden : Option Bool
   succeeded : Bool
   /-- chainId, timestamps, forkBlockNumber and gasUsed are safe non-negative values. -/
   numericsValid : Bool
@@ -120,6 +167,8 @@ structure TxRequest where
 
 structure WalletState where
   account : Nat
+  /-- `signingScope` passed to `makeMemoryWalletService`. -/
+  scope : SigningScope
   seq : Nat
   approvals : List Approval
   deriving DecidableEq, Repr
@@ -131,8 +180,34 @@ structure Signed where
   receiptId : Nat
   deriving DecidableEq, Repr
 
-def initial (account : Nat) : WalletState :=
-  { account := account, seq := 0, approvals := [] }
+def initial (account : Nat) (scope : SigningScope) : WalletState :=
+  { account := account, scope := scope, seq := 0, approvals := [] }
+
+/-- `signingRefusalReason(receipt, scope)`, with its checks in source order. -/
+def signingRefusalReason (scope : SigningScope) (r : Receipt) : Option SigningRefusal :=
+  match r.executionKind with
+  | none => some SigningRefusal.notRealExecution
+  | some k =>
+    match r.stateOverridden with
+    | none => some SigningRefusal.overrideUnstated
+    | some o =>
+      if r.trustTier != some (trustTierFor k o) then some SigningRefusal.tierMismatch
+      else if o then some SigningRefusal.stateOverridden
+      else if scope == SigningScope.canonical && k == ExecutionKind.localEvm then
+        some SigningRefusal.localChainInCanonicalScope
+      else if scope == SigningScope.localDev && k != ExecutionKind.localEvm then
+        some SigningRefusal.nonLocalInLocalDevScope
+      else none
+
+/-- `signingRefusalReason(receipt, scope) === undefined`. -/
+def receiptAdmissible (scope : SigningScope) (r : Receipt) : Bool :=
+  (signingRefusalReason scope r).isNone
+
+/-- The execution kinds a scope signs for: `canonical` everything except the local
+    development chain, `local_dev` only the local development chain. -/
+def scopeAllows : SigningScope → ExecutionKind → Bool
+  | SigningScope.canonical, k => k != ExecutionKind.localEvm
+  | SigningScope.localDev, k => k == ExecutionKind.localEvm
 
 /-- One guard: the condition that must hold, and the refusal when it does not. -/
 abbrev Check := Bool × WalletError
@@ -154,9 +229,10 @@ def entryChecks (trigger : Trigger) (e : Envelope) (nowValid : Bool) : List Chec
     (e.simBlockHash != 0, WalletError.envelopeMismatch) ]
 
 /-- `validateSimulation`: every guard refuses with `SimulationRequiredError`. -/
-def simulationChecks (chainId txDigest : Nat) (r : Receipt) (now : Nat) : List Check :=
+def simulationChecks (scope : SigningScope) (chainId txDigest : Nat) (r : Receipt) (now : Nat) :
+    List Check :=
   [ (r.verifierOk, WalletError.simulationRequired),
-    (r.forkExecution, WalletError.simulationRequired),
+    (receiptAdmissible scope r, WalletError.simulationRequired),
     (r.succeeded, WalletError.simulationRequired),
     (r.numericsValid, WalletError.simulationRequired),
     (decide (now ≤ r.expiresAtMs), WalletError.simulationRequired),
@@ -192,7 +268,7 @@ def approveVerdict (w : WalletState) (e : Envelope) (sim : Option Receipt) (trig
   | none =>
     match sim with
     | none => some WalletError.simulationRequired
-    | some r => firstError (simulationChecks e.chainId e.txDigest r now ++ bindingChecks e r)
+    | some r => firstError (simulationChecks w.scope e.chainId e.txDigest r now ++ bindingChecks e r)
 
 def mkApproval (w : WalletState) (e : Envelope) (r : Receipt) : Approval :=
   { approvalId := w.seq + 1
@@ -228,7 +304,7 @@ def signPostChecks (w : WalletState) (e : Envelope) (claim : ApprovalClaim) (a :
     (e.account == w.account && claim.approvedBy == w.account, WalletError.envelopeMismatch),
     (a.digest == claim.digest && a.digest == e.digest, WalletError.envelopeMismatch),
     (r.receiptId == a.receiptId, WalletError.simulationRequired) ] ++
-  simulationChecks e.chainId e.txDigest r now ++ bindingChecks e r
+  simulationChecks w.scope e.chainId e.txDigest r now ++ bindingChecks e r
 
 /-- The refusal `signApprovedEnvelope` returns, or `none` when it signs. -/
 def signVerdict (w : WalletState) (e : Envelope) (claim : ApprovalClaim)
@@ -261,8 +337,9 @@ def directPreChecks (w : WalletState) (tx : TxRequest) (trigger : Trigger) (nowV
     (tx.expiresAtValid, WalletError.approvalExpired),
     (tx.amountsValid, WalletError.envelopeMismatch) ]
 
-def directPostChecks (tx : TxRequest) (r : Receipt) (now : Nat) : List Check :=
-  simulationChecks tx.chainId tx.txDigest r now ++
+def directPostChecks (scope : SigningScope) (tx : TxRequest) (r : Receipt) (now : Nat) :
+    List Check :=
+  simulationChecks scope tx.chainId tx.txDigest r now ++
     [ ((match tx.simBlockHash with
         | some h => h == r.blockHash
         | none => true), WalletError.envelopeMismatch),
@@ -277,7 +354,7 @@ def directVerdict (w : WalletState) (tx : TxRequest) (sim : Option Receipt) (tri
   | none =>
     match sim with
     | none => some WalletError.simulationRequired
-    | some r => firstError (directPostChecks tx r now)
+    | some r => firstError (directPostChecks w.scope tx r now)
 
 /-- `opaqueRawSign`: there is no input for which it signs. -/
 def opaqueRawSign (_payload : Nat) : Except WalletError Signed :=
@@ -321,7 +398,7 @@ theorem approveVerdict_none_inv {w : WalletState} {e : Envelope} {sim : Option R
     (h : approveVerdict w e sim trigger nowValid now = none) :
     ∃ r, sim = some r ∧
       firstError (approvePreChecks w e trigger nowValid now) = none ∧
-      firstError (simulationChecks e.chainId e.txDigest r now ++ bindingChecks e r) = none := by
+      firstError (simulationChecks w.scope e.chainId e.txDigest r now ++ bindingChecks e r) = none := by
   unfold approveVerdict at h
   cases hpre : firstError (approvePreChecks w e trigger nowValid now) with
   | some err => rw [hpre] at h; cases h
@@ -431,13 +508,96 @@ theorem opaqueRawSign_always_refused (payload : Nat) :
     opaqueRawSign payload = Except.error WalletError.opaqueRawSignRefused := rfl
 
 -- ---------------------------------------------------------------------------
+-- Signing admissibility (`signingRefusalReason`)
+-- ---------------------------------------------------------------------------
+
+/-- An admissible receipt names a real execution kind, states that no override was applied,
+    carries exactly the tier its kind earns without an override, and has a kind the scope
+    signs for. The converse holds too, so `receiptAdmissible` is exactly this predicate. -/
+theorem receiptAdmissible_iff (scope : SigningScope) (r : Receipt) :
+    receiptAdmissible scope r = true ↔
+      ∃ k, r.executionKind = some k ∧ r.stateOverridden = some false ∧
+        r.trustTier = some (trustTierFor k false) ∧ scopeAllows scope k = true := by
+  unfold receiptAdmissible signingRefusalReason
+  cases hk : r.executionKind with
+  | none => simp
+  | some k =>
+    cases ho : r.stateOverridden with
+    | none => simp
+    | some o =>
+      cases ht : r.trustTier with
+      | none => simp
+      | some t =>
+        cases scope <;> cases k <;> cases o <;> cases t <;> simp [trustTierFor, scopeAllows]
+
+/-- A receipt simulated with any state override is refused in every scope. -/
+theorem overridden_receipt_never_admissible (scope : SigningScope) (r : Receipt)
+    (h : r.stateOverridden = some true) : receiptAdmissible scope r = false := by
+  cases hadm : receiptAdmissible scope r with
+  | false => rfl
+  | true =>
+    obtain ⟨_, _, ho, _, _⟩ := (receiptAdmissible_iff scope r).mp hadm
+    rw [h] at ho
+    cases ho
+
+/-- A `canonical` wallet refuses every receipt from the local development chain. -/
+theorem local_evm_never_admissible_canonical (r : Receipt)
+    (h : r.executionKind = some ExecutionKind.localEvm) :
+    receiptAdmissible SigningScope.canonical r = false := by
+  cases hadm : receiptAdmissible SigningScope.canonical r with
+  | false => rfl
+  | true =>
+    obtain ⟨k, hk, _, _, hallow⟩ := (receiptAdmissible_iff _ r).mp hadm
+    rw [h] at hk
+    injection hk with hk
+    subst hk
+    simp [scopeAllows] at hallow
+
+/-- A `local_dev` wallet refuses every receipt that did not run on the local development
+    chain. -/
+theorem non_local_never_admissible_local_dev (r : Receipt) (k : ExecutionKind)
+    (h : r.executionKind = some k) (hk : k ≠ ExecutionKind.localEvm) :
+    receiptAdmissible SigningScope.localDev r = false := by
+  cases hadm : receiptAdmissible SigningScope.localDev r with
+  | false => rfl
+  | true =>
+    obtain ⟨k', hk', _, _, hallow⟩ := (receiptAdmissible_iff _ r).mp hadm
+    rw [h] at hk'
+    injection hk' with hk'
+    subst hk'
+    simp [scopeAllows] at hallow
+    exact absurd hallow hk
+
+/-- A receipt whose kind is unknown or retired is refused in every scope. -/
+theorem unknown_kind_never_admissible (scope : SigningScope) (r : Receipt)
+    (h : r.executionKind = none) : receiptAdmissible scope r = false := by
+  simp [receiptAdmissible, signingRefusalReason, h]
+
+/-- A receipt whose tier contradicts its kind is refused in every scope, even when it is
+    validly attested. -/
+theorem tier_mismatch_never_admissible (scope : SigningScope) (r : Receipt) (k : ExecutionKind)
+    (o : Bool) (hk : r.executionKind = some k) (ho : r.stateOverridden = some o)
+    (ht : r.trustTier ≠ some (trustTierFor k o)) : receiptAdmissible scope r = false := by
+  simp [receiptAdmissible, signingRefusalReason, hk, ho, ht]
+
+/-- A `canonical` wallet only ever accepts tier `T1` or `T2`: it never relies on a result
+    that makes no claim about the canonical chain. -/
+theorem canonical_admissible_tier_not_t0 (r : Receipt)
+    (h : receiptAdmissible SigningScope.canonical r = true) :
+    r.trustTier ≠ some TrustTier.t0 := by
+  obtain ⟨k, _, _, ht, hallow⟩ := (receiptAdmissible_iff _ r).mp h
+  rw [ht]
+  cases k <;> simp [trustTierFor, scopeAllows] at hallow ⊢
+
+-- ---------------------------------------------------------------------------
 -- Simulation before sign
 -- ---------------------------------------------------------------------------
 
 /-- What a receipt must satisfy before the wallet relies on it. -/
-structure ReceiptVerified (chainId txDigest : Nat) (r : Receipt) (now : Nat) : Prop where
+structure ReceiptVerified (scope : SigningScope) (chainId txDigest : Nat) (r : Receipt) (now : Nat) :
+    Prop where
   verifier : r.verifierOk = true
-  fork : r.forkExecution = true
+  admissible : receiptAdmissible scope r = true
   succeeded : r.succeeded = true
   attested : r.attestationOk = true
   blockHash : r.blockHash ≠ 0
@@ -446,18 +606,19 @@ structure ReceiptVerified (chainId txDigest : Nat) (r : Receipt) (now : Nat) : P
   freshMs : now ≤ r.expiresAtMs
   fresh : now ≤ r.expiresAt
 
-theorem simulationChecks_none {chainId txDigest : Nat} {r : Receipt} {now : Nat}
-    {rest : List Check}
-    (h : firstError (simulationChecks chainId txDigest r now ++ rest) = none) :
-    ReceiptVerified chainId txDigest r now := by
+theorem simulationChecks_none {scope : SigningScope} {chainId txDigest : Nat} {r : Receipt}
+    {now : Nat} {rest : List Check}
+    (h : firstError (simulationChecks scope chainId txDigest r now ++ rest) = none) :
+    ReceiptVerified scope chainId txDigest r now := by
   have hall := (firstError_none_iff _).mp h
-  have pick : ∀ c, c ∈ simulationChecks chainId txDigest r now → c.1 = true :=
+  have pick : ∀ c, c ∈ simulationChecks scope chainId txDigest r now → c.1 = true :=
     fun c hc => hall c (List.mem_append_left _ hc)
   refine
-    { verifier := ?_, fork := ?_, succeeded := ?_, attested := ?_, blockHash := ?_, chain := ?_,
+    { verifier := ?_, admissible := ?_, succeeded := ?_, attested := ?_, blockHash := ?_, chain := ?_,
       tx := ?_, freshMs := ?_, fresh := ?_ }
   · simpa using pick (r.verifierOk, WalletError.simulationRequired) (by simp [simulationChecks])
-  · simpa using pick (r.forkExecution, WalletError.simulationRequired) (by simp [simulationChecks])
+  · simpa using pick (receiptAdmissible scope r, WalletError.simulationRequired)
+      (by simp [simulationChecks])
   · simpa using pick (r.succeeded, WalletError.simulationRequired) (by simp [simulationChecks])
   · simpa using pick (r.attestationOk, WalletError.simulationRequired) (by simp [simulationChecks])
   · simpa using pick (r.blockHash != 0, WalletError.simulationRequired) (by simp [simulationChecks])
@@ -490,12 +651,12 @@ theorem approve_without_simulation_never_ok (w : WalletState) (e : Envelope) (tr
   obtain ⟨r, hsim, _, _, _⟩ := approve_ok_inv h
   cases hsim
 
-/-- Every approval rests on a verified, successful, attested fork execution of exactly the
-    approved envelope, which has not expired. -/
+/-- Every approval rests on a verified, successful, attested EVM execution of exactly the
+    approved envelope, admissible for the wallet's signing scope, which has not expired. -/
 theorem approve_ok_requires_verified_simulation {w w' : WalletState} {e : Envelope}
     {sim : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat} {a : Approval}
     (h : approve w e sim trigger nowValid now = Except.ok (w', a)) :
-    ∃ r, sim = some r ∧ ReceiptVerified e.chainId e.txDigest r now ∧
+    ∃ r, sim = some r ∧ ReceiptVerified w.scope e.chainId e.txDigest r now ∧
       r.blockHash = e.simBlockHash ∧ r.envelopeDigest = e.digest := by
   obtain ⟨r, hsim, hv, _, _⟩ := approve_ok_inv h
   obtain ⟨r', hsim', _, hpost⟩ := approveVerdict_none_inv hv
@@ -571,7 +732,8 @@ theorem approve_records_exactly_one {w w' : WalletState} {e : Envelope} {sim : O
 def WellFormed (w : WalletState) : Prop :=
   ∀ a ∈ w.approvals, a.approvalId ≤ w.seq
 
-theorem initial_wellFormed (account : Nat) : WellFormed (initial account) := by
+theorem initial_wellFormed (account : Nat) (scope : SigningScope) :
+    WellFormed (initial account scope) := by
   intro a ha
   simp [initial] at ha
 
@@ -652,7 +814,7 @@ theorem sign_ok_reverifies_simulation {w : WalletState} {e : Envelope} {claim : 
     (h : signApproved w e claim supplied trigger nowValid now = Except.ok s) :
     ∃ a, findApproval w claim.approvalId = some a ∧
       (supplied.getD a.simulation).receiptId = a.receiptId ∧
-      ReceiptVerified e.chainId e.txDigest (supplied.getD a.simulation) now ∧
+      ReceiptVerified w.scope e.chainId e.txDigest (supplied.getD a.simulation) now ∧
       (supplied.getD a.simulation).envelopeDigest = e.digest := by
   obtain ⟨a, hfind, hv, _⟩ := signApproved_ok_inv h
   obtain ⟨a', hfind', _, hpost⟩ := signVerdict_none_inv hv
@@ -666,7 +828,7 @@ theorem sign_ok_reverifies_simulation {w : WalletState} {e : Envelope} {claim : 
   unfold signPostChecks at hpost
   have hall' := (firstError_none_iff _).mp hpost
   have hsim : firstError
-      (simulationChecks e.chainId e.txDigest (supplied.getD a.simulation) now ++
+      (simulationChecks w.scope e.chainId e.txDigest (supplied.getD a.simulation) now ++
         bindingChecks e (supplied.getD a.simulation)) = none := by
     apply (firstError_none_iff _).mpr
     intro c hc
@@ -686,9 +848,10 @@ theorem sign_unknown_approval_never_ok (w : WalletState) (e : Envelope) (claim :
   cases hfind
 
 /-- A fresh wallet has no approvals, so it signs nothing. -/
-theorem initial_signs_nothing (account : Nat) (e : Envelope) (claim : ApprovalClaim)
-    (supplied : Option Receipt) (trigger : Trigger) (nowValid : Bool) (now : Nat) (s : Signed) :
-    signApproved (initial account) e claim supplied trigger nowValid now ≠ Except.ok s :=
+theorem initial_signs_nothing (account : Nat) (scope : SigningScope) (e : Envelope)
+    (claim : ApprovalClaim) (supplied : Option Receipt) (trigger : Trigger) (nowValid : Bool)
+    (now : Nat) (s : Signed) :
+    signApproved (initial account scope) e claim supplied trigger nowValid now ≠ Except.ok s :=
   sign_unknown_approval_never_ok _ _ _ _ _ _ _ _ (by simp [findApproval, initial])
 
 /-- End to end: a signature made with an approval that `approve` just issued is never later
@@ -740,7 +903,7 @@ theorem direct_none_requires_verified_simulation {w : WalletState} {tx : TxReque
     {sim : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat}
     (h : directVerdict w tx sim trigger nowValid now = none) :
     ∃ r, sim = some r ∧ tx.fromAccount = w.account ∧ trigger = Trigger.user ∧
-      ReceiptVerified tx.chainId tx.txDigest r now ∧ r.envelopeDigest = tx.digest ∧
+      ReceiptVerified w.scope tx.chainId tx.txDigest r now ∧ r.envelopeDigest = tx.digest ∧
       now ≤ tx.expiresAt.getD r.expiresAt := by
   unfold directVerdict at h
   cases hpre : firstError (directPreChecks w tx trigger nowValid) with
@@ -771,5 +934,70 @@ theorem direct_without_simulation_refused (w : WalletState) (tx : TxRequest) (tr
   intro h
   obtain ⟨_, hsim, _⟩ := direct_none_requires_verified_simulation h
   cases hsim
+
+-- ---------------------------------------------------------------------------
+-- Admissibility of every receipt behind an approval or a signature
+-- ---------------------------------------------------------------------------
+
+/-- A verified receipt names a real execution kind, was not simulated with any state
+    override, and has a kind the wallet's scope signs for. -/
+theorem verified_receipt_unmodified {scope : SigningScope} {chainId txDigest : Nat}
+    {r : Receipt} {now : Nat} (h : ReceiptVerified scope chainId txDigest r now) :
+    r.stateOverridden = some false ∧
+      ∃ k, r.executionKind = some k ∧ r.trustTier = some (trustTierFor k false) ∧
+        scopeAllows scope k = true := by
+  obtain ⟨k, hk, ho, ht, hallow⟩ := (receiptAdmissible_iff scope r).mp h.admissible
+  exact ⟨ho, k, hk, ht, hallow⟩
+
+/-- Every approval rests on an admissible receipt: never overridden, and never from the
+    local development chain when the wallet signs for a live network. -/
+theorem approve_ok_receipt_admissible {w w' : WalletState} {e : Envelope}
+    {sim : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat} {a : Approval}
+    (h : approve w e sim trigger nowValid now = Except.ok (w', a)) :
+    ∃ r, sim = some r ∧ receiptAdmissible w.scope r = true ∧ r.stateOverridden = some false := by
+  obtain ⟨r, hsim, hv, _, _⟩ := approve_ok_requires_verified_simulation h
+  exact ⟨r, hsim, hv.admissible, (verified_receipt_unmodified hv).1⟩
+
+/-- Every signature of an approved envelope re-verifies an admissible receipt at signing
+    time, whether the caller supplied it or the wallet used the recorded one. -/
+theorem sign_ok_receipt_admissible {w : WalletState} {e : Envelope} {claim : ApprovalClaim}
+    {supplied : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat} {s : Signed}
+    (h : signApproved w e claim supplied trigger nowValid now = Except.ok s) :
+    ∃ a, findApproval w claim.approvalId = some a ∧
+      receiptAdmissible w.scope (supplied.getD a.simulation) = true ∧
+      (supplied.getD a.simulation).stateOverridden = some false := by
+  obtain ⟨a, hfind, _, hv, _⟩ := sign_ok_reverifies_simulation h
+  exact ⟨a, hfind, hv.admissible, (verified_receipt_unmodified hv).1⟩
+
+/-- The direct path signs only on an admissible receipt. -/
+theorem direct_ok_receipt_admissible {w : WalletState} {tx : TxRequest}
+    {sim : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat}
+    (h : directVerdict w tx sim trigger nowValid now = none) :
+    ∃ r, sim = some r ∧ receiptAdmissible w.scope r = true ∧ r.stateOverridden = some false := by
+  obtain ⟨r, hsim, _, _, hv, _, _⟩ := direct_none_requires_verified_simulation h
+  exact ⟨r, hsim, hv.admissible, (verified_receipt_unmodified hv).1⟩
+
+/-- A `canonical` wallet never signs on a local development chain receipt, on either
+    signing path. -/
+theorem canonical_wallet_never_signs_local_evm {w : WalletState} {e : Envelope}
+    {claim : ApprovalClaim} {supplied : Option Receipt} {trigger : Trigger} {nowValid : Bool}
+    {now : Nat} {s : Signed} (hscope : w.scope = SigningScope.canonical)
+    (h : signApproved w e claim supplied trigger nowValid now = Except.ok s) :
+    ∃ a, findApproval w claim.approvalId = some a ∧
+      (supplied.getD a.simulation).executionKind ≠ some ExecutionKind.localEvm := by
+  obtain ⟨a, hfind, hadm, _⟩ := sign_ok_receipt_admissible h
+  refine ⟨a, hfind, fun hk => ?_⟩
+  rw [hscope, local_evm_never_admissible_canonical _ hk] at hadm
+  cases hadm
+
+theorem canonical_wallet_direct_never_local_evm {w : WalletState} {tx : TxRequest}
+    {sim : Option Receipt} {trigger : Trigger} {nowValid : Bool} {now : Nat}
+    (hscope : w.scope = SigningScope.canonical)
+    (h : directVerdict w tx sim trigger nowValid now = none) :
+    ∃ r, sim = some r ∧ r.executionKind ≠ some ExecutionKind.localEvm := by
+  obtain ⟨r, hsim, hadm, _⟩ := direct_ok_receipt_admissible h
+  refine ⟨r, hsim, fun hk => ?_⟩
+  rw [hscope, local_evm_never_admissible_canonical _ hk] at hadm
+  cases hadm
 
 end StaxFormal.Wallet

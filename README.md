@@ -15,7 +15,7 @@ Stax sits at the **application and framework layer of the Tevm Ethereum stack**:
 | --- | --- | --- |
 | **Primitives & Crypto** | **[Voltaire](https://voltaire.tevm.sh)** (`@tevm/voltaire`, `voltaire-effect`) | Canonical address/ABI primitives, ABI codec, and WhatsABI bytecode selector extraction in `@stax/node`. |
 | **EVM Engines** | **[Guillotine](https://guillotine.tevm.sh)** & **[guillotine-mini](https://mini.tevm.sh)** | High-performance Zig EVM execution engines underlying Tevm and ZEVM. |
-| **Native Zig Node** | **[ZEVM](https://zevm.sh)** | Local fork simulation backend producing `SimulationReceipt` attestations enforced before signing. |
+| **Native Zig Node** | **[ZEVM](https://zevm.sh)** | EVM interpreter, compiled to WebAssembly, that executes every simulation and produces the `SimulationReceipt` attestations enforced before signing. |
 | **TS Execution & RPC** | **[Tevm](https://tevm.sh)** (`@tevm/effect`) | Unified local-first Ethereum node, Base chain config (`BaseCommon`), and fork-isolated read routing in `@stax/node`. |
 | **Framework & Wallet Browser** | **Stax** ([`stack.tevm.sh`](https://stack.tevm.sh)) | Hard-fail SRI trustless app runtime, Transaction Simulator Studio v2, Code-Mode MCP + 2-way agent bridge, Base `AppEntrypoint` & `StaxBillingVault`, and Web/Electrobun host. |
 | **Companion App** | **[Tevm Games](https://games.tevm.sh)** | Local-first browser & macOS Base arcade with Zig/WASM games, raylib boards, and verifiable Base state channels. |
@@ -26,7 +26,7 @@ Stax sits at the **application and framework layer of the Tevm Ethereum stack**:
 - **`packages/core/`** (`@stax/core`) — Effect 4 domain ontologies, schemas (`stax.json` manifest, `AppId`, `IntegrityHash`, `Capability`, `ServiceDescriptor`, `FlowTrigger`, `NodeMode`, `BillingStanding`), and typed `StaxError` union.
 - **`packages/services/`** (`@stax/services`) — Generalized EIP-6963 `ServiceRegistry`, Effect service ports (`WalletService`, `ExplorerService`, `VfsService`, `SyncService`), Base token list provenance (`token-registry.ts`), and v1.1 state-channel seams (`JournalStore`, `SettlementAdapter`).
 - **`packages/integrity/`** (`@stax/integrity`) — Hard-fail SRI digest verifier (`sha384` / `sha256` / `sha512`), `stax.json` sealing, and Vite `closeBundle` integrity plugin (`staxIntegrityVitePlugin`).
-- **`packages/node/`** (`@stax/node`) — Unified Tevm + Voltaire local-first node service with fork-isolated read routing, pre-sign simulation receipts, full EVM trace simulator (`trace-simulator.ts`), and ABI codec + Voltaire WhatsABI bytecode inspector (`abi-inspector.ts`).
+- **`packages/node/`** (`@stax/node`) — Unified Tevm + Voltaire local-first node service. A real `ExecutionEngine` (ZEVM WebAssembly, `execution-engine.ts`) executes every simulation against a local development chain of compiled contracts (`dev-chain.ts`) or an upstream block pinned by hash (`world-state.ts`). Also fork-isolated read routing, pre-sign simulation receipts with trust tiers, the trace decoder (`trace-simulator.ts`), and ABI codec + Voltaire WhatsABI bytecode inspector (`abi-inspector.ts`).
 - **`packages/mcp/`** (`@stax/mcp`) — Code-Mode MCP server exposing a single bounded `run` tool over JSON-RPC 2.0 (stdio and HTTP) with 18 built-in flows (wiki, node, integrity, ABI/WhatsABI, 2-way `chat/*` bridge) and `personOnly` hard refusal for agent triggers.
 - **`apps/host/`** (`@stax/host`) — Pure-DI chat-first host shell in `@effect/ui` styled in the Stax Ledger / Paper theme: Normal Mode (Trustless Wallet Browser), Creator Mode (2-way agent chat timeline, zero-remount frames, Code-Mode MCP sheet), and **Transaction Simulator Studio v2** (result-first 2-pane Studio with asset flow, icicle gas flamebar, EVM call waterfall, inline frame inspector, storage slot diffs, what-if state/bytecode overrides, run diffs, one-click `cast call` repro, keyboard shortcuts, and lazy code-splitting).
 - **`apps/site/`** (`@stax/site`) — Archival Instrument Folio marketing site with live Chromium AVIF/WebM specimens, 2x contact sheet, and interactive WebCrypto SHA-384 Tamper Lab.
@@ -73,7 +73,7 @@ Every number below was measured by one run of the listed command in a 4 vCPU Lin
 | Lean axiom audit | `lake env lean AuditAxioms.lean` | 483 theorem constants, 0 disallowed axioms |
 | Lean differential oracle | `bun run test:oracle` | 16,305 randomized wallet, capability and sync transitions plus 3,094 vectors across 6 domains, 0 discrepancies |
 | Z3 SMT suite | `bun run test:smt` | 15 theorems `unsat`, 15 vacuity checks `sat`, 14 production source pins |
-| Safety audit | `bun run check:safety` | 179 audited scopes, 798 boundary operations, 0 drift |
+| Safety audit | `bun run check:safety` | 199 audited scopes, 850 boundary operations, 0 drift |
 | Seeded fuzzers | `bun run fuzz` | 121,585 vectors across 7 suites, 0 failures |
 | Parity benchmark | `bun run bench:parity` | 8 targets, 288,072 parity checks, 0 mismatches |
 | Typecheck | `bun run typecheck` | 0 errors, fuzzers included |

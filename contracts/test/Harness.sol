@@ -7,6 +7,8 @@ interface Vm {
     function deal(address who, uint256 newBalance) external;
     function warp(uint256 newTimestamp) external;
     function etch(address target, bytes calldata newRuntimeBytecode) external;
+    function store(address target, bytes32 slot, bytes32 value) external;
+    function load(address target, bytes32 slot) external view returns (bytes32);
     function expectRevert() external;
     function expectRevert(bytes4 selector) external;
     function expectRevert(bytes calldata revertData) external;

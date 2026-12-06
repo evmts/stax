@@ -156,12 +156,21 @@ function refEnvelopeDigest(e) {
   return `0x${createHash("sha256").update(canonical).digest("hex")}`
 }
 
+// trustTierFor, restated from its documented rule: any override or local chain is T0,
+// a pinned upstream fork is T1, witness or proof backed execution is T2.
+function refTrustTier(kind, overridden) {
+  if (overridden || kind === "local_evm") return "T0"
+  return kind === "local_fork_lazy" ? "T1" : "T2"
+}
+
 function refAttestation(r) {
   const payload = JSON.stringify([
-    "stax:simulation-receipt-attestation:v1",
+    "stax:simulation-receipt-attestation:v2",
     r.receiptId,
     r.verifierTag,
     r.executionKind,
+    r.trustTier,
+    r.stateOverridden,
     r.txDigest.toLowerCase(),
     r.chainId,
     r.forkBlockNumber.toString(10),
@@ -325,7 +334,10 @@ function buildTargets() {
 
   {
     const r = rngOf(SEED ^ 7)
-    const receipts = envelopes.map((e, i) => ({
+    const receipts = envelopes.map((e, i) => {
+      const executionKind = r.pick(["local_evm", "witness_reexecution", "local_fork_lazy", "proven"])
+      const stateOverridden = r.bool(0.25)
+      return {
       receiptId: `sim-${i}`,
       txDigest: r.hex(32),
       chainId: e.chainId,
@@ -336,11 +348,14 @@ function buildTargets() {
       simulatedAtMs: 1_700_000_000_000,
       expiresAtMs: 1_700_000_060_000,
       verifierTag: "zevm-local-fork",
-      executionKind: "fork_execution",
+      executionKind,
+      trustTier: refTrustTier(executionKind, stateOverridden),
+      stateOverridden,
       blockHash: e.simulationBlockHash,
       envelopeDigest: r.hex(32),
       expiresAt: e.expiresAt,
-    }))
+      }
+    })
     targets.push({
       name: "services/createSimulationAttestation",
       inputs: receipts,
@@ -349,10 +364,16 @@ function buildTargets() {
       ref: (rcpt) => refAttestation(rcpt),
     })
     // Verification parity: the production verifier must accept the reference HMAC and must
-    // reject it after a one-field change.
+    // reject it after a one-field change, including the v2 trust fields.
+    const tamper = [
+      (a) => ({ ...a, gasUsed: a.gasUsed + 1n }),
+      (a) => ({ ...a, trustTier: a.trustTier === "T2" ? "T1" : "T2" }),
+      (a) => ({ ...a, stateOverridden: !a.stateOverridden }),
+      (a) => ({ ...a, executionKind: a.executionKind === "proven" ? "local_evm" : "proven" }),
+    ]
     const signed = receipts.map((rcpt, i) => {
       const attested = { ...rcpt, attestation: refAttestation(rcpt) }
-      return i % 2 === 0 ? [attested, true] : [{ ...attested, gasUsed: attested.gasUsed + 1n }, false]
+      return i % 2 === 0 ? [attested, true] : [tamper[((i - 1) / 2) % tamper.length](attested), false]
     })
     targets.push({
       name: "services/verifySimulationAttestation",

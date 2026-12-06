@@ -1,25 +1,27 @@
-import { Effect, Layer, Scope } from "effect"
+import { Effect, Exit, Layer, Scope } from "effect"
 import type { EthAddress, HexString, IntegrityHash } from "@stax/core"
 import {
   decodeCalldataAuto,
   encodeCalldataAuto,
+  devChainGenesis,
   extractWhatsAbi,
-  SEEDED_CONTRACT_BYTECODES,
+  StaxNode,
   type DecodedCalldataResult,
   type FullSimulationTrace,
   type SimulationOverrides,
   type WhatsAbiReport,
 } from "@stax/node"
+import { ExecutionEngineWeb } from "@stax/node/engine-web"
 import { sealAndVerifyAppBundle, type CustomSwapConfig, type SealedJitAppResult } from "./jit.ts"
 import { HostPlatform, makeWebHostLayers, type HostServices } from "./layers.ts"
 import {
-  INITIAL_PRACTICE_POOL,
   PRACTICE_ACCOUNT,
   PRACTICE_SWAP_CONTRACT,
   PRACTICE_TIP_CONTRACT,
   executePracticeSwap,
   mintLocalTestnetEth,
   parseEthToWei,
+  readPracticePool,
   resetLocalTestnet,
   runArbitraryTxSimulation,
   runPracticeSwapPreview,
@@ -70,6 +72,8 @@ export interface LazyHostRuntime {
     readonly preview: RealSwapPreview
   } | null>
   readonly hasActivePreview: () => boolean
+  /** Pool reserves, USDC balance, and nonce as the chain holds them now. */
+  readonly readPool: () => Promise<PracticePoolState>
   readonly mintFaucet: () => Promise<LocalTestnetMutationResult>
   readonly resetTestnet: () => Promise<LocalTestnetMutationResult>
   readonly sealApp: (options: {
@@ -89,13 +93,24 @@ export interface LazyHostRuntime {
 export async function createLazyHostRuntime(origin: string): Promise<LazyHostRuntime> {
   const scope = Scope.makeUnsafe()
   const hostServices = await Effect.runPromise(
-    Layer.buildWithScope(makeWebHostLayers(PRACTICE_ACCOUNT, origin), scope),
+    Layer.buildWithScope(makeWebHostLayers(PRACTICE_ACCOUNT, ExecutionEngineWeb, origin), scope),
   )
   const runHost = <A, E>(eff: Effect.Effect<A, E, HostServices>) =>
     Effect.runPromise(eff.pipe(Effect.provide(hostServices)))
 
   const platform = await runHost(HostPlatform)
-  let pool: PracticePoolState = INITIAL_PRACTICE_POOL
+  // Deployed runtime bytecode of every genesis contract, read from the node, for the
+  // synchronous calldata decoder and WhatsABI inspector.
+  const deployedCode = new Map<string, HexString>()
+  await runHost(
+    Effect.gen(function* () {
+      const node = yield* StaxNode
+      for (const address of Object.keys(devChainGenesis({ accounts: {} }))) {
+        const { bytecode } = yield* node.getBytecode(address)
+        if (bytecode.length > 2) deployedCode.set(address.toLowerCase(), bytecode)
+      }
+    }),
+  )
   let activePreview: {
     readonly preview: RealSwapPreview
     readonly isTip: boolean
@@ -110,7 +125,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
       const target: EthAddress = isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
       const slippageBps = options?.slippageBps ?? 50
       const preview = await runHost(
-        runPracticeSwapPreview(amountWei, pool, target, {
+        runPracticeSwapPreview(amountWei, target, {
           slippageBps,
           runNumber: 1,
           ...(options?.overrides ? { overrides: options.overrides } : {}),
@@ -142,7 +157,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
         ...(options?.signatureHint ? { signatureHint: options.signatureHint } : {}),
       }
       const preview = await runHost(
-        runPracticeSwapPreview(nextWei, pool, target, {
+        runPracticeSwapPreview(nextWei, target, {
           slippageBps,
           runNumber: nextRun,
           overrides,
@@ -166,7 +181,6 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
           valueWei,
           ...(gasLimit !== undefined ? { gasLimit } : {}),
           runNumber: customSimRunCount,
-          pool,
           ...(input.signatureHint ? { signatureHint: input.signatureHint } : {}),
           ...(input.customBytecode ? { customBytecode: input.customBytecode } : {}),
           ...(fromBal !== undefined ? { fromBalanceWeiOverride: fromBal } : {}),
@@ -177,7 +191,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
     },
     decodeCalldata(calldata, options) {
       const targetAddr = options?.to?.toLowerCase()
-      const bytecode = options?.bytecode ?? (targetAddr ? SEEDED_CONTRACT_BYTECODES[targetAddr] : undefined)
+      const bytecode = options?.bytecode ?? (targetAddr ? deployedCode.get(targetAddr) : undefined)
       return decodeCalldataAuto(calldata, {
         ...(options?.signature ? { signature: options.signature } : {}),
         ...(bytecode ? { bytecode } : {}),
@@ -189,25 +203,26 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
     inspectWhatsAbi(targetOrBytecode) {
       const trimmed = targetOrBytecode.trim().toLowerCase()
       const bc = /^0x[0-9a-f]{40}$/.test(trimmed)
-        ? SEEDED_CONTRACT_BYTECODES[trimmed] ?? "0x"
+        ? deployedCode.get(trimmed) ?? "0x"
         : trimmed
       return extractWhatsAbi(bc)
     },
     async signActivePreview(trigger: "user" | "agent") {
       const current = activePreview
       if (!current) return null
-      const executed = await runHost(executePracticeSwap(current.preview, pool, trigger))
-      pool = executed.nextPool
+      const executed = await runHost(executePracticeSwap(current.preview, trigger))
       activePreview = null
       return { executed, isTip: current.isTip, preview: current.preview }
     },
     hasActivePreview: () => activePreview !== null,
+    async readPool() {
+      return runHost(readPracticePool())
+    },
     async mintFaucet() {
       return runHost(mintLocalTestnetEth())
     },
     async resetTestnet() {
       const res = await runHost(resetLocalTestnet())
-      pool = INITIAL_PRACTICE_POOL
       activePreview = null
       return res
     },
@@ -225,7 +240,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
       )
     },
     async dispose() {
-      await Effect.runPromise(Scope.close(scope, undefined as never)).catch(() => {})
+      await Effect.runPromise(Scope.close(scope, Exit.void))
     },
   }
 }

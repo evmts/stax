@@ -1,4 +1,4 @@
-import type { EthAddress, NodeMode } from "@stax/core"
+import type { Bytes32, EthAddress, NodeMode } from "@stax/core"
 
 export type NodeReadRequest =
   | { readonly kind: "block_by_number"; readonly blockNumber: bigint }
@@ -22,16 +22,28 @@ export type NodeReadTarget =
   | "upstream_rpc"
   | "minimal_indexer"
 
+const BLOCK_HASH_RE = /^0x[0-9a-fA-F]{64}$/
+const ZERO_BLOCK_HASH = `0x${"00".repeat(32)}`
+
 /**
- * Canonical persistent immutable cache key namespaced by `(chainId, blockNumber, address)`
- * so entries across chains, fork blocks, and addresses never collide.
+ * Canonical persistent immutable cache key, namespaced by `(chainId, blockHash, address)`.
+ *
+ * The key names the block by hash, never by number. Two competing blocks at the same
+ * height have different hashes, so bytecode or state cached from a block that is later
+ * reorged out can never be served for the block that replaced it.
+ *
+ * @throws {Error} when `blockHash` is not a non-zero 32-byte hex string.
  */
 export function formatImmutableCacheKey(
   chainId: number,
-  blockNumber: bigint,
+  blockHash: Bytes32,
   address: EthAddress,
 ): string {
-  return `${chainId}:${blockNumber.toString(10)}:${address.toLowerCase()}`
+  const hash = blockHash.toLowerCase()
+  if (!BLOCK_HASH_RE.test(hash) || hash === ZERO_BLOCK_HASH) {
+    throw new Error(`Immutable cache keys need a non-zero 32-byte block hash, got ${blockHash}`)
+  }
+  return `${chainId}:${hash}:${address.toLowerCase()}`
 }
 
 /**
@@ -92,7 +104,7 @@ export function routeNodeRead(
 /**
  * Epoch-partitioned cache:
  * - Immutable finalized bytecode & historical blocks survive epoch invalidation, keyed by
- *   `${chainId}:${blockNumber}:${address}`.
+ *   `${chainId}:${blockHash}:${address}` so a reorg cannot poison them.
  * - Mutable balances/nonces/fork-local bytecode/fork-tip blocks reset cleanly whenever
  *   `advanceEpoch()` or `resetFork()` runs.
  */

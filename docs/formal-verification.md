@@ -53,7 +53,7 @@ bun run test:oracle
 
 ## 3. Z3 SMT Suite with Production Source Pins (`verify/smt/`)
 
-`verify/smt/proofs/` holds 15 hand-written SMT-LIB2 theorems. Each file asserts its hypotheses, then the negation of its claim, so Z3 must answer `unsat`. The runner also solves the hypotheses alone and requires `sat`, which rules out a proof that only holds because its hypotheses contradict each other.
+`verify/smt/proofs/` holds 16 hand-written SMT-LIB2 theorems. Each file asserts its hypotheses, then the negation of its claim, so Z3 must answer `unsat`. The runner also solves the hypotheses alone and requires `sat`, which rules out a proof that only holds because its hypotheses contradict each other.
 
 ```bash
 bun run test:smt
@@ -68,7 +68,7 @@ bun run test:smt
 | `sync_fencing_*` (2) | `applyFencedEvent` | Accepted events strictly advance the cursor, and a redelivered or stale event is refused |
 | `wallet_signature_bounded_by_simulation_expiry` | `makeMemoryWalletService` | No signature after the envelope or its simulation receipt expires, whatever expiry the caller claims |
 
-`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 14 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
+`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 16 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
 
 ## 4. Zero-Drift Safety Audit (`SAFETY.md`)
 
@@ -78,7 +78,7 @@ bun run test:smt
 bun run check:safety
 ```
 
-The registry audits 179 scopes and 798 operations. Adding one external call or removing one refusal changes a signature and fails CI until the row is audited again. Every row names its proof artifacts by tier (`[FV]`, `[FUZZ]`, `[TEST]`) and carries a written safety argument.
+The registry audits 199 scopes and 850 operations. Adding one external call or removing one refusal changes a signature and fails CI until the row is audited again. Every row names its proof artifacts by tier (`[FV]`, `[FUZZ]`, `[TEST]`) and carries a written safety argument.
 
 ## 5. Seeded Model-Based and Adversarial Fuzzing (`fuzz/`)
 

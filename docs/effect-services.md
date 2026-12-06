@@ -87,19 +87,38 @@ Stax draws a hard security boundary between signing keys and wallet UI:
 
 ### Canonical Tx Envelope Binding and Simulation-Before-Sign
 
-`WalletService.signTransaction` unconditionally refuses signing unless all five checks pass:
+`WalletService.signTransaction` unconditionally refuses signing unless all six checks pass:
 1. `trigger` must be `"user"`. Any `"agent"` trigger fails with `PersonOnlyViolationError`.
 2. A `SimulationReceipt` from `StaxNode.simulateBeforeSign` must be attached (`verifierTag === "zevm-local-fork"`).
-3. `simulation.succeeded` must be `true`. Reverted simulations cannot be signed.
-4. `nowMs <= simulation.expiresAtMs` and `simulation.chainId === tx.chainId`.
-5. `simulation.txDigest` must equal `computeTxDigest(tx)` over the canonical JSON envelope (`chainId`, lowercased `from`/`to`/`data`, `valueWei`, `nonce`, `gasLimit`).
+3. The receipt must be admissible for the wallet's signing scope (`signingRefusalReason`). See the table below.
+4. `simulation.succeeded` must be `true`. Reverted simulations cannot be signed.
+5. `nowMs <= simulation.expiresAtMs` and `simulation.chainId === tx.chainId`.
+6. `simulation.txDigest` must equal `computeTxDigest(tx)` over the canonical JSON envelope (`chainId`, lowercased `from`/`to`/`data`, `valueWei`, `nonce`, `gasLimit`).
+
+Every receipt states how its state was obtained and how far the result can be trusted. `StaxNode` sets these fields from the execution engine result, and the HMAC attestation covers them, so a caller cannot upgrade a receipt.
+
+| `executionKind` | State source | `trustTier` |
+| --- | --- | --- |
+| `local_evm` | Local development chain | `T0` |
+| `local_fork_lazy` | Upstream chain pinned at one block hash, read lazily over RPC | `T1` |
+| `witness_reexecution` | State proven against a verified block header | `T2` |
+| `proven` | Execution covered by a validity proof | `T2` |
+
+`stateOverridden` is `true` when the simulated state differs from the chain state at `blockHash`: a what-if balance, bytecode, storage, or block override, or any local write on a fork. An overridden receipt always has tier `T0`.
+
+| Signing scope | Signs | Refuses |
+| --- | --- | --- |
+| `canonical` (default) | `local_fork_lazy`, `witness_reexecution`, `proven` with `stateOverridden === false` | `local_evm`, every overridden receipt, any tier that contradicts its kind |
+| `local_dev` | `local_evm` with `stateOverridden === false` | Every other kind, every overridden receipt |
+
+A wallet for a live network therefore never signs from a fork with local edits, a state override, or a local development chain.
 
 ```ts
 import { Effect } from "effect"
 import { StaxNode, StaxNodeLayer } from "@stax/node"
 import { WalletService, WalletServiceMemory } from "@stax/services"
 
-const signOnBase = Effect.gen(function* () {
+const signOnLocalChain = Effect.gen(function* () {
   const node = yield* StaxNode
   const wallet = yield* WalletService
   const from = yield* wallet.getAccount()
@@ -121,7 +140,18 @@ const signOnBase = Effect.gen(function* () {
 
 ## 3. Unified Node, Simulator Studio v2 and Local-First Explorer
 
-`@stax/node` combines `@tevm/effect` (`BaseCommon`) and `voltaire-effect` (`Address`) behind `StaxNode` with three operating modes (`trusted_local`, `trusted_fork`, `light_client`).
+`@stax/node` runs every simulation in a real EVM. `ExecutionEngine` is an Effect service over the ZEVM interpreter compiled to WebAssembly (`@tevm/effect/replay` `wasmCallEngine` and `zevm-call.wasm`). It executes the target bytecode and returns gas, return data, revert data, logs, storage writes, balance changes, and the call frame tree. `StaxNode` never estimates gas and never guesses a revert.
+
+Provide the engine as a layer. `ExecutionEngineWeb` (`@stax/node/engine-web`) inlines the WebAssembly module into the browser bundle under the integrity seal. `ExecutionEngineLocal` (`@stax/node/engine-local`) loads it in Bun and the desktop process.
+
+`StaxNode` has three operating modes:
+- `trusted_local`: a local development chain. `devChainGenesis` deploys real compiled contracts (`contracts/src/StaxDevContracts.sol`: WETH, USDC, a constant-product pool, a router with the `exactInputSingle` ABI, a tip jar, a counter behind an EIP-1967 proxy). Block headers carry a real Merkle Patricia state root and the block hash is `keccak256(rlp(header))`.
+- `trusted_fork`: an upstream chain pinned at the hash of `forkBlockNumber`. The `UpstreamRpc` port supplies the header and state. Every state read passes the EIP-1898 `{ blockHash, requireCanonical: true }` selector, so a reorg fails the read instead of answering from another block.
+- `light_client`: read routing only. Simulation fails, because no verified-state execution backend exists yet.
+
+`simulate(tx, { overrides })` returns the receipt and the full `ExecutionResult`. `executeTransaction(tx)` commits the state changes, increments the nonce, charges gas, and mines a block. A transaction the chain would never include (wrong chain, wrong nonce, expired, stale block hash, gas below the intrinsic cost) fails with `NodeReadError` and produces no receipt.
+
+`formatImmutableCacheKey(chainId, blockHash, address)` keys immutable bytecode by block hash, never by block number, so a block that is reorged out cannot serve its cached entries for the block that replaced it.
 
 `routeNodeRead(request, state)` enforces fork isolation as a pure function (proved in `formal/StaxFormal/NodeRouter.lean`):
 - `address_history` always routes to `minimal_indexer`, never raw block scans.
@@ -129,7 +159,7 @@ const signOnBase = Effect.gen(function* () {
 - `EpochStateCache` keeps finalized `immutable_bytecode` across `advanceEpoch()` calls while wiping mutable balances and nonces atomically.
 
 For pre-sign inspection and debugging, `@stax/node` and `@stax/services` power **Transaction Simulator Studio v2** (`apps/host/src/simulator-view.ts`):
-- **`trace-simulator.ts` (`buildFullSimulationTrace`):** Produces `FullSimulationTrace` payloads with net asset flows (`TraceTokenChange`), nested EVM call frames (`TraceCallFrame`), storage slot diffs (`TraceStorageSlotDiff`), decoded logs (`TraceDecodedLog`), suggested fixes, and what-if state/bytecode overrides (`SimulationOverrides`).
+- **`trace-simulator.ts` (`buildFullSimulationTrace`):** Decodes one real `SimulationOutcome` into a `FullSimulationTrace`: net asset flows (`TraceTokenChange`), nested EVM call frames (`TraceCallFrame`), storage slot diffs (`TraceStorageSlotDiff`), decoded logs (`TraceDecodedLog`), and suggested fixes. Every value comes from the execution result. What-if overrides (`SimulationOverrides`) run as real executions against overridden state.
 - **`abi-inspector.ts`:** Auto-decodes and encodes Solidity calldata (`computeSelector`, `computeEventTopic`, `deriveMappingSlot`) and extracts function selectors and events directly from bytecode via Voltaire WhatsABI.
 - **`token-registry.ts` (`@stax/services`):** Resolves Base token metadata (`listIndexedTokens`, `resolveIndexedToken`, `resolveIndexedContract`) with explicit token-list provenance.
 - **Host Simulator Studio v2 (`apps/host`):** Renders a result-first 2-pane Studio featuring an icicle gas flamebar (largest-remainder 100% rounding), EVM call waterfall with inline frame inspector, storage slot diffs, run-to-run diff ghosts, keyboard shortcuts, and one-click `cast call` reproduction.

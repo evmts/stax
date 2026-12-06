@@ -15,7 +15,7 @@
   "scripts": {
     "test": "bun test packages apps infra",
     "test:contracts": "forge test --root contracts",
-    "test:formal": "sh -c 'PATH=\"$HOME/.elan/bin:$PATH\" lake --dir formal build && ! grep -rnw sorry formal/StaxFormal formal/StaxFormal.lean && (cd formal && PATH=\"$HOME/.elan/bin:$PATH\" lake env lean AuditAxioms.lean)'",
+    "test:formal": "sh -c 'cd formal && PATH=\"$HOME/.elan/bin:$PATH\" lake build && ! grep -rnw sorry StaxFormal StaxFormal.lean && PATH=\"$HOME/.elan/bin:$PATH\" lake env lean AuditAxioms.lean'",
     "test:oracle": "bun test scripts/diff-oracle.test.ts fuzz/lean-oracle.fuzz.test.ts",
     "test:smt": "python3 verify/smt/run_smt_suite.py --self-test && python3 verify/smt/run_smt_suite.py",
     "fuzz": "bun test fuzz",

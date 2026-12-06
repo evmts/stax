@@ -14,6 +14,11 @@
 //   5. No output or error text contains the signing seed or attestation secret.
 //   6. Signatures are deterministic and bind the signed digest: two different
 //      digests never share a signature.
+//   7. Signing admissibility: across every execution kind (real and retired),
+//      trust tier, override flag and signing scope, an otherwise valid, attested
+//      receipt is accepted exactly when signingRefusalReason admits it. No
+//      overridden receipt is ever accepted, a canonical wallet never accepts
+//      local_evm, and the two scopes accept disjoint receipt sets.
 //
 // Reproduce a failure: STAX_FUZZ_SEED=<seed> bun test fuzz/wallet.fuzz.test.ts
 
@@ -23,17 +28,24 @@ import {
   computeCanonicalEnvelopeDigest,
   createSimulationAttestation,
   makeMemoryWalletService,
+  signingRefusalReason,
   verifySimulationAttestation,
+  type SigningScope,
   type SimulationReceipt,
+  type SimulationReceiptUnsigned,
 } from "../packages/services/src/index.ts"
 import { FUZZ_SEED, Rng, VectorCounter, fuzzCase, iterations } from "./_harness.ts"
 import {
   ATTESTATION_SECRET,
+  EXECUTION_KINDS,
+  NON_EXECUTION_KINDS,
+  SIGNING_SCOPES,
   WALLET_ACCOUNT,
   WALLET_SECRET_SEED,
   WalletSession,
   buildReceipt,
   digestsOf,
+  referenceAdmissible,
   validEnvelope,
 } from "./_wallet-cases.ts"
 
@@ -48,6 +60,7 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
     const kinds = { approve: 0, sign: 0, direct: 0, raw: 0 }
     let accepted = 0
     let refused = 0
+    const acceptedByScope: Record<SigningScope, number> = { canonical: 0, local_dev: 0 }
     const signatureByDigest = new Map<string, string>()
     const digestBySignature = new Map<string, string>()
 
@@ -84,8 +97,10 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
             digestBySignature.set(step.signature, step.signedDigest)
             signatureByDigest.set(step.signedDigest, step.signature)
           }
-          if (step.accepted) accepted += 1
-          else refused += 1
+          if (step.accepted) {
+            accepted += 1
+            acceptedByScope[session.scope] += 1
+          } else refused += 1
         })
       }
     }
@@ -97,6 +112,9 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
     expect(kinds.sign).toBeGreaterThan(0)
     expect(kinds.direct).toBeGreaterThan(0)
     expect(signatureByDigest.size).toBeGreaterThan(0)
+    // Both signing scopes must reach the accept path.
+    expect(acceptedByScope.canonical).toBeGreaterThan(0)
+    expect(acceptedByScope.local_dev).toBeGreaterThan(0)
     console.log(
       `[stax-fuzz] wallet detail sessions=${sessions} accepted=${accepted} refused=${refused} approve=${kinds.approve} sign=${kinds.sign} direct=${kinds.direct} raw=${kinds.raw}`,
     )
@@ -108,6 +126,7 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
     for (let i = 0; i < n; i++) {
       await fuzzCase("cross-wallet", i, async () => {
         const now = 1_700_000_000_000 + rng.int(0, 1_000_000)
+        const scope = rng.pick(SIGNING_SCOPES)
         const envelope = validEnvelope(rng, now)
         const { digest, txDigest } = await digestsOf(envelope)
         if (digest === undefined || txDigest === undefined) throw new Error("valid envelope must have digests")
@@ -122,12 +141,14 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
           },
           new Set(),
           now,
+          scope,
         )
         const make = () =>
           makeMemoryWalletService({
             account: WALLET_ACCOUNT,
             secretSeed: WALLET_SECRET_SEED,
             simulationAttestationSecret: ATTESTATION_SECRET,
+            signingScope: scope,
           })
         const walletA = make()
         const walletB = make()
@@ -177,6 +198,7 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
           },
           new Set(),
           now,
+          rng.pick(SIGNING_SCOPES),
         )
         if (receipt === undefined) throw new Error("receipt must exist")
         expect(await verifySimulationAttestation(receipt, ATTESTATION_SECRET)).toBe(true)
@@ -194,7 +216,9 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
           { ...receipt, simulatedAtMs: receipt.simulatedAtMs + 1 },
           { ...receipt, expiresAtMs: receipt.expiresAtMs + 1 },
           { ...receipt, expiresAt: receipt.expiresAt + 1 },
-          { ...receipt, executionKind: "estimator_only" },
+          { ...receipt, executionKind: rng.pick(EXECUTION_KINDS.filter((k) => k !== receipt.executionKind)) },
+          { ...receipt, trustTier: receipt.trustTier === "T2" ? "T1" : "T2" },
+          { ...receipt, stateOverridden: !receipt.stateOverridden },
           { ...receipt, blockHash: `0x${"5a".repeat(32)}` },
           { ...receipt, envelopeDigest: `0x${"6b".repeat(32)}` },
           { ...receipt, txDigest: `0x${"7c".repeat(32)}` },
@@ -210,5 +234,89 @@ describe("fuzz: WalletService simulation-before-sign gate", () => {
         counter.tick(4)
       })
     }
+  })
+
+  it("accepts a receipt exactly when signingRefusalReason admits it, in both scopes", async () => {
+    const rng = new Rng(FUZZ_SEED).fork(4)
+    const tiers: ReadonlyArray<unknown> = ["T0", "T1", "T2", "T3", ""]
+    const overrides: ReadonlyArray<unknown> = [false, true, "false", undefined]
+    const kinds: ReadonlyArray<string> = [...EXECUTION_KINDS, ...NON_EXECUTION_KINDS]
+    const rounds = iterations(2)
+    let admitted = 0
+    let combos = 0
+    for (let round = 0; round < rounds; round++) {
+      for (const kind of kinds) {
+        for (const tier of tiers) {
+          for (const overridden of overrides) {
+            await fuzzCase("admissibility", combos, async () => {
+              combos += 1
+              const now = 1_700_000_000_000 + rng.int(0, 1_000_000)
+              const envelope = validEnvelope(rng, now)
+              const { digest, txDigest } = await digestsOf(envelope)
+              if (digest === undefined || txDigest === undefined) throw new Error("valid envelope must have digests")
+              const { receipt: honest } = await buildReceipt(
+                rng,
+                {
+                  chainId: envelope.chainId,
+                  txDigest,
+                  blockHash: envelope.simulationBlockHash,
+                  envelopeDigest: digest,
+                  expiresAt: now + 60_000,
+                },
+                new Set(),
+                now,
+                "canonical",
+              )
+              if (honest === undefined) throw new Error("receipt must exist")
+              // Rewrite the trust fields and attest the result with the real secret, so only
+              // the admissibility guard can refuse it.
+              const { attestation: _old, ...rest } = honest
+              const unsigned = {
+                ...rest,
+                executionKind: kind,
+                trustTier: tier,
+                stateOverridden: overridden,
+              } as unknown as SimulationReceiptUnsigned
+              const receipt: SimulationReceipt = {
+                ...unsigned,
+                attestation: await createSimulationAttestation(unsigned, ATTESTATION_SECRET),
+              }
+              const verdicts: Record<SigningScope, boolean> = { canonical: false, local_dev: false }
+              for (const scope of SIGNING_SCOPES) {
+                const wallet = makeMemoryWalletService({
+                  account: WALLET_ACCOUNT,
+                  secretSeed: WALLET_SECRET_SEED,
+                  simulationAttestationSecret: ATTESTATION_SECRET,
+                  signingScope: scope,
+                })
+                const exit = await Effect.runPromiseExit(
+                  wallet.approveEnvelope({ envelope, simulation: receipt, trigger: "user", nowMs: now }),
+                )
+                const expected = referenceAdmissible(receipt, scope)
+                expect(signingRefusalReason(receipt, scope) === undefined).toBe(expected)
+                expect(Exit.isSuccess(exit)).toBe(expected)
+                if (Exit.isFailure(exit)) {
+                  expect((Cause.squash(exit.cause) as { _tag?: string })._tag).toBe("SimulationRequiredError")
+                }
+                verdicts[scope] = Exit.isSuccess(exit)
+                // The safety rules, stated directly rather than through the reference.
+                if (overridden === true) expect(verdicts[scope]).toBe(false)
+                if (scope === "canonical" && kind === "local_evm") expect(verdicts[scope]).toBe(false)
+                if (scope === "local_dev" && kind !== "local_evm") expect(verdicts[scope]).toBe(false)
+                if (!EXECUTION_KINDS.some((k) => k === kind)) expect(verdicts[scope]).toBe(false)
+                if (verdicts[scope]) admitted += 1
+                counter.tick()
+              }
+              // No receipt authorizes a signature in both scopes.
+              expect(verdicts.canonical && verdicts.local_dev).toBe(false)
+            })
+          }
+        }
+      }
+    }
+    // Exactly four combinations are admissible per round: local_evm/T0 under local_dev, and
+    // local_fork_lazy/T1, witness_reexecution/T2, proven/T2 under canonical.
+    expect(admitted).toBe(4 * rounds)
+    expect(combos).toBe(kinds.length * tiers.length * overrides.length * rounds)
   })
 })

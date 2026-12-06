@@ -4,8 +4,9 @@ export const WEI_PER_ETH = 1_000_000_000_000_000_000n
 export const MICRO_PER_USDC = 1_000_000n
 
 /**
- * First-party local testnet pool state (integer base units only, zero floats).
- * Initialized with 50 ETH / 142,500 USDC (~2,850 USDC/ETH) on the local Base fork.
+ * Snapshot of the local chain's WETH/USDC pool and the practice account, read from contract
+ * storage (integer base units only, zero floats). Genesis holds 50 WETH / 142,500 USDC
+ * (~2,850 USDC/ETH) in the pool and 250 USDC in the practice account.
  */
 export interface PracticePoolState {
   readonly ethReserveWei: bigint
@@ -17,7 +18,7 @@ export interface PracticePoolState {
 export const INITIAL_PRACTICE_POOL: PracticePoolState = {
   ethReserveWei: 50n * WEI_PER_ETH,
   usdcReserveMicro: 142_500n * MICRO_PER_USDC,
-  userUsdcMicro: 0n,
+  userUsdcMicro: 250n * MICRO_PER_USDC,
   nonce: 0,
 }
 

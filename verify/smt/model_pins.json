@@ -84,7 +84,19 @@
       "file": "packages/services/src/wallet.ts",
       "symbol": "makeMemoryWalletService",
       "lines": "567",
-      "sha256": "97df3ff850490c082646cf97c81e6f488be97cd1a757dfbf83ce720de1d17288"
+      "sha256": "0ede86f2376460ab58c7b301a7b84009ef2b40fa69f352d736bc3103ddd0e82d"
+    },
+    "wallet.signingRefusalReason": {
+      "file": "packages/services/src/wallet.ts",
+      "symbol": "signingRefusalReason",
+      "lines": "29",
+      "sha256": "70319312a9859d67b71ffdba13e3de805b3c43767b3d5cd33b41d7b592c9e1f7"
+    },
+    "wallet.trustTierFor": {
+      "file": "packages/services/src/wallet.ts",
+      "symbol": "trustTierFor",
+      "lines": "7",
+      "sha256": "a3695b6de96306ae927f874209416c6673b34ffcd2da2b4d38a1300575ea5e1e"
     }
   },
   "proofs": {
@@ -102,7 +114,8 @@
     "vault_settle_cumulative_conservation.smt2": "27d6a4d2efb42ed29cb5b7e2b35d65d3eaf634165952f814ee06b9797b5c5e55",
     "vault_settle_replay_path_independence.smt2": "0a03bb69ad8378fb09c77f15efbe4b6ded51324a8a691eb8d5a973cc57a9e524",
     "vault_withdraw_and_fee_claim_solvency.smt2": "376581784c060af914a726b54a8b538f9b45857992710adcbb1970e3fa3c5739",
-    "wallet_signature_bounded_by_simulation_expiry.smt2": "c4f9a85b52d19ba4bbf79d96c2203faf26de4dd06e7c5d688bfe0b7922bcba58"
+    "wallet_signature_bounded_by_simulation_expiry.smt2": "c4f9a85b52d19ba4bbf79d96c2203faf26de4dd06e7c5d688bfe0b7922bcba58",
+    "wallet_signing_scope_admissibility.smt2": "1bb5d275b2531ba67d2213d7a545b9eff2455cdcbe1c4552d5226711b8f8b092"
   },
   "theorems": {
     "vault_open_reservation_conservation": [
@@ -156,6 +169,11 @@
     ],
     "wallet_signature_bounded_by_simulation_expiry": [
       "wallet.makeMemoryWalletService"
+    ],
+    "wallet_signing_scope_admissibility": [
+      "wallet.makeMemoryWalletService",
+      "wallet.signingRefusalReason",
+      "wallet.trustTierFor"
     ]
   }
 }

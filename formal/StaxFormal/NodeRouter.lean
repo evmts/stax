@@ -352,4 +352,114 @@ theorem mutable_roundtrip_and_cleared_on_advance (c : TwoTierCache) (k v : Strin
   · simp [getMutable, setMutable]
   · rfl
 
+-- ---------------------------------------------------------------------------
+-- Hash-keyed immutable cache keys (reorg safety)
+-- ---------------------------------------------------------------------------
+
+/-- One character of `[0-9a-f]`. -/
+def isLowerHexDigit (ch : Char) : Bool :=
+  (decide ('0' ≤ ch) && decide (ch ≤ '9')) || (decide ('a' ≤ ch) && decide (ch ≤ 'f'))
+
+/-- A block hash that `formatImmutableCacheKey` accepts: after lowercasing, `0x` and 64 hex
+    digits, not all zero. Lowercasing is ASCII, which agrees with `toLowerCase` on every
+    string the check can accept. -/
+def validBlockHash (blockHash : String) : Bool :=
+  match blockHash.toList.map Char.toLower with
+  | '0' :: 'x' :: digits =>
+    digits.length == 64 && digits.all isLowerHexDigit && digits.any (fun ch => ch != '0')
+  | _ => false
+
+/-- `formatImmutableCacheKey(chainId, blockHash, address)` in `@stax/node`: the key
+    `${chainId}:${blockHashLower}:${addressLower}`. `none` models the `Error` it throws when
+    the block hash is not a non-zero 32-byte hex string, such as a block number. The key
+    names the block by hash and never by number. -/
+def immutableCacheKey (chainId : Nat) (blockHash address : String) : Option String :=
+  if validBlockHash blockHash then
+    some (toString chainId ++ ":" ++ blockHash.toLower ++ ":" ++ address.toLower)
+  else none
+
+theorem immutableCacheKey_some {chainId : Nat} {blockHash address key : String}
+    (h : immutableCacheKey chainId blockHash address = some key) :
+    validBlockHash blockHash = true ∧
+      key = toString chainId ++ ":" ++ blockHash.toLower ++ ":" ++ address.toLower := by
+  unfold immutableCacheKey at h
+  by_cases hv : validBlockHash blockHash = true
+  · simp only [hv, ↓reduceIte, Option.some.injEq] at h
+    exact ⟨hv, h.symm⟩
+  · simp [hv] at h
+
+/-- The key is injective in the block hash: for a fixed chain and address, two hashes that
+    produce the same key are the same hash up to letter case. -/
+theorem immutableCacheKey_injective_blockHash {chainId : Nat} {h₁ h₂ address key : String}
+    (e₁ : immutableCacheKey chainId h₁ address = some key)
+    (e₂ : immutableCacheKey chainId h₂ address = some key) :
+    h₁.toLower = h₂.toLower := by
+  obtain ⟨_, k₁⟩ := immutableCacheKey_some e₁
+  obtain ⟨_, k₂⟩ := immutableCacheKey_some e₂
+  have hl := congrArg String.toList (k₁.symm.trans k₂)
+  simp only [String.toList_append, List.append_assoc, List.append_cancel_left_eq] at hl
+  exact String.toList_inj.mp (List.append_cancel_right hl)
+
+/-- Block numbers, the zero hash, and short hashes are never accepted as block identity. -/
+theorem immutableCacheKey_rejects_non_hash (chainId : Nat) (address : String) :
+    immutableCacheKey chainId "25000000" address = none ∧
+    immutableCacheKey chainId "0x17d7840" address = none ∧
+    immutableCacheKey chainId
+      "0x0000000000000000000000000000000000000000000000000000000000000000" address = none := by
+  refine ⟨?_, ?_, ?_⟩ <;> simp only [immutableCacheKey] <;> rw [ite_eq_right_iff] <;>
+    intro h <;> exact absurd h (by decide)
+
+private theorem find?_filter_of_imp {α : Type} (p q : α → Bool) (l : List α)
+    (himp : ∀ x, p x = true → q x = true) :
+    (l.filter q).find? p = l.find? p := by
+  induction l with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases hp : p x = true
+    · simp [List.filter, himp x hp, List.find?, hp]
+    · cases hq : q x <;> simp [List.filter, hq, List.find?, hp, ih]
+
+/-- Writing one immutable key never changes the lookup of a different key. -/
+theorem getImmutable_setImmutable_ne (c : TwoTierCache) {k₁ k₂ : String} (v : String)
+    (hne : k₁ ≠ k₂) :
+    getImmutable (setImmutable c k₁ v) k₂ = getImmutable c k₂ := by
+  unfold getImmutable setImmutable
+  have hhead : ((k₁, v).1 == k₂) = false := by simpa using hne
+  have hfilter :
+      (c.immutable.filter (fun e => e.1 != k₁)).find? (fun e => e.1 == k₂) =
+        c.immutable.find? (fun e => e.1 == k₂) := by
+    apply find?_filter_of_imp
+    intro x hx
+    have hx' : x.1 = k₂ := by simpa using hx
+    simp [hx', Ne.symm hne]
+  simp only [List.find?_cons, hhead, hfilter]
+
+/-- Immutable lookups are unchanged by any number of epoch advances. -/
+theorem getImmutable_advanceEpochs (n : Nat) (c : TwoTierCache) (k : String) :
+    getImmutable (advanceEpochs n c) k = getImmutable c k := by
+  induction n generalizing c with
+  | zero => rfl
+  | succ m ih =>
+    simp only [advanceEpochs]
+    rw [ih (advanceEpoch c)]
+    rfl
+
+/-- Reorg safety. Block `hOld` is cached, then reorged out and replaced by block `hNew` at
+    the same height. The entry cached for `hOld` is never served for `hNew`: a lookup under
+    the new block's key sees exactly what it saw before the old entry was written, after any
+    number of epoch advances. -/
+theorem reorged_block_entry_never_served (c : TwoTierCache) (chainId : Nat)
+    {hOld hNew address kOld kNew : String} (v : String) (n : Nat)
+    (hdiff : hOld.toLower ≠ hNew.toLower)
+    (eOld : immutableCacheKey chainId hOld address = some kOld)
+    (eNew : immutableCacheKey chainId hNew address = some kNew) :
+    getImmutable (setImmutable c kOld v) kNew = getImmutable c kNew ∧
+      getImmutable (advanceEpochs n (setImmutable c kOld v)) kNew = getImmutable c kNew := by
+  have hne : kOld ≠ kNew := by
+    intro heq
+    subst heq
+    exact hdiff (immutableCacheKey_injective_blockHash eOld eNew)
+  have hset := getImmutable_setImmutable_ne c v hne
+  exact ⟨hset, by rw [getImmutable_advanceEpochs, hset]⟩
+
 end StaxFormal.NodeRouter

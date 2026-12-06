@@ -10,7 +10,8 @@ import { gzipSync } from "node:zlib"
 import { Effect } from "effect"
 
 import { computeSri, sealManifest, verifyResourceBytes } from "../packages/integrity/src/index.ts"
-import { routeNodeRead } from "../packages/node/src/index.ts"
+import { ExecutionEngine, makeStaxNode, routeNodeRead } from "../packages/node/src/index.ts"
+import { ExecutionEngineLocal } from "../packages/node/src/execution-engine-local.ts"
 import { makeInMemoryServiceRegistry } from "../packages/services/src/index.ts"
 import { createStaxMcpServer } from "../packages/mcp/src/index.ts"
 
@@ -27,7 +28,10 @@ const BUDGETS = {
   routeNodeReadMinOpsPerSec: 1_000_000,
   serviceRegistryFindMinOpsPerSec: 50_000,
   mcpRunMaxP95Ms: 25.0,
-  hostBundleMaxGzipBytes: 150 * 1024,
+  // Sum of every asset, including the lazy runtime chunk. That chunk now carries the ZEVM
+  // WebAssembly engine inlined as base64 (about 290 KiB gzipped), which is the real EVM the
+  // host executes simulations in. The first-load budget lives in frontend-perf.mjs.
+  hostBundleMaxGzipBytes: 420 * 1024,
 }
 
 function makeDeterministicPayload(sizeBytes) {
@@ -286,7 +290,12 @@ async function main() {
   }
 
   // 5. mcp/run cell execution latency (p50/p95 ms)
-  const mcpServer = createStaxMcpServer({ workspaceRoot: ROOT })
+  // The MCP server reads through a real engine-backed node on the local development chain.
+  const engine = await Effect.runPromise(Effect.gen(function* () {
+    return yield* ExecutionEngine
+  }).pipe(Effect.provide(ExecutionEngineLocal)))
+  const mcpNode = makeStaxNode({ mode: "trusted_local", chainId: 8453 }, engine)
+  const mcpServer = createStaxMcpServer({ workspaceRoot: ROOT, node: mcpNode })
   const mcpCell = [
     `const r = await ctx.call("node/read", { kind: "mutable_account", address: "${addr}" })`,
     `return done({ target: r.target, chainId: r.chainId })`,

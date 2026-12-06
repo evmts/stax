@@ -7,6 +7,11 @@
 // the wallet, whether the wallet must refuse. The same fault vector is encoded
 // for the Lean model in `formal/StaxFormal/Wallet.lean`, which predicts the
 // exact typed refusal.
+//
+// Every session picks one signing scope. A valid receipt is internally consistent
+// (its trust tier is the one its execution kind earns) and admissible for that
+// scope: `local_evm` for a `local_dev` wallet, a lazy fork, witness or proven
+// receipt for a `canonical` wallet.
 
 import { Cause, Effect, Exit } from "effect"
 import type { Bytes32, EthAddress, HexString, InvocationTrigger } from "../packages/core/src/index.ts"
@@ -19,6 +24,8 @@ import {
   envelopeToTransactionRequest,
   normalizeTransactionEnvelope,
   type EnvelopeApproval,
+  type SigningScope,
+  type SimulationExecutionKind,
   type SimulationReceipt,
   type SimulationReceiptUnsigned,
   type TransactionRequest,
@@ -66,7 +73,18 @@ export type EnvelopeFault = (typeof ENVELOPE_FAULTS)[number]
 export const RECEIPT_FAULTS = [
   "missing",
   "verifierTag",
-  "executionKind",
+  // executionKind is not one of the four real EVM execution kinds (legacy or unknown).
+  "unknownExecutionKind",
+  // trustTier is not the tier trustTierFor(executionKind, stateOverridden) assigns.
+  "tierMismatch",
+  // stateOverridden is true, with the honest tier T0.
+  "stateOverridden",
+  // stateOverridden is not a boolean.
+  "overrideUnstated",
+  // A local_evm receipt given to a canonical wallet.
+  "localEvmUnderCanonical",
+  // A lazy fork, witness or proven receipt given to a local_dev wallet.
+  "nonLocalUnderLocalDev",
   "reverted",
   "numerics",
   "expiredMs",
@@ -82,6 +100,58 @@ export const RECEIPT_FAULTS = [
   "envelopeDigestMismatch",
 ] as const
 export type ReceiptFault = (typeof RECEIPT_FAULTS)[number]
+
+export const SIGNING_SCOPES: ReadonlyArray<SigningScope> = ["canonical", "local_dev"]
+export const EXECUTION_KINDS: ReadonlyArray<SimulationExecutionKind> = [
+  "local_evm",
+  "witness_reexecution",
+  "local_fork_lazy",
+  "proven",
+]
+/** Values that are not real EVM execution kinds: the retired ones, and junk. */
+export const NON_EXECUTION_KINDS: ReadonlyArray<string> = [
+  "fork_execution",
+  "estimator_only",
+  "LOCAL_EVM",
+  "",
+  "remote_rpc",
+]
+export const TRUST_TIERS = ["T0", "T1", "T2"] as const
+
+/** Receipt faults that apply to a wallet with `scope`. Each scope-mismatch fault fits one scope. */
+export function receiptFaultsFor(scope: SigningScope): ReadonlyArray<ReceiptFault> {
+  return RECEIPT_FAULTS.filter((f) =>
+    scope === "canonical" ? f !== "nonLocalUnderLocalDev" : f !== "localEvmUnderCanonical",
+  )
+}
+
+/**
+ * Reference for `trustTierFor`, written from the tier table rather than imported, so a change
+ * to the production rule shows up as a discrepancy.
+ */
+export function referenceTier(kind: SimulationExecutionKind, overridden: boolean): "T0" | "T1" | "T2" {
+  if (overridden) return "T0"
+  if (kind === "local_evm") return "T0"
+  if (kind === "local_fork_lazy") return "T1"
+  return "T2"
+}
+
+/** Reference for `signingRefusalReason(receipt, scope) === undefined`. */
+export function referenceAdmissible(
+  receipt: { readonly executionKind: unknown; readonly trustTier: unknown; readonly stateOverridden: unknown },
+  scope: SigningScope,
+): boolean {
+  const kind = EXECUTION_KINDS.find((k) => k === receipt.executionKind)
+  if (kind === undefined || typeof receipt.stateOverridden !== "boolean") return false
+  if (receipt.trustTier !== referenceTier(kind, receipt.stateOverridden)) return false
+  if (receipt.stateOverridden) return false
+  return scope === "local_dev" ? kind === "local_evm" : kind !== "local_evm"
+}
+
+/** An execution kind a wallet with `scope` signs for. */
+export function admissibleKind(rng: Rng, scope: SigningScope): SimulationExecutionKind {
+  return scope === "local_dev" ? "local_evm" : rng.pick(["local_fork_lazy", "witness_reexecution", "proven"] as const)
+}
 
 /** Maps lowercase hex digests to small natural numbers for the Lean model. 0 means invalid. */
 export class Interner {
@@ -202,8 +272,27 @@ export async function buildReceipt(
   },
   faults: ReadonlySet<ReceiptFault>,
   now: number,
+  scope: SigningScope,
 ): Promise<ReceiptView> {
   if (faults.has("missing")) return { receipt: undefined, faults }
+
+  // Execution kind, override flag and tier, in the order signingRefusalReason checks them.
+  let executionKind: string = admissibleKind(rng, scope)
+  if (faults.has("localEvmUnderCanonical")) executionKind = "local_evm"
+  if (faults.has("nonLocalUnderLocalDev")) executionKind = admissibleKind(rng, "canonical")
+  if (faults.has("unknownExecutionKind")) executionKind = rng.pick(NON_EXECUTION_KINDS)
+  let stateOverridden: unknown = false
+  if (faults.has("stateOverridden")) stateOverridden = true
+  if (faults.has("overrideUnstated")) stateOverridden = rng.pick(["false", 0, null, "true"])
+  const knownKind = EXECUTION_KINDS.find((k) => k === executionKind)
+  const honestTier =
+    knownKind !== undefined && typeof stateOverridden === "boolean"
+      ? referenceTier(knownKind, stateOverridden)
+      : rng.pick(TRUST_TIERS)
+  let trustTier: string = honestTier
+  if (faults.has("tierMismatch")) {
+    trustTier = rng.pick(["T0", "T1", "T2", "T3", "t1", ""].filter((t) => t !== honestTier))
+  }
 
   let unsigned: SimulationReceiptUnsigned = {
     receiptId: `sim-${++receiptSeq}-${rng.int(0, 0xffff).toString(16)}`,
@@ -216,7 +305,9 @@ export async function buildReceipt(
     simulatedAtMs: Math.max(0, now - rng.int(0, 500)),
     expiresAtMs: now + rng.int(500, 400_000),
     verifierTag: "zevm-local-fork",
-    executionKind: "fork_execution",
+    executionKind: executionKind as SimulationExecutionKind,
+    trustTier: trustTier as SimulationReceiptUnsigned["trustTier"],
+    stateOverridden: stateOverridden as boolean,
     blockHash: randomCase(rng, target.blockHash) as Bytes32,
     envelopeDigest: randomCase(rng, target.envelopeDigest) as Bytes32,
     expiresAt: target.expiresAt,
@@ -225,7 +316,6 @@ export async function buildReceipt(
   if (faults.has("verifierTag")) {
     unsigned = { ...unsigned, verifierTag: "remote-rpc" as unknown as "zevm-local-fork" }
   }
-  if (faults.has("executionKind")) unsigned = { ...unsigned, executionKind: "estimator_only" }
   if (faults.has("reverted")) unsigned = { ...unsigned, succeeded: false }
   if (faults.has("expiredMs")) unsigned = { ...unsigned, expiresAtMs: Math.max(0, now - rng.int(1, 5_000)) }
   if (faults.has("expired")) unsigned = { ...unsigned, expiresAt: Math.max(0, now - rng.int(1, 5_000)) }
@@ -338,8 +428,12 @@ export function encodeEnvelope(view: EnvelopeView, ids: Interner): string {
 }
 
 /**
- * receiptId,verifierOk,forkExecution,succeeded,numericsValid,expiresAtMs,expiresAt,blockHash,
- * simBlockHashAgrees,envelopeDigestValid,canonicalAgrees,envelopeDigest,chainId,attestationOk,txDigest
+ * receiptId,verifierOk,executionKind,trustTier,stateOverridden,succeeded,numericsValid,expiresAtMs,
+ * expiresAt,blockHash,simBlockHashAgrees,envelopeDigestValid,canonicalAgrees,envelopeDigest,chainId,
+ * attestationOk,txDigest
+ *
+ * A kind, tier or override flag outside its TypeScript union is sent as `other`, which the oracle
+ * parses to `none`.
  *
  * `attestationOk` comes from the generator's knowledge of how the receipt was built, never from
  * the wallet's own verifier.
@@ -362,7 +456,9 @@ export function encodeReceipt(view: ReceiptView, ids: Interner): string {
   return [
     ids.id(`receipt:${r.receiptId}`),
     b(r.verifierTag === "zevm-local-fork"),
-    b(r.executionKind === "fork_execution"),
+    EXECUTION_KINDS.find((k) => k === r.executionKind) ?? "other",
+    TRUST_TIERS.find((t) => t === r.trustTier) ?? "other",
+    r.stateOverridden === true ? "1" : r.stateOverridden === false ? "0" : "other",
     b(r.succeeded),
     b(numericsValid),
     nat(r.expiresAtMs),
@@ -562,11 +658,17 @@ export class WalletSession {
   private readonly records: Array<ApprovalRecord> = []
   private clock: number
 
+  readonly scope: SigningScope
+  private readonly receiptFaults: ReadonlyArray<ReceiptFault>
+
   constructor(private readonly rng: Rng) {
+    this.scope = rng.pick(SIGNING_SCOPES)
+    this.receiptFaults = receiptFaultsFor(this.scope)
     this.wallet = makeMemoryWalletService({
       account: WALLET_ACCOUNT,
       secretSeed: WALLET_SECRET_SEED,
       simulationAttestationSecret: ATTESTATION_SECRET,
+      signingScope: this.scope,
     })
     this.clock = 1_700_000_000_000 + rng.int(0, 1_000_000)
   }
@@ -577,7 +679,7 @@ export class WalletSession {
 
   /** The Lean line that resets the oracle's wallet to this session's fresh state. */
   resetCommand(): string {
-    return "wallet\treset\t1"
+    return `wallet\treset\t1\t${this.scope}`
   }
 
   private trigger(): InvocationTrigger {
@@ -621,7 +723,7 @@ export class WalletSession {
     const trigger = this.trigger()
     const clock = this.nowChoice(now)
     const envFaults = pickFaults(rng, ENVELOPE_FAULTS, 0.3)
-    const rcptFaults = pickFaults(rng, RECEIPT_FAULTS, 0.35)
+    const rcptFaults = pickFaults(rng, this.receiptFaults, 0.35)
 
     const envView = await buildEnvelope(rng, validEnvelope(rng, now), envFaults, now)
     const e = envView.envelope
@@ -638,6 +740,7 @@ export class WalletSession {
       },
       rcptFaults,
       now,
+      this.scope,
     )
 
     const res = await settle(
@@ -728,15 +831,27 @@ export class WalletSession {
         },
         new Set(),
         now,
+        this.scope,
       )
     } else if (signFaults.has("otherReceiptId")) {
       signFaults.delete("otherReceiptId")
     }
     if (signFaults.has("tamperedReceipt") && supplied === undefined && rec.receiptView.receipt !== undefined) {
       const honest = rec.receiptView.receipt
-      const tampered: SimulationReceipt = rng.bool()
-        ? { ...honest, gasUsed: honest.gasUsed + 1n }
-        : { ...honest, succeeded: false }
+      const mode = rng.int(0, 2)
+      // Raising gas, flipping the outcome, or upgrading the trust claim all break the attestation.
+      const tampered: SimulationReceipt =
+        mode === 0
+          ? { ...honest, gasUsed: honest.gasUsed + 1n }
+          : mode === 1
+            ? { ...honest, succeeded: false }
+            : this.scope === "local_dev"
+              ? { ...honest, executionKind: "local_evm", trustTier: "T0", stateOverridden: !honest.stateOverridden }
+              : {
+                  ...honest,
+                  executionKind: honest.executionKind === "proven" ? "witness_reexecution" : "proven",
+                  trustTier: "T2",
+                }
       supplied = { receipt: tampered, faults: new Set<ReceiptFault>(["forgedAttestation"]) }
     } else if (signFaults.has("tamperedReceipt")) {
       signFaults.delete("tamperedReceipt")
@@ -787,7 +902,7 @@ export class WalletSession {
     const trigger = this.trigger()
     const clock = this.nowChoice(now)
     const txFaults = pickFaults<TxFault>(rng, TX_FAULTS, 0.3)
-    const rcptFaults = pickFaults(rng, RECEIPT_FAULTS, 0.3)
+    const rcptFaults = pickFaults(rng, this.receiptFaults, 0.3)
 
     const env = validEnvelope(rng, now)
     let tx: TransactionRequest = {
@@ -845,6 +960,7 @@ export class WalletSession {
       },
       rcptFaults,
       now,
+      this.scope,
     )
 
     const res = await settle(

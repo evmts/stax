@@ -193,9 +193,38 @@ private def parseWalletEnvelope (s : String) : StaxFormal.Wallet.Envelope :=
     digest := natAt xs 8
     txDigest := natAt xs 9 }
 
-/-- receiptId,verifierOk,forkExecution,succeeded,numericsValid,expiresAtMs,expiresAt,blockHash,
-    simBlockHashAgrees,envelopeDigestValid,canonicalAgrees,envelopeDigest,chainId,attestationOk,
-    txDigest. The literal `none` means that no receipt was supplied. -/
+/-- `SimulationExecutionKind` token. Any other token, such as a retired kind, is `none`. -/
+private def parseExecutionKind (s : String) : Option StaxFormal.Wallet.ExecutionKind :=
+  match s with
+  | "local_evm" => some StaxFormal.Wallet.ExecutionKind.localEvm
+  | "witness_reexecution" => some StaxFormal.Wallet.ExecutionKind.witnessReexecution
+  | "local_fork_lazy" => some StaxFormal.Wallet.ExecutionKind.localForkLazy
+  | "proven" => some StaxFormal.Wallet.ExecutionKind.proven
+  | _ => none
+
+/-- `SimulationTrustTier` token. Any other token is `none`. -/
+private def parseSimTrustTier (s : String) : Option StaxFormal.Wallet.TrustTier :=
+  match s with
+  | "T0" => some StaxFormal.Wallet.TrustTier.t0
+  | "T1" => some StaxFormal.Wallet.TrustTier.t1
+  | "T2" => some StaxFormal.Wallet.TrustTier.t2
+  | _ => none
+
+/-- `stateOverridden`: `1` true, `0` false, any other token a non-boolean value. -/
+private def parseOptBool (s : String) : Option Bool :=
+  if s == "1" then some true else if s == "0" then some false else none
+
+private def parseSigningScope (s : String) : StaxFormal.Wallet.SigningScope :=
+  if s == "local_dev" then StaxFormal.Wallet.SigningScope.localDev
+  else StaxFormal.Wallet.SigningScope.canonical
+
+private def strAt (xs : List String) (i : Nat) : String :=
+  (xs[i]?).getD ""
+
+/-- receiptId,verifierOk,executionKind,trustTier,stateOverridden,succeeded,numericsValid,
+    expiresAtMs,expiresAt,blockHash,simBlockHashAgrees,envelopeDigestValid,canonicalAgrees,
+    envelopeDigest,chainId,attestationOk,txDigest. The literal `none` means that no receipt was
+    supplied. -/
 private def parseWalletReceipt (s : String) : Option StaxFormal.Wallet.Receipt :=
   if s == "none" then
     none
@@ -204,19 +233,21 @@ private def parseWalletReceipt (s : String) : Option StaxFormal.Wallet.Receipt :
     some
       { receiptId := natAt xs 0
         verifierOk := boolAt xs 1
-        forkExecution := boolAt xs 2
-        succeeded := boolAt xs 3
-        numericsValid := boolAt xs 4
-        expiresAtMs := natAt xs 5
-        expiresAt := natAt xs 6
-        blockHash := natAt xs 7
-        simBlockHashAgrees := boolAt xs 8
-        envelopeDigestValid := boolAt xs 9
-        canonicalAgrees := boolAt xs 10
-        envelopeDigest := natAt xs 11
-        chainId := natAt xs 12
-        attestationOk := boolAt xs 13
-        txDigest := natAt xs 14 }
+        executionKind := parseExecutionKind (strAt xs 2)
+        trustTier := parseSimTrustTier (strAt xs 3)
+        stateOverridden := parseOptBool (strAt xs 4)
+        succeeded := boolAt xs 5
+        numericsValid := boolAt xs 6
+        expiresAtMs := natAt xs 7
+        expiresAt := natAt xs 8
+        blockHash := natAt xs 9
+        simBlockHashAgrees := boolAt xs 10
+        envelopeDigestValid := boolAt xs 11
+        canonicalAgrees := boolAt xs 12
+        envelopeDigest := natAt xs 13
+        chainId := natAt xs 14
+        attestationOk := boolAt xs 15
+        txDigest := natAt xs 16 }
 
 /-- approvalId,digest,approvedBy,timestampsValid,expiresAt -/
 private def parseWalletClaim (s : String) : StaxFormal.Wallet.ApprovalClaim :=
@@ -260,7 +291,7 @@ private def initialBatchState : BatchState :=
     genesisHash := "0x00"
     sync := StaxFormal.SyncJournal.initial "0x00"
     auth := StaxFormal.McpAuth.initial
-    wallet := StaxFormal.Wallet.initial 1 }
+    wallet := StaxFormal.Wallet.initial 1 StaxFormal.Wallet.SigningScope.canonical }
 
 private def handleIntegrity (args : List String) : String :=
   match args with
@@ -384,6 +415,23 @@ private def handleRouter (c : TwoTierCache) (args : List String) : TwoTierCache 
   | ["advance"] =>
     let c' := advanceEpoch c
     (c', s!"ok\t{c'.epoch}\t{c'.immutable.length}\t{c'.mutable.length}")
+  | ["key", chainS, hashS, addrS] =>
+    match immutableCacheKey (chainS.toNat?.getD 0) hashS addrS with
+    | some k => (c, s!"ok\t{k}")
+    | none => (c, "err:invalidBlockHash")
+  | ["setImmAt", chainS, hashS, addrS, v] =>
+    match immutableCacheKey (chainS.toNat?.getD 0) hashS addrS with
+    | some k =>
+      let c' := setImmutable c k v
+      (c', s!"ok\t{c'.epoch}")
+    | none => (c, "err:invalidBlockHash")
+  | ["getImmAt", chainS, hashS, addrS] =>
+    match immutableCacheKey (chainS.toNat?.getD 0) hashS addrS with
+    | some k =>
+      match getImmutable c k with
+      | some v => (c, s!"HIT:{v}")
+      | none => (c, "MISS")
+    | none => (c, "err:invalidBlockHash")
   | _ => (c, "err:badCommand")
 
 private def handleSync (genHash : String) (s : JournalState) (args : List String) :
@@ -452,8 +500,8 @@ private def handleAuth (s : AuthState) (args : List String) : AuthState × Strin
 private def handleWallet (w : StaxFormal.Wallet.WalletState) (args : List String) :
     StaxFormal.Wallet.WalletState × String :=
   match args with
-  | ["reset", acctS] =>
-    (StaxFormal.Wallet.initial (acctS.toNat?.getD 0), "ok")
+  | ["reset", acctS, scopeS] =>
+    (StaxFormal.Wallet.initial (acctS.toNat?.getD 0) (parseSigningScope scopeS), "ok")
   | ["approve", trigS, nowValidS, nowS, envS, rcptS] =>
     match StaxFormal.Wallet.approve w (parseWalletEnvelope envS) (parseWalletReceipt rcptS)
         (parseWalletTrigger trigS) (nowValidS == "1") (nowS.toNat?.getD 0) with

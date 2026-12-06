@@ -19,6 +19,7 @@ import {
 } from "../packages/integrity/src/index.ts"
 import {
   EpochStateCache,
+  formatImmutableCacheKey,
   routeNodeRead,
   type NodeReadRequest,
 } from "../packages/node/src/index.ts"
@@ -732,7 +733,7 @@ async function buildAndExecuteSuite(): Promise<SuiteExecution> {
   }
 
   // =========================================================================
-  // 3. @stax/node — 620 vectors (400 routeNodeRead + 220 EpochStateCache)
+  // 3. @stax/node: 400 routeNodeRead + 220 EpochStateCache + ~400 hash-keyed cache vectors
   // =========================================================================
   const modes: ReadonlyArray<NodeMode> = ["trusted_local", "trusted_fork", "light_client"]
   const dummyAddr = "0x1111111111111111111111111111111111111111"
@@ -858,6 +859,115 @@ async function buildAndExecuteSuite(): Promise<SuiteExecution> {
           "router\tadvance",
           `ok\t${nextEp}\t${immKeysPresent.size}\t0`,
         )
+      }
+    }
+  }
+
+  // 3c. Hash-keyed immutable cache: formatImmutableCacheKey + EpochStateCache against
+  // NodeRouter.immutableCacheKey + TwoTierCache. Each session has two heights with two
+  // competing block hashes each, so most lookups probe a reorg: an entry written under one
+  // hash, read back under the hash that replaced it at the same height.
+  const hex64 = (): string => {
+    let out = ""
+    for (let k = 0; k < 64; k++) out += "0123456789abcdef"[rng.int(0, 15)]
+    return out
+  }
+  const mixCase = (value: string): string => {
+    let out = ""
+    for (const ch of value) out += rng.bool(0.3) ? ch.toUpperCase() : ch
+    return out
+  }
+  const keyChains = [1, 10, 8453, 84532]
+  const keyAddrs = [
+    "0x1111111111111111111111111111111111111111",
+    "0x3333333333333333333333333333333333333333",
+    "0x000000000000000000000000000000000c0ffee0",
+  ]
+  const invalidBlockIds = [
+    "25000000",
+    "0x17d7840",
+    `0x${"00".repeat(32)}`,
+    `0X${"00".repeat(32)}`,
+    `0x${"a".repeat(63)}`,
+    `0x${"b".repeat(65)}`,
+    `0x${"zz".repeat(32)}`,
+    "",
+  ]
+  for (let s = 0; s < 12; s++) {
+    const cache = new EpochStateCache()
+    const keysWritten = new Set<string>()
+    const heights = [
+      [`0x${hex64()}`, `0x${hex64()}`],
+      [`0x${hex64()}`, `0x${hex64()}`],
+    ]
+    push("router", `hashkey-reset-${s}`, "router\treset", "ok\t0", false)
+    for (let step = 0; step < 30; step++) {
+      const chainId = rng.pick(keyChains)
+      const address = mixCase(rng.pick(keyAddrs))
+      const competing = rng.pick(heights)
+      const pickHash = (): string => {
+        if (rng.bool(0.12)) return rng.pick(invalidBlockIds)
+        const h = rng.pick(competing)
+        // `0X` is accepted because the key lowercases the whole hash before checking it.
+        return rng.bool(0.1) ? `0X${h.slice(2).toUpperCase()}` : mixCase(h)
+      }
+      const hash = pickHash()
+      const args = `${chainId}\t${hash}\t${address}`
+      let key: string | undefined
+      try {
+        key = formatImmutableCacheKey(chainId, hash, address)
+      } catch (err) {
+        if (!(err instanceof Error)) throw err
+        key = undefined
+      }
+      const op = rng.int(0, 4)
+      if (op === 0) {
+        push("router", `hashkey-${s}-${step}-key`, `router\tkey\t${args}`, key !== undefined ? `ok\t${key}` : "err:invalidBlockHash")
+      } else if (op === 1) {
+        const val = `code_${s}_${step}`
+        if (key !== undefined) {
+          cache.setImmutable(key, val)
+          keysWritten.add(key)
+        }
+        push(
+          "router",
+          `hashkey-${s}-${step}-setImmAt`,
+          `router\tsetImmAt\t${args}\t${val}`,
+          key !== undefined ? `ok\t${cache.epoch}` : "err:invalidBlockHash",
+        )
+      } else if (op === 2 || op === 3) {
+        // Reorg probe: write under one hash of a height, then read under its competitor.
+        const [written, replacement] = rng.bool() ? competing : [competing[1]!, competing[0]!]
+        const oldKey = formatImmutableCacheKey(chainId, written!, address)
+        const newKey = formatImmutableCacheKey(chainId, replacement!, address)
+        const before = cache.getImmutable(newKey)
+        if (op === 2) {
+          const val = `reorged_${s}_${step}`
+          cache.setImmutable(oldKey, val)
+          keysWritten.add(oldKey)
+          push("router", `hashkey-${s}-${step}-reorg-set`, `router\tsetImmAt\t${chainId}\t${mixCase(written!)}\t${address}\t${val}`, `ok\t${cache.epoch}`)
+        }
+        const after = cache.getImmutable(newKey)
+        // A write under the reorged-out hash never changes what the replacement hash reads.
+        expect(after).toBe(before)
+        push(
+          "router",
+          `hashkey-${s}-${step}-reorg-get`,
+          `router\tgetImmAt\t${chainId}\t${mixCase(replacement!)}\t${address}`,
+          after !== undefined ? `HIT:${after}` : "MISS",
+        )
+      } else {
+        const hit = key !== undefined ? cache.getImmutable(key) : undefined
+        push(
+          "router",
+          `hashkey-${s}-${step}-getImmAt`,
+          `router\tgetImmAt\t${args}`,
+          key === undefined ? "err:invalidBlockHash" : hit !== undefined ? `HIT:${hit}` : "MISS",
+        )
+      }
+      if (rng.bool(0.1)) {
+        const nextEp = cache.advanceEpoch()
+        push("router", `hashkey-${s}-${step}-advance`, "router\tadvance", `ok\t${nextEp}\t${keysWritten.size}\t0`)
       }
     }
   }
@@ -1756,7 +1866,7 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
     expect(count).toBeGreaterThanOrEqual(400)
   })
 
-  it("Domain 3 (@stax/node): 0 discrepancies across routeNodeRead and EpochStateCache", () => {
+  it("Domain 3 (@stax/node): 0 discrepancies across routeNodeRead, formatImmutableCacheKey, and EpochStateCache", () => {
     let count = 0
     for (let i = 0; i < suite.checks.length; i++) {
       const c = suite.checks[i]!
@@ -1764,7 +1874,16 @@ describe("Native Lean 4 Differential Oracle (stax-oracle)", () => {
       expect(suite.outputs[i], `mismatch at ${c.label}: cmd=${c.command}`).toBe(c.expected)
       if (c.isVector) count++
     }
-    expect(count).toBeGreaterThanOrEqual(600)
+    expect(count).toBeGreaterThanOrEqual(900)
+    // The hash-keyed vectors cover accepted keys, rejected block identities, and reorg probes
+    // that miss as well as probes that hit a value written under the replacement hash itself.
+    const hashKeyed = suite.checks.filter((c) => c.label.startsWith("hashkey-"))
+    const reorgGets = hashKeyed.filter((c) => c.label.endsWith("-reorg-get"))
+    expect(hashKeyed.filter((c) => c.expected.startsWith("ok\t8453:0x")).length).toBeGreaterThan(0)
+    expect(hashKeyed.filter((c) => c.expected === "err:invalidBlockHash").length).toBeGreaterThan(10)
+    expect(reorgGets.filter((c) => c.expected === "MISS").length).toBeGreaterThan(10)
+    expect(reorgGets.filter((c) => c.expected.startsWith("HIT:code_")).length).toBeGreaterThan(0)
+    expect(reorgGets.some((c) => c.expected.startsWith("HIT:reorged_"))).toBe(true)
   })
 
   it("Domain 4 (@stax/services SyncService + SyncJournal): 0 discrepancies & rollback+replay === fresh genesis fold", () => {

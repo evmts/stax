@@ -13,7 +13,9 @@ import {
   type HostServices,
 } from "@stax/host"
 import { verifyManifest, verifyResourceBytes } from "@stax/integrity"
-import { StaxNodeLayer } from "@stax/node"
+import type { NodeReadError } from "@stax/core"
+import { StaxNodeLayer, devChainGenesis } from "@stax/node"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { WalletService, makeMemoryWalletService } from "@stax/services"
 
 export const LOOPBACK_HOST = "127.0.0.1"
@@ -58,19 +60,22 @@ export function makeOsKeychainWalletLayer(options: {
     makeMemoryWalletService({
       account: options.account,
       secretSeed: `${options.keychainSlotId}:${ephemeralSecret}`,
+      // The desktop node is a local development chain, so this wallet signs for it only.
+      signingScope: "local_dev",
     }),
   )
 }
 
 /**
- * Desktop HostLayers injecting OS Keychain Wallet + Native ZEVM local-first node
- * into the exact same `@stax/host` pure DI boundary used by Web (`stack.tevm.sh`).
+ * Desktop HostLayers injecting the OS Keychain wallet and a local development chain that
+ * executes on the ZEVM WebAssembly engine, into the same `@stax/host` DI boundary the Web
+ * host (`stack.tevm.sh`) uses.
  */
 export function makeDesktopHostLayers(options: {
   readonly account: EthAddress
   readonly port: number
   readonly keychainSlotId?: string
-}): Layer.Layer<HostServices> {
+}): Layer.Layer<HostServices, NodeReadError> {
   return makeHostLayers({
     platform: {
       kind: "electrobun",
@@ -83,14 +88,15 @@ export function makeDesktopHostLayers(options: {
       account: options.account,
       keychainSlotId: options.keychainSlotId ?? "sh.tevm.stax.default",
     }),
+    engineLayer: ExecutionEngineLocal,
     nodeLayer: StaxNodeLayer({
-      mode: "trusted_fork",
+      mode: "trusted_local",
       chainId: 8453,
       forkBlockNumber: 25_000_000n,
-      initialAccounts: {
-        [options.account]: { balanceWei: 10_000_000_000_000_000_000n, nonce: 0 },
-      },
-    }),
+      initialAccounts: devChainGenesis({
+        accounts: { [options.account]: 10_000_000_000_000_000_000n },
+      }),
+    }).pipe(Layer.provide(ExecutionEngineLocal)),
   })
 }
 

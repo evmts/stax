@@ -25,9 +25,9 @@ import {
   decodeCalldataAuto,
   encodeCalldataAuto,
   extractWhatsAbi,
-  makeStaxNode,
+  makeNodeReadRouter,
   type NodeReadRequest,
-  type StaxNodeShape,
+  type NodeReadRouter,
 } from "@stax/node"
 import type { McpAuthServiceShape, McpTrustTier } from "./auth.ts"
 import {
@@ -975,7 +975,7 @@ export function isPersonOnlyFlow(flowName: string): boolean {
 
 export interface StaxMcpServerOptions {
   readonly workspaceRoot: string
-  readonly node?: StaxNodeShape
+  readonly node?: NodeReadRouter
   readonly chatChannel?: AgentChatChannel
   readonly timeoutMs?: number
   readonly maxCallsPerRun?: number
@@ -1029,7 +1029,7 @@ function formatSafeError(err: unknown): string {
 export function createStaxMcpServer(options: StaxMcpServerOptions) {
   const root = resolve(options.workspaceRoot)
   const wikiDir = resolve(root, "wiki")
-  const node = options.node ?? makeStaxNode({ mode: "trusted_fork", chainId: 8453 })
+  const node = options.node ?? makeNodeReadRouter({ mode: "trusted_fork", chainId: 8453 })
   const timeoutMs = options.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS
   const maxCallsPerRun = options.maxCallsPerRun ?? MAX_CALLS_PER_RUN
   const maxJsonDepth = options.maxJsonDepth ?? MAX_JSON_DEPTH

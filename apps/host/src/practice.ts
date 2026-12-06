@@ -1,16 +1,23 @@
 import { Effect } from "effect"
 import type { EthAddress, HexString } from "@stax/core"
 import {
+  DEV_CHAIN_STORAGE_LAYOUTS,
+  DEV_POOL_RESERVE_USDC_SLOT,
+  DEV_POOL_RESERVE_WETH_SLOT,
   StaxNode,
   buildFullSimulationTrace,
   decodeCalldataAuto,
   encodeCalldataAuto,
   encodeUniswapV3ExactInputSingle,
-  estimateExecutionGas,
+  padUint256Hex,
   type FullSimulationTrace,
+  type SimulationOutcome,
   type SimulationOverrides,
+  type SimulationStateOverrides,
+  type StaxNodeShape,
 } from "@stax/node"
 import {
+  BASE_ETH_USDC_POOL,
   BASE_USDC_ADDRESS,
   BASE_WETH_ADDRESS,
   WalletService,
@@ -63,6 +70,8 @@ export interface RealSwapExecution {
   readonly matchedPreview: boolean
   readonly nextEthWei: bigint
   readonly nextPool: PracticePoolState
+  /** Gas fee the committed transaction paid, in wei. */
+  readonly feeWei: bigint
   readonly ethDisplay: string
   readonly usdcDisplay: string
   readonly blockNumber: bigint
@@ -105,27 +114,134 @@ function formatWallClock(ms: number): string {
   return `${hh}:${mm}:${ss}`
 }
 
+type PracticeError = { readonly message: string }
+
+function nodeError<A, R>(effect: Effect.Effect<A, { readonly reason: string }, R>): Effect.Effect<A, PracticeError, R> {
+  return effect.pipe(Effect.mapError((e) => ({ message: e.reason })))
+}
+
+/** Reads the pool reserves, the account's USDC balance, and its nonce from real chain state. */
+export function readPracticePool(): Effect.Effect<PracticePoolState, PracticeError, HostServices> {
+  return Effect.gen(function* () {
+    const node = yield* StaxNode
+    const wallet = yield* WalletService
+    const account = yield* wallet.getAccount()
+    return yield* readPoolState(node, account)
+  })
+}
+
+function readPoolState(node: StaxNodeShape, account: EthAddress): Effect.Effect<PracticePoolState, PracticeError> {
+  return Effect.gen(function* () {
+    const reserveWeth = yield* nodeError(
+      node.getStorageAt(BASE_ETH_USDC_POOL, padUint256Hex(DEV_POOL_RESERVE_WETH_SLOT)),
+    )
+    const reserveUsdc = yield* nodeError(
+      node.getStorageAt(BASE_ETH_USDC_POOL, padUint256Hex(DEV_POOL_RESERVE_USDC_SLOT)),
+    )
+    const balanceCall = yield* nodeError(
+      node.call({
+        to: BASE_USDC_ADDRESS,
+        data: encodeCalldataAuto("balanceOf(address account)", [account]).calldata,
+      }),
+    )
+    if (balanceCall.status !== "success" || balanceCall.output.length !== 66) {
+      return yield* Effect.fail({ message: "USDC balanceOf call failed on the local chain." })
+    }
+    const snapshot = yield* nodeError(node.getAccount(account))
+    return {
+      ethReserveWei: BigInt(reserveWeth),
+      usdcReserveMicro: BigInt(reserveUsdc),
+      userUsdcMicro: BigInt(balanceCall.output),
+      nonce: snapshot.nonce,
+    }
+  })
+}
+
+/** Turns Studio what-if inputs into the state overrides the node applies to one simulation. */
+function stateOverrides(
+  account: EthAddress,
+  target: EthAddress,
+  input: { readonly fromBalanceWei?: bigint; readonly blockNumber?: bigint; readonly customBytecode?: HexString },
+): SimulationStateOverrides | undefined {
+  const hasCode = input.customBytecode !== undefined && input.customBytecode.length > 2
+  if (input.fromBalanceWei === undefined && input.blockNumber === undefined && !hasCode) return undefined
+  return {
+    ...(input.fromBalanceWei !== undefined ? { balances: { [account]: input.fromBalanceWei } } : {}),
+    ...(hasCode ? { code: { [target]: input.customBytecode! } } : {}),
+    ...(input.blockNumber !== undefined ? { blockNumber: input.blockNumber } : {}),
+  }
+}
+
 /**
- * Runs a REAL local `StaxNode.simulateBeforeSign` preview against the practice fork account.
- * Returns a cryptographically HMAC-attested `SimulationReceipt` bound to the 12-field envelope.
+ * Executes `tx` in the node's EVM and builds its Studio trace. After an out-of-gas halt it
+ * executes the transaction once more with the block gas limit, so the suggested limit is
+ * the gas the EVM really used.
+ */
+function simulateWithTrace(
+  node: StaxNodeShape,
+  tx: TransactionRequest,
+  options: {
+    readonly nowMs: number
+    readonly runNumber: number
+    readonly overrides: SimulationStateOverrides | undefined
+    readonly customBytecode?: HexString
+    readonly signatureHint?: string
+  },
+): Effect.Effect<{ readonly outcome: SimulationOutcome; readonly trace: FullSimulationTrace }, PracticeError> {
+  return Effect.gen(function* () {
+    const simOptions = {
+      nowMs: options.nowMs,
+      ...(options.overrides !== undefined ? { overrides: options.overrides } : {}),
+    }
+    const outcome = yield* nodeError(node.simulate(tx, simOptions))
+    let gasUsedWithBlockLimit: bigint | undefined = undefined
+    if (outcome.execution.status === "halt" && outcome.execution.haltReason === "outOfGas") {
+      const unlimited = yield* nodeError(
+        node.simulate({ ...tx, gasLimit: outcome.header.gasLimit }, simOptions),
+      )
+      if (unlimited.execution.status === "success") gasUsedWithBlockLimit = unlimited.execution.gasUsed
+    }
+    const targetBytecode =
+      options.customBytecode !== undefined && options.customBytecode.length > 2
+        ? options.customBytecode
+        : (yield* nodeError(node.getBytecode(tx.to))).bytecode
+    const trace = yield* Effect.try({
+      try: () =>
+        buildFullSimulationTrace({
+          tx,
+          outcome,
+          runNumber: options.runNumber,
+          targetBytecode,
+          storageLayouts: DEV_CHAIN_STORAGE_LAYOUTS,
+          ...(options.signatureHint ? { signatureHint: options.signatureHint } : {}),
+          ...(gasUsedWithBlockLimit !== undefined ? { gasUsedWithBlockLimit } : {}),
+        }),
+      catch: (err) => ({ message: err instanceof Error ? err.message : String(err) }),
+    })
+    return { outcome, trace }
+  })
+}
+
+/**
+ * Previews a practice swap or tip by executing it in the node's EVM against current chain
+ * state. The quote that sets `amountOutMinimum` uses the pool's real reserves, and
+ * `expectedOutUsdcMicro` is the amount the router really returned.
  */
 export function runPracticeSwapPreview(
   amountInWei: bigint,
-  pool: PracticePoolState,
   targetContract: EthAddress = PRACTICE_SWAP_CONTRACT,
   options?: {
     readonly slippageBps?: number
     readonly runNumber?: number
     readonly overrides?: SimulationOverrides
   },
-): Effect.Effect<RealSwapPreview, { readonly message: string }, HostServices> {
+): Effect.Effect<RealSwapPreview, PracticeError, HostServices> {
   return Effect.gen(function* () {
     const node = yield* StaxNode
     const wallet = yield* WalletService
     const account = yield* wallet.getAccount()
-    const snapshot = yield* node.getAccount(account).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
+    const snapshot = yield* nodeError(node.getAccount(account))
+    const pool = yield* readPoolState(node, account)
     const effectiveBalance = options?.overrides?.fromBalanceWei ?? snapshot.balanceWei
     const effectiveValue = options?.overrides?.valueWei ?? amountInWei
     if (effectiveValue > effectiveBalance && !options?.overrides) {
@@ -134,19 +250,14 @@ export function runPracticeSwapPreview(
       })
     }
 
-    const expectedOutUsdcMicro =
-      targetContract === PRACTICE_SWAP_CONTRACT
-        ? quoteEthForUsdcMicro(effectiveValue, pool)
-        : 0n
+    const isSwap = targetContract.toLowerCase() === PRACTICE_SWAP_CONTRACT.toLowerCase()
+    const quotedOutUsdcMicro = isSwap ? quoteEthForUsdcMicro(effectiveValue, pool) : 0n
     const slippageBps = BigInt(options?.slippageBps ?? 50)
-    const minOutMicro =
-      expectedOutUsdcMicro > 0n
-        ? (expectedOutUsdcMicro * (10_000n - slippageBps)) / 10_000n
-        : 0n
+    const minOutMicro = (quotedOutUsdcMicro * (10_000n - slippageBps)) / 10_000n
     const now = Date.now()
     const calldata =
       options?.overrides?.calldata ??
-      (targetContract === PRACTICE_SWAP_CONTRACT
+      (isSwap
         ? encodeSwapCalldata(account, effectiveValue, minOutMicro)
         : encodeTipCalldata(targetContract, effectiveValue))
 
@@ -156,41 +267,41 @@ export function runPracticeSwapPreview(
       to: targetContract,
       data: calldata,
       valueWei: effectiveValue,
-      nonce: pool.nonce,
+      nonce: snapshot.nonce,
       gasLimit: options?.overrides?.gasLimit ?? 185_000n,
       expiresAt: now + 60_000,
     }
 
-    const receipt = yield* node.simulateBeforeSign(tx, now).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-
-    const targetCode = yield* node.getBytecode(targetContract).pipe(
-      Effect.map((r) => r.bytecode),
-      Effect.catch(() => Effect.succeed("0x" as HexString)),
-    )
-
-    const trace = buildFullSimulationTrace({
-      tx,
-      receipt,
+    const { outcome, trace } = yield* simulateWithTrace(node, tx, {
+      nowMs: now,
       runNumber: options?.runNumber ?? 1,
-      senderEthBeforeWei: effectiveBalance,
-      senderUsdcBeforeMicro: pool.userUsdcMicro,
-      poolEthBeforeWei: pool.ethReserveWei,
-      poolUsdcBeforeMicro: pool.usdcReserveMicro,
-      expectedOutUsdcMicro,
-      targetBytecode: options?.overrides?.customBytecode ?? targetCode,
-      ...(options?.overrides?.signatureHint ? { signatureHint: options.overrides.signatureHint } : {}),
-      ...(options?.overrides?.blockNumber !== undefined
-        ? { blockNumberOverride: options.overrides.blockNumber }
+      overrides: stateOverrides(account, targetContract, {
+        ...(options?.overrides?.fromBalanceWei !== undefined
+          ? { fromBalanceWei: options.overrides.fromBalanceWei }
+          : {}),
+        ...(options?.overrides?.blockNumber !== undefined ? { blockNumber: options.overrides.blockNumber } : {}),
+        ...(options?.overrides?.customBytecode !== undefined
+          ? { customBytecode: options.overrides.customBytecode }
+          : {}),
+      }),
+      ...(options?.overrides?.customBytecode !== undefined
+        ? { customBytecode: options.overrides.customBytecode }
         : {}),
+      ...(options?.overrides?.signatureHint ? { signatureHint: options.overrides.signatureHint } : {}),
     })
+    const { receipt } = outcome
 
     if (!receipt.succeeded && !options?.overrides) {
       return yield* Effect.fail({
         message: "This transaction would revert on the local fork.",
       })
     }
+
+    // The router returns `amountOut` as one ABI word. Use what the EVM returned.
+    const expectedOutUsdcMicro =
+      isSwap && receipt.succeeded && outcome.execution.output.length === 66
+        ? BigInt(outcome.execution.output)
+        : 0n
 
     return {
       tx,
@@ -201,15 +312,15 @@ export function runPracticeSwapPreview(
       ethDisplay: formatWeiToEth(effectiveValue),
       usdcDisplay: formatMicroToUsdc(expectedOutUsdcMicro),
       gasUsedDisplay: receipt.gasUsed.toLocaleString("en-US"),
-      blockNumberDisplay: (options?.overrides?.blockNumber ?? receipt.forkBlockNumber).toLocaleString("en-US"),
+      blockNumberDisplay: outcome.executionBlockNumber.toLocaleString("en-US"),
       simulatedAtTime: formatWallClock(receipt.simulatedAtMs),
     }
   })
 }
 
 /**
- * Simulates ANY arbitrary transaction (custom target contract, calldata, value, gasLimit, or overrides)
- * against StaxNode and returns the full storage/token/log/WhatsABI trace for interactive inspection & resimulation.
+ * Simulates ANY transaction (custom target contract, calldata, value, gas limit, or state
+ * overrides) in the node's EVM and returns the full storage, token, log, and call trace.
  */
 export function runArbitraryTxSimulation(input: {
   readonly to: EthAddress
@@ -217,23 +328,20 @@ export function runArbitraryTxSimulation(input: {
   readonly valueWei: bigint
   readonly gasLimit?: bigint
   readonly runNumber?: number
-  readonly pool: PracticePoolState
   readonly signatureHint?: string
   readonly customBytecode?: HexString
   readonly fromBalanceWeiOverride?: bigint
   readonly blockNumberOverride?: bigint
 }): Effect.Effect<
   { readonly tx: TransactionRequest; readonly receipt: SimulationReceipt; readonly trace: FullSimulationTrace },
-  { readonly message: string },
+  PracticeError,
   HostServices
 > {
   return Effect.gen(function* () {
     const node = yield* StaxNode
     const wallet = yield* WalletService
     const account = yield* wallet.getAccount()
-    const snapshot = yield* node.getAccount(account).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
+    const snapshot = yield* nodeError(node.getAccount(account))
     const now = Date.now()
     let effectiveCalldata: HexString = input.calldata || "0x"
     // Keep Uniswap V3 exactInputSingle calldata synchronized when Value (ETH) or `5x size` override changes amountIn
@@ -242,8 +350,9 @@ export function runArbitraryTxSimulation(input: {
       const byName = (k: string) => dec.params.find((p) => p.name.endsWith(k))?.value
       const curAmt = byName("amountIn")
       if (curAmt && BigInt(curAmt) !== input.valueWei) {
-        const expectedOut = quoteEthForUsdcMicro(input.valueWei, input.pool)
-        const minOut = (expectedOut * 9950n) / 10_000n
+        const pool = yield* readPoolState(node, account)
+        const quotedOut = quoteEthForUsdcMicro(input.valueWei, pool)
+        const minOut = (quotedOut * 9950n) / 10_000n
         effectiveCalldata = encodeUniswapV3ExactInputSingle({
           tokenIn: (byName("tokenIn") || BASE_WETH_ADDRESS) as EthAddress,
           tokenOut: (byName("tokenOut") || BASE_USDC_ADDRESS) as EthAddress,
@@ -261,62 +370,35 @@ export function runArbitraryTxSimulation(input: {
       to: input.to,
       data: effectiveCalldata,
       valueWei: input.valueWei,
-      nonce: input.pool.nonce,
+      nonce: snapshot.nonce,
       gasLimit: input.gasLimit ?? 250_000n,
       expiresAt: now + 60_000,
     }
-    const effectiveBalance = input.fromBalanceWeiOverride ?? snapshot.balanceWei
-    const receiptBase = yield* node.simulateBeforeSign(tx, now).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-    const targetCode = yield* node.getBytecode(input.to).pipe(
-      Effect.map((r) => r.bytecode),
-      Effect.catch(() => Effect.succeed("0x" as HexString)),
-    )
-    const effectiveCode =
-      input.customBytecode && input.customBytecode.length > 2 ? input.customBytecode : targetCode
-    const requiredGas = estimateExecutionGas(tx.data)
-    const balanceOk = effectiveBalance >= tx.valueWei
-    const gasOk = requiredGas <= tx.gasLimit
-    const codeReverts =
-      effectiveCode.toLowerCase().startsWith("0xfd") ||
-      effectiveCode.toLowerCase().startsWith("0xfe") ||
-      effectiveCode.toLowerCase().startsWith("0x60006000fd")
-    const effectiveSucceeded = balanceOk && gasOk && !codeReverts && tx.chainId === node.chainId
-    const receipt: SimulationReceipt =
-      effectiveSucceeded === receiptBase.succeeded
-        ? receiptBase
-        : {
-            ...receiptBase,
-            succeeded: effectiveSucceeded,
-            gasUsed: effectiveSucceeded ? requiredGas : tx.gasLimit,
-          }
-    const trace = buildFullSimulationTrace({
-      tx,
-      receipt,
+    const { outcome, trace } = yield* simulateWithTrace(node, tx, {
+      nowMs: now,
       runNumber: input.runNumber ?? 1,
-      senderEthBeforeWei: effectiveBalance,
-      senderUsdcBeforeMicro: input.pool.userUsdcMicro,
-      poolEthBeforeWei: input.pool.ethReserveWei,
-      poolUsdcBeforeMicro: input.pool.usdcReserveMicro,
-      targetBytecode: effectiveCode,
+      overrides: stateOverrides(account, input.to, {
+        ...(input.fromBalanceWeiOverride !== undefined ? { fromBalanceWei: input.fromBalanceWeiOverride } : {}),
+        ...(input.blockNumberOverride !== undefined ? { blockNumber: input.blockNumberOverride } : {}),
+        ...(input.customBytecode !== undefined ? { customBytecode: input.customBytecode } : {}),
+      }),
+      ...(input.customBytecode !== undefined ? { customBytecode: input.customBytecode } : {}),
       ...(input.signatureHint ? { signatureHint: input.signatureHint } : {}),
-      ...(input.blockNumberOverride !== undefined ? { blockNumberOverride: input.blockNumberOverride } : {}),
     })
-    return { tx, receipt, trace }
+    return { tx, receipt: outcome.receipt, trace }
   })
 }
 
 /**
- * Signs the previewed transaction through the REAL `WalletService.signTransaction`
- * (verifying HMAC attestation + 12-field canonical envelope digest + `trigger: "user"`),
- * executes the balance/pool mutation on `StaxNode`, and computes `matchedPreview`.
+ * Signs the previewed transaction through `WalletService.signTransaction` (HMAC attestation,
+ * 12-field canonical envelope digest, real-execution receipt, `trigger: "user"`), then
+ * executes it on `StaxNode`, which commits the EVM state changes and mines a block.
+ * `matchedPreview` is true when the committed execution returned what the preview returned.
  */
 export function executePracticeSwap(
   preview: RealSwapPreview,
-  pool: PracticePoolState,
   trigger: "user" | "agent",
-): Effect.Effect<RealSwapExecution, { readonly message: string }, HostServices> {
+): Effect.Effect<RealSwapExecution, PracticeError, HostServices> {
   return Effect.gen(function* () {
     const node = yield* StaxNode
     const wallet = yield* WalletService
@@ -336,84 +418,58 @@ export function executePracticeSwap(
       )
 
     const account = yield* wallet.getAccount()
-    const before = yield* node.getAccount(account).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-    const nextEthWei = before.balanceWei >= preview.amountInWei ? before.balanceWei - preview.amountInWei : 0n
-    yield* node.setBalance(account, nextEthWei).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-    const nextEpoch = yield* node.epoch()
+    const committed = yield* nodeError(node.executeTransaction(preview.tx))
+    if (!committed.receipt.succeeded) {
+      return yield* Effect.fail({
+        message: `The transaction failed when it executed: ${committed.failure ?? "execution failed"}.`,
+      })
+    }
+    const after = yield* nodeError(node.getAccount(account))
+    const head = yield* nodeError(node.head())
 
     const isSwap = preview.tx.to.toLowerCase() === PRACTICE_SWAP_CONTRACT.toLowerCase()
-    const actualOutUsdcMicro = isSwap ? quoteEthForUsdcMicro(preview.amountInWei, pool) : 0n
-    const matchedPreview = actualOutUsdcMicro === preview.expectedOutUsdcMicro
-
-    const nextPool: PracticePoolState = {
-      ethReserveWei: isSwap ? pool.ethReserveWei + preview.amountInWei : pool.ethReserveWei,
-      usdcReserveMicro:
-        isSwap && pool.usdcReserveMicro >= actualOutUsdcMicro
-          ? pool.usdcReserveMicro - actualOutUsdcMicro
-          : pool.usdcReserveMicro,
-      userUsdcMicro: pool.userUsdcMicro + actualOutUsdcMicro,
-      nonce: pool.nonce + 1,
-    }
+    const actualOutUsdcMicro =
+      isSwap && committed.execution.output.length === 66 ? BigInt(committed.execution.output) : 0n
 
     return {
       signed,
       actualOutUsdcMicro,
-      matchedPreview,
-      nextEthWei,
-      nextPool,
+      matchedPreview: actualOutUsdcMicro === preview.expectedOutUsdcMicro,
+      nextEthWei: after.balanceWei,
+      nextPool: yield* readPoolState(node, account),
+      feeWei: committed.feeWei,
       ethDisplay: formatWeiToEth(preview.amountInWei),
       usdcDisplay: formatMicroToUsdc(actualOutUsdcMicro),
-      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
+      blockNumber: head.number,
     }
   })
 }
 
-/** Mints test ETH directly on the live local Tevm StaxNode account and advances its block epoch. */
+/** Mints test ETH onto the practice account on the local chain, which mines a block. */
 export function mintLocalTestnetEth(
   amountWei: bigint = WEI_PER_ETH,
-): Effect.Effect<LocalTestnetMutationResult, { readonly message: string }, HostServices> {
+): Effect.Effect<LocalTestnetMutationResult, PracticeError, HostServices> {
   return Effect.gen(function* () {
     const node = yield* StaxNode
     const wallet = yield* WalletService
     const account = yield* wallet.getAccount()
-    const before = yield* node.getAccount(account).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
+    const before = yield* nodeError(node.getAccount(account))
     const nextEthWei = before.balanceWei + amountWei
-    yield* node.setBalance(account, nextEthWei).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-    const nextEpoch = yield* node.epoch()
-    return {
-      nextEthWei,
-      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
-      epoch: nextEpoch,
-    }
+    yield* nodeError(node.setBalance(account, nextEthWei))
+    const head = yield* nodeError(node.head())
+    return { nextEthWei, blockNumber: head.number, epoch: yield* node.epoch() }
   })
 }
 
-/** Resets the live local Tevm StaxNode fork back to a fresh 1 ETH genesis snapshot. */
-export function resetLocalTestnet(): Effect.Effect<
-  LocalTestnetMutationResult,
-  { readonly message: string },
-  HostServices
-> {
+/** Resets the local chain to its genesis state. */
+export function resetLocalTestnet(): Effect.Effect<LocalTestnetMutationResult, PracticeError, HostServices> {
   return Effect.gen(function* () {
     const node = yield* StaxNode
     const wallet = yield* WalletService
     const account = yield* wallet.getAccount()
-    const nextEpoch = yield* node.resetFork()
-    const fresh = yield* node.getAccount(account).pipe(
-      Effect.mapError((e) => ({ message: e.reason })),
-    )
-    return {
-      nextEthWei: fresh.balanceWei,
-      blockNumber: node.forkBlockNumber + BigInt(nextEpoch),
-      epoch: nextEpoch,
-    }
+    const epoch = yield* nodeError(node.resetFork())
+    const fresh = yield* nodeError(node.getAccount(account))
+    const head = yield* nodeError(node.head())
+    return { nextEthWei: fresh.balanceWei, blockNumber: head.number, epoch }
   })
 }

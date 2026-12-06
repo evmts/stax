@@ -172,6 +172,8 @@ export interface TraceTokenChangeModel {
   readonly deltaRaw: string
   readonly deltaFormatted: string
   readonly direction: "in" | "out"
+  /** False when only the delta is known, not the balance before and after. */
+  readonly balanceKnown?: boolean
 }
 
 export interface TraceStorageDiffModel {
@@ -205,7 +207,7 @@ export interface TraceLogModel {
 export interface TraceCallFrameModel {
   readonly id: string
   readonly depth: number
-  readonly callType: "CALL" | "STATICCALL" | "DELEGATECALL"
+  readonly callType: "CALL" | "STATICCALL" | "DELEGATECALL" | "CALLCODE" | "CREATE" | "CREATE2" | "SELFDESTRUCT"
   readonly contractAddress: string
   readonly contractName: string
   readonly contractShort?: string
@@ -890,8 +892,7 @@ export function makeSimulatorPreset(preset: string): SimulatorWorkbench {
         "0xa9059cbb00000000000000000000000070997970c51812dc3a010c7d01b50e0d17dc79c80000000000000000000000000000000000000000000000000de0b6b3a7640000",
       signature: "function transfer(address to, uint256 amount) returns (bool)",
       argsJson: '["0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "1000000000000000000"]',
-      bytecodeInput:
-        "0x63a9059cbb1460105763095ea7b3146020575b55547fddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3efa300",
+      bytecodeInput: "",
       activeTab: "whatsabi",
       ...baseFlags,
     }
@@ -946,7 +947,7 @@ export function initialHostModel(platformOrigin = "https://stack.tevm.sh"): Host
     walletActive: false,
     walletLabel: "Local testnet",
     ethBalanceWeiStr: "1000000000000000000",
-    usdcBalanceMicroStr: "0",
+    usdcBalanceMicroStr: INITIAL_PRACTICE_POOL.userUsdcMicro.toString(),
     poolEthReserveWeiStr: INITIAL_PRACTICE_POOL.ethReserveWei.toString(),
     poolUsdcReserveMicroStr: INITIAL_PRACTICE_POOL.usdcReserveMicro.toString(),
     swapAmountEth: "0.1",
@@ -1418,7 +1419,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         walletActive: true,
         walletLabel: "Local testnet",
         ethBalanceWeiStr: msg.nextEthWeiStr,
-        usdcBalanceMicroStr: "0",
+        usdcBalanceMicroStr: INITIAL_PRACTICE_POOL.userUsdcMicro.toString(),
         poolEthReserveWeiStr: INITIAL_PRACTICE_POOL.ethReserveWei.toString(),
         poolUsdcReserveMicroStr: INITIAL_PRACTICE_POOL.usdcReserveMicro.toString(),
         tipTotalEthWeiStr: "0",

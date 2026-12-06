@@ -3,13 +3,14 @@
 // Covers (packages/node/src):
 //   - router.ts: routeNodeRead against an independent table reference over the full cross
 //     product of modes x kinds x cache flags x block positions plus random block numbers,
-//     and EpochStateCache against a reference model.
-//   - node.ts: makeStaxNode (setBalance, deployBytecode, getAccount, getBytecode, advanceEpoch,
-//     resetFork, route, epoch, blockHash, simulateBeforeSign, simulateTransaction) driven by random
-//     operation sequences and checked against a reference model, plus estimateExecutionGas and the
-//     receipt digest stability / sensitivity contract.
-//   - trace-simulator.ts: buildFullSimulationTrace over random calldata, bytecode, value, gas limits
-//     and sender balances (well formed call tree, gas accounting, storage diffs, logs, determinism).
+//     EpochStateCache against a reference model, and the block-hash keyed immutable cache key.
+//   - node.ts: makeStaxNode on the real ZEVM execution engine and the local development chain.
+//     Random sequences of ETH transfers, faucet writes, counter calls, storage writes, epochs
+//     and fork resets run against a small reference ledger. Invalid transactions must fail
+//     with NodeReadError. Real gas is checked against the intrinsic gas formula and real
+//     out-of-gas halts. Receipt digests are stable and sensitive to every transaction field.
+//   - trace-simulator.ts: buildFullSimulationTrace over traces built from real outcomes of
+//     random swaps, ERC-20 transfers and approvals, tips, proxy calls and reverts.
 //   - abi-inspector.ts: encodeCalldataAuto / decodeCalldataAuto round trip for every supported ABI
 //     type, selector stability, extractWhatsAbi, slot derivation, and hostile inputs.
 //
@@ -20,8 +21,8 @@
 // STAX_FUZZ_SCALE=<n> multiplies every iteration count.
 
 import { afterAll, describe, expect, it, setDefaultTimeout } from "bun:test"
-import { Cause, Effect, Exit } from "effect"
-import { NodeReadError, type NodeMode } from "../packages/core/src/index.ts"
+import { Cause, Effect, Exit, Layer } from "effect"
+import { NodeReadError, type Bytes32, type NodeMode } from "../packages/core/src/index.ts"
 import {
   BASE_SWAP_ROUTER02,
   BASE_USDC_ADDRESS,
@@ -31,35 +32,49 @@ import {
   type TransactionRequest,
 } from "../packages/services/src/index.ts"
 import {
+  DEV_ALWAYS_REVERT,
+  DEV_CHAIN_STORAGE_LAYOUTS,
+  DEV_CONTRACT_BYTECODE,
+  DEV_COUNTER,
+  DEV_COUNTER_PROXY,
+  DEV_TIP_JAR,
+  DEV_UNLISTED_TOKEN,
   EpochStateCache,
+  ExecutionEngine,
   KNOWN_FUNCTION_SIGNATURES,
   KNOWN_EVENT_TOPICS,
-  SEEDED_CONTRACT_BYTECODES,
+  StaxNode,
+  StaxNodeLayer,
   buildFullSimulationTrace,
   computeEventTopic,
   computeSelector,
   decodeCalldataAuto,
   deriveMappingSlot,
   deriveNestedMappingSlot,
+  devChainGenesis,
   encodeCalldataAuto,
   encodeUniswapV3ExactInputSingle,
-  estimateExecutionGas,
   extractWhatsAbi,
   formatImmutableCacheKey,
   makeStaxNode,
   padUint256Hex,
   routeNodeRead,
+  type ExecutionEngineShape,
   type FullSimulationTrace,
+  type GenesisAlloc,
   type NodeReadRequest,
   type NodeReadTarget,
+  type SimulationOutcome,
+  type StaxNodeConfig,
   type StaxNodeShape,
-  type TraceCallFrame,
+  type UpstreamRpc,
 } from "../packages/node/src/index.ts"
+import { ExecutionEngineLocal } from "../packages/node/src/execution-engine-local.ts"
 import { FUZZ_SEED, HOSTILE_NUMBERS, Rng, VectorCounter, fuzzCase, iterations } from "./_harness.ts"
 
-// Generous per-test ceiling: every campaign finishes in well under a second on an idle 4 vCPU box,
-// but shared CI containers can stall. Hangs are still caught.
-setDefaultTimeout(30_000)
+// Generous per-test ceiling: real EVM calls cost a few milliseconds each and shared CI
+// containers can stall. Hangs are still caught.
+setDefaultTimeout(60_000)
 
 const counter = new VectorCounter("simulator")
 afterAll(() => counter.report())
@@ -76,6 +91,12 @@ const KINDS: ReadonlyArray<NodeReadRequest["kind"]> = [
 const HEX32_RE = /^0x[0-9a-f]{64}$/
 const ADDR_LOWER_RE = /^0x[0-9a-f]{40}$/
 const NOW_BASE = 1_700_000_000_000
+const ONE_ETH = 10n ** 18n
+const UINT256_MAX = (1n << 256n) - 1n
+const ZERO_HASH: Bytes32 = `0x${"00".repeat(32)}`
+const INCREMENT = computeSelector("increment()")
+/** Intrinsic gas of `increment()`: 21000 plus 16 per non-zero calldata byte. */
+const INCREMENT_INTRINSIC_GAS = 21_000n + 16n * 4n
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -89,6 +110,15 @@ async function run<A, E>(effect: Effect.Effect<A, E>): Promise<Outcome<A, E>> {
   return { ok: false, error: Cause.squash(exit.cause) }
 }
 
+async function ok<A, E>(effect: Effect.Effect<A, E>, what: string): Promise<A> {
+  const out = await run(effect)
+  if (!out.ok) {
+    const detail = out.error instanceof NodeReadError ? out.error.reason : String(out.error)
+    throw new Error(`${what}: expected success, got ${detail}`)
+  }
+  return out.value
+}
+
 function expectNodeReadError(outcome: Outcome<unknown, unknown>, what: string): void {
   if (outcome.ok) throw new Error(`${what}: expected NodeReadError, got success`)
   if (!(outcome.error instanceof NodeReadError)) {
@@ -98,6 +128,11 @@ function expectNodeReadError(outcome: Outcome<unknown, unknown>, what: string): 
 
 function randomAddress(rng: Rng): string {
   return rng.hex(20)
+}
+
+/** A random address outside the precompile range, so it holds no code. */
+function randomEoa(rng: Rng): string {
+  return `0x${"ee"}${rng.hex(19).slice(2)}`
 }
 
 function mixCase(rng: Rng, hex: string): string {
@@ -124,6 +159,19 @@ function invalidAddress(rng: Rng): string {
   ])
 }
 
+function invalidHexData(rng: Rng): string {
+  return rng.pick([
+    "0x0",
+    "0xabc",
+    "deadbeef",
+    "0xzz",
+    `0x${rng.hex(3).slice(2)}g`,
+    "0x 00",
+    "",
+    `${rng.hex(rng.int(1, 20))}0`,
+  ])
+}
+
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
   let out = "0x"
@@ -136,6 +184,60 @@ function hexToBytesStrict(hex: string): Uint8Array {
   const out = new Uint8Array(clean.length / 2)
   for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(clean.slice(i * 2, i * 2 + 2), 16)
   return out
+}
+
+/** Calldata with a controlled mix of zero and non-zero bytes. */
+function randomCalldata(rng: Rng, maxBytes: number): string {
+  const length = rng.int(0, maxBytes)
+  const zeroBias = rng.pick([0, 0.3, 0.8, 1])
+  let out = "0x"
+  for (let i = 0; i < length; i++) {
+    out += rng.bool(zeroBias) ? "00" : rng.int(1, 255).toString(16).padStart(2, "0")
+  }
+  return out
+}
+
+/** Intrinsic gas of a plain call (no create, no access list): EIP-2028 calldata pricing. */
+function intrinsicGas(data: string): bigint {
+  let gas = 21_000n
+  for (const b of hexToBytesStrict(data)) gas += b === 0 ? 4n : 16n
+  return gas
+}
+
+/** EIP-1559 effective gas price. */
+function effectivePrice(baseFee: bigint, maxFee: bigint, priority: bigint): bigint {
+  return maxFee < baseFee + priority ? maxFee : baseFee + priority
+}
+
+const DEFAULT_MAX_FEE = 1_000_000_000n
+const DEFAULT_PRIORITY_FEE = 100_000_000n
+
+let enginePromise: Promise<ExecutionEngineShape> | undefined = undefined
+
+/** One real ZEVM engine shared by every node in this file. */
+function engine(): Promise<ExecutionEngineShape> {
+  enginePromise ??= Effect.runPromise(
+    Effect.gen(function* () {
+      return yield* ExecutionEngine
+    }).pipe(Effect.provide(ExecutionEngineLocal)),
+  )
+  return enginePromise
+}
+
+async function localNode(config: Omit<StaxNodeConfig, "mode">): Promise<StaxNodeShape> {
+  return makeStaxNode({ mode: "trusted_local", ...config }, await engine())
+}
+
+function counterCall(fields: Partial<TransactionRequest> & Pick<TransactionRequest, "from">): TransactionRequest {
+  return {
+    chainId: 8453,
+    to: DEV_COUNTER,
+    data: INCREMENT,
+    valueWei: 0n,
+    nonce: 0,
+    gasLimit: 100_000n,
+    ...fields,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -264,17 +366,56 @@ describe("router.ts routeNodeRead", () => {
     }
   })
 
-  it("formatImmutableCacheKey namespaces chain, block and address", async () => {
+  it("formatImmutableCacheKey keys by block hash, is case-insensitive, and rejects non-hash block ids", async () => {
     const rng = root.fork(3)
+    const nonZeroHash = (): Bytes32 => {
+      for (;;) {
+        const h = rng.hex(32)
+        if (h !== ZERO_HASH) return h
+      }
+    }
     for (let i = 0; i < iterations(200); i++) {
       await fuzzCase("cache-key", i, () => {
         const chainId = rng.int(1, 1_000_000)
-        const block = rng.bigint(64)
+        const hash = nonZeroHash()
         const addr = randomAddress(rng)
-        const key = formatImmutableCacheKey(chainId, block, mixCase(rng, addr))
-        expect(key).toBe(`${chainId}:${block.toString(10)}:${addr}`)
-        expect(formatImmutableCacheKey(chainId + 1, block, addr)).not.toBe(key)
-        expect(formatImmutableCacheKey(chainId, block + 1n, addr)).not.toBe(key)
+        const key = formatImmutableCacheKey(chainId, mixCase(rng, hash), mixCase(rng, addr))
+        expect(key).toBe(`${chainId}:${hash}:${addr}`)
+        expect(formatImmutableCacheKey(chainId, hash, addr)).toBe(key)
+
+        // A different chain, block hash, or address is a different key.
+        expect(formatImmutableCacheKey(chainId + rng.int(1, 1000), hash, addr)).not.toBe(key)
+        let otherHash = nonZeroHash()
+        while (otherHash === hash) otherHash = nonZeroHash()
+        expect(formatImmutableCacheKey(chainId, otherHash, addr)).not.toBe(key)
+        let otherAddr = randomAddress(rng)
+        while (otherAddr === addr) otherAddr = randomAddress(rng)
+        expect(formatImmutableCacheKey(chainId, hash, otherAddr)).not.toBe(key)
+
+        // Reorg safety: an entry cached for one block is never served for a competing block,
+        // and epoch advances do not evict it.
+        const cache = new EpochStateCache()
+        cache.setImmutable(key, "0x6001")
+        expect(cache.getImmutable(formatImmutableCacheKey(chainId, otherHash, addr))).toBeUndefined()
+        cache.advanceEpoch()
+        expect(cache.getImmutable(key)).toBe("0x6001")
+
+        // A block number, a zero hash, or any malformed hash is never a block identity.
+        const blockNumber = rng.bigint(40)
+        const bad = rng.pick<unknown>([
+          blockNumber.toString(10),
+          `0x${blockNumber.toString(16)}`,
+          ZERO_HASH,
+          hash.slice(0, 65),
+          `${hash}0`,
+          hash.slice(2),
+          `0x${"g".repeat(64)}`,
+          `${hash.slice(0, 65)}z`,
+          "",
+          blockNumber,
+          Number(blockNumber),
+        ])
+        expect(() => formatImmutableCacheKey(chainId, bad as Bytes32, addr)).toThrow()
         counter.tick()
       })
     }
@@ -343,391 +484,393 @@ describe("router.ts EpochStateCache", () => {
 })
 
 // ---------------------------------------------------------------------------
-// makeStaxNode against a reference model
+// node.ts on the real execution engine, against a reference ledger
 // ---------------------------------------------------------------------------
 
-const GAS_TABLE: Readonly<Record<string, bigint>> = {
-  "0x04e45aaf": 128_420n,
-  "0x095ea7b3": 46_210n,
-  "0xa9059cbb": 51_640n,
-  "0xd0e30db0": 45_038n,
-}
-
-function referenceGas(data: string): bigint {
-  if (data.length <= 2) return 21_000n
-  return GAS_TABLE[data.slice(0, 10).toLowerCase()] ?? 45_000n
-}
-
-function referenceAlwaysReverts(bytecode: string): boolean {
-  const clean = bytecode.toLowerCase().replace(/^0x/, "")
-  return ["fe", "fd", "60006000fd", "5f5ffd", "600080fd"].some((p) => clean.startsWith(p))
-}
-
-interface NodeModel {
-  readonly mode: NodeMode
-  readonly chainId: number
-  readonly forkBlock: bigint
-  readonly initialBalances: ReadonlyMap<string, bigint>
-  readonly initialNonces: ReadonlyMap<string, number>
-  readonly initialCode: ReadonlyMap<string, string>
+interface Ledger {
   balances: Map<string, bigint>
   nonces: Map<string, number>
-  forkCode: Map<string, string>
-  acctRead: Set<string>
-  epoch: number
+  /** `count` (slot 0) of DEV_COUNTER and DEV_COUNTER_PROXY. */
+  counts: Map<string, bigint>
 }
 
-function clearMutable(model: NodeModel): void {
-  model.epoch += 1
-  model.forkCode = new Map()
-  model.acctRead = new Set()
+function cloneLedger(l: Ledger): Ledger {
+  return { balances: new Map(l.balances), nonces: new Map(l.nonces), counts: new Map(l.counts) }
 }
 
-function modelBytecode(model: NodeModel, addr: string): string {
-  return model.forkCode.get(addr) ?? model.initialCode.get(addr) ?? "0x"
+function credit(l: Ledger, addr: string, delta: bigint): void {
+  l.balances.set(addr, (l.balances.get(addr) ?? 0n) + delta)
 }
 
-function modelRoute(model: NodeModel, request: NodeReadRequest): NodeReadTarget {
-  if (request.kind === "immutable_bytecode") {
-    const addr = request.address.toLowerCase()
-    const inImm =
-      !model.forkCode.has(addr) &&
-      (request.blockNumber ?? model.forkBlock) === model.forkBlock &&
-      model.initialCode.has(addr)
-    return referenceRoute(request.kind, model.mode, model.forkBlock, request.blockNumber, inImm, false)
+async function expectLedger(node: StaxNodeShape, ledger: Ledger): Promise<void> {
+  for (const [addr, balance] of ledger.balances) {
+    const account = await ok(node.getAccount(addr), "getAccount")
+    expect(account.balanceWei).toBe(balance)
+    expect(account.nonce).toBe(ledger.nonces.get(addr) ?? 0)
   }
-  if (request.kind === "mutable_account") {
-    return referenceRoute(request.kind, model.mode, model.forkBlock, undefined, false, model.acctRead.has(request.address.toLowerCase()))
-  }
-  if (request.kind === "block_by_number") {
-    return referenceRoute(request.kind, model.mode, model.forkBlock, request.blockNumber, false, false)
-  }
-  return "minimal_indexer"
-}
-
-function randomBytecode(rng: Rng): string {
-  return rng.pick([
-    "0x",
-    "0xfe",
-    "0xfd",
-    "0x60006000fd",
-    "0x5f5ffd",
-    "0x600080fd",
-    "0x6000",
-    rng.hex(rng.int(1, 48)),
-    `0xFD${rng.hex(4).slice(2)}`,
-  ])
-}
-
-function invalidBytecode(rng: Rng): string {
-  return rng.pick(["0x0", "0xabc", "deadbeef", "0xzz", `0x${rng.hex(3).slice(2)}g`, "0x 00", ""])
-}
-
-interface TxSpec {
-  readonly tx: TransactionRequest
-  readonly nowMs: number
-}
-
-function randomCalldata(rng: Rng): string {
-  switch (rng.int(0, 6)) {
-    case 0:
-      return "0x"
-    case 1:
-      return `0x04e45aaf${rng.hex(rng.int(0, 64)).slice(2)}`
-    case 2:
-      return `0x095ea7b3${rng.hex(rng.int(0, 64)).slice(2)}`
-    case 3:
-      return `0xa9059cbb${rng.hex(rng.int(0, 64)).slice(2)}`
-    case 4:
-      return rng.bool() ? "0xd0e30db0" : "0xD0E30DB0"
-    default:
-      return rng.hex(rng.int(1, 80))
+  for (const [addr, count] of ledger.counts) {
+    expect(BigInt(await ok(node.getStorageAt(addr, padUint256Hex(0n)), "getStorageAt"))).toBe(count)
   }
 }
 
-async function referenceSimulate(
-  model: NodeModel,
-  tx: TransactionRequest,
-  nowMs: number,
-): Promise<{
-  readonly succeeded: boolean
-  readonly gasUsed: bigint
-  readonly blockHash: string
-  readonly expiresAt: number
-  readonly expiresAtMs: number
-}> {
-  const from = tx.from.toLowerCase()
-  const to = tx.to.toLowerCase()
-  const blockHash = await sha256Hex(`stax:fork-block:v1:${model.chainId}:${model.forkBlock.toString(10)}:${model.epoch}`)
-  const expiresAt = tx.expiresAt ?? nowMs + 60_000
-  const gas = referenceGas(tx.data)
-  const succeeded =
-    gas <= tx.gasLimit &&
-    (model.balances.get(from) ?? 0n) >= tx.valueWei &&
-    tx.chainId === model.chainId &&
-    !referenceAlwaysReverts(modelBytecode(model, to)) &&
-    (tx.simulationBlockHash === undefined || tx.simulationBlockHash.toLowerCase() === blockHash) &&
-    expiresAt >= nowMs
-  return {
-    succeeded,
-    gasUsed: succeeded ? gas : tx.gasLimit,
-    blockHash,
-    expiresAt,
-    expiresAtMs: Math.min(nowMs + 60_000, expiresAt),
-  }
-}
-
-async function referenceTxDigest(tx: TransactionRequest): Promise<string> {
-  return sha256Hex(
-    JSON.stringify({
-      chainId: tx.chainId,
-      from: tx.from.toLowerCase(),
-      to: tx.to.toLowerCase(),
-      data: tx.data.toLowerCase(),
-      valueWei: tx.valueWei.toString(),
-      nonce: tx.nonce,
-      gasLimit: tx.gasLimit.toString(),
-    }),
-  )
-}
-
-async function checkReceipt(
-  model: NodeModel,
-  tx: TransactionRequest,
-  nowMs: number,
-  receipt: SimulationReceipt,
-  secret: string,
-): Promise<void> {
-  const ref = await referenceSimulate(model, tx, nowMs)
-  expect(receipt.succeeded).toBe(ref.succeeded)
-  expect(receipt.gasUsed).toBe(ref.gasUsed)
-  expect(receipt.blockHash).toBe(ref.blockHash)
-  expect(receipt.simulationBlockHash).toBe(ref.blockHash)
-  expect(receipt.chainId).toBe(tx.chainId)
-  expect(receipt.forkBlockNumber).toBe(model.forkBlock)
-  expect(receipt.simulatedAtMs).toBe(nowMs)
-  expect(receipt.expiresAt).toBe(ref.expiresAt)
-  expect(receipt.expiresAtMs).toBe(ref.expiresAtMs)
+async function expectLocalReceipt(receipt: SimulationReceipt, secret: string): Promise<void> {
   expect(receipt.verifierTag).toBe("zevm-local-fork")
-  expect(receipt.executionKind).toBe("fork_execution")
+  expect(receipt.executionKind).toBe("local_evm")
+  expect(receipt.trustTier).toBe("T0")
+  expect(receipt.stateOverridden).toBe(false)
   expect(receipt.envelopeDigest).toMatch(HEX32_RE)
   expect(receipt.canonicalEnvelopeDigest).toBe(receipt.envelopeDigest)
-  expect(receipt.txDigest).toBe(await referenceTxDigest(tx))
-  if (ref.succeeded && tx.valueWei > 0n) {
-    expect(receipt.assetDeltas).toEqual([
-      { asset: `ETH:${tx.from.toLowerCase()}`, deltaWei: -tx.valueWei },
-      { asset: `ETH:${tx.to.toLowerCase()}`, deltaWei: tx.valueWei },
-    ])
-  } else {
-    expect(receipt.assetDeltas).toEqual([])
-  }
+  expect(receipt.simulationBlockHash).toBe(receipt.blockHash)
   expect(await verifySimulationAttestation(receipt, secret)).toBe(true)
 }
 
-function hostileTxField(rng: Rng, base: TransactionRequest): { readonly tx: TransactionRequest; readonly nowMs?: number } {
-  const bad = rng.pick(HOSTILE_NUMBERS)
-  switch (rng.int(0, 9)) {
-    case 0:
-      return { tx: { ...base, chainId: bad } }
-    case 1:
-      return { tx: { ...base, chainId: 0 } }
-    case 2:
-      return { tx: { ...base, nonce: bad } }
-    case 3:
-      return { tx: { ...base, expiresAt: bad } }
-    case 4:
-      return { tx: base, nowMs: bad }
-    case 5:
-      return { tx: { ...base, valueWei: -1n - rng.bigint(64) } }
-    case 6:
-      return { tx: { ...base, gasLimit: -1n - rng.bigint(64) } }
-    case 7:
-      return { tx: { ...base, maxFeePerGas: -1n - rng.bigint(64) } }
-    case 8:
-      return { tx: { ...base, maxPriorityFeePerGas: -1n - rng.bigint(64) } }
-    default:
-      return { tx: rng.bool() ? { ...base, from: invalidAddress(rng) } : { ...base, to: invalidAddress(rng) } }
+/** The counter increment the reference ledger predicts: storage diff, output, and log. */
+function expectCounterExecution(outcome: SimulationOutcome, target: string, before: bigint): boolean {
+  const { execution } = outcome
+  if (before === UINT256_MAX) {
+    // Checked arithmetic overflow: Solidity panics and nothing is written.
+    expect(execution.status).toBe("revert")
+    expect(outcome.receipt.succeeded).toBe(false)
+    expect(execution.storageChanges).toEqual([])
+    expect(execution.logs).toEqual([])
+    return false
   }
+  expect(execution.status).toBe("success")
+  expect(outcome.receipt.succeeded).toBe(true)
+  expect(BigInt(execution.output)).toBe(before + 1n)
+  // Through the proxy, the implementation's code writes the proxy's storage in frame 1.
+  expect(execution.storageChanges).toEqual([
+    { address: target, slot: 0n, before, after: before + 1n, frameIndex: target === DEV_COUNTER_PROXY ? 1 : 0 },
+  ])
+  expect(execution.logs).toHaveLength(1)
+  expect(execution.logs[0]!.address).toBe(target)
+  return true
 }
 
-describe("node.ts makeStaxNode against a reference model", () => {
-  it("random operation sequences agree with the model", async () => {
+describe("node.ts makeStaxNode on the real EVM against a reference ledger", () => {
+  it("random transfers, faucet writes, counter calls, epochs and resets keep balances and nonces exact", async () => {
     const rng = root.fork(5)
     let caseIndex = 0
-    for (let seq = 0; seq < iterations(45); seq++) {
-      const mode = rng.pick(MODES)
-      const chainId = rng.pick([1, 8453, 10, rng.int(1, 1_000_000)])
-      const forkBlock = rng.pick([0n, 1n, 25_000_000n, rng.bigint(40)])
-      const pool = Array.from({ length: 5 }, () => randomAddress(rng))
-      const initialAccounts: Record<string, { balanceWei: bigint; nonce?: number; bytecode?: string }> = {}
-      const initialBalances = new Map<string, bigint>()
-      const initialNonces = new Map<string, number>()
-      const initialCode = new Map<string, string>()
-      for (const addr of pool.slice(0, 3)) {
-        const balanceWei = rng.bigint(80)
-        const nonce = rng.int(0, 50)
-        const bytecode = rng.bool() ? randomBytecode(rng) : undefined
-        initialAccounts[mixCase(rng, addr)] = {
-          balanceWei,
-          nonce,
-          ...(bytecode !== undefined ? { bytecode } : {}),
-        }
-        initialBalances.set(addr, balanceWei)
-        initialNonces.set(addr, nonce)
-        if (bytecode !== undefined) initialCode.set(addr, bytecode)
-      }
+    for (let seq = 0; seq < iterations(30); seq++) {
+      const baseFee = rng.pick([0n, 7n, 50_000_000n])
+      const chainId = rng.pick([8453, 1, rng.int(2, 1_000_000)])
       const secret = `fuzz-secret-${seq}`
-      const node: StaxNodeShape = makeStaxNode({ mode, chainId, forkBlockNumber: forkBlock, attestationSecret: secret, initialAccounts })
-      expect(node.chainId).toBe(chainId)
-      expect(node.forkBlockNumber).toBe(forkBlock)
-      const model: NodeModel = {
-        mode,
+      const eoas = Array.from({ length: 3 }, () => randomEoa(rng))
+      const genesisBalances: Record<string, bigint> = {}
+      for (const a of eoas) genesisBalances[a] = rng.pick([0n, 10n ** 15n, ONE_ETH, rng.bigint(70)])
+      const node = await localNode({
         chainId,
-        forkBlock,
-        initialBalances,
-        initialNonces,
-        initialCode,
-        balances: new Map(initialBalances),
-        nonces: new Map(initialNonces),
-        forkCode: new Map(),
-        acctRead: new Set(),
-        epoch: 0,
+        attestationSecret: secret,
+        baseFeePerGas: baseFee,
+        initialAccounts: devChainGenesis({ accounts: genesisBalances }),
+      })
+      const genesisHead = await ok(node.head(), "head")
+      const coinbase = genesisHead.coinbase
+      const genesis: Ledger = {
+        balances: new Map([...Object.entries(genesisBalances), [coinbase, 0n]]),
+        nonces: new Map(eoas.map((a) => [a, 0])),
+        counts: new Map([
+          [DEV_COUNTER, 0n],
+          [DEV_COUNTER_PROXY, 0n],
+        ]),
       }
-      let lastEpoch = 0
+      let ledger = cloneLedger(genesis)
+      let head = genesisHead
+      const seenHashes = new Set<string>([head.hash])
 
-      for (let step = 0; step < 40; step++) {
-        await fuzzCase("node-seq", caseIndex++, async () => {
-          const addr = rng.pick(pool)
-          const presented = mixCase(rng, addr)
-          switch (rng.int(0, 10)) {
-            case 0: {
-              const bal = rng.bool(0.1) ? -1n - rng.bigint(40) : rng.bigint(rng.pick([0, 8, 64, 200]))
-              const badAddr = rng.bool(0.1)
-              const out = await run(node.setBalance(badAddr ? invalidAddress(rng) : presented, bal))
-              if (badAddr || bal < 0n) {
-                expectNodeReadError(out, "setBalance")
-              } else {
-                expect(out.ok).toBe(true)
-                model.balances.set(addr, bal)
-                clearMutable(model)
-              }
-              break
+      for (let step = 0; step < 24; step++) {
+        await fuzzCase("node-ledger", caseIndex++, async () => {
+          const nowMs = NOW_BASE + step
+          let wrote = false
+          let emptyBlock = false
+          const op = rng.int(0, 9)
+          if (op <= 3) {
+            // ETH transfer to an EOA, possibly with calldata, committed or only simulated.
+            const from = rng.pick(eoas)
+            const to = rng.bool(0.25) ? randomEoa(rng) : rng.pick(eoas)
+            const data = rng.bool(0.5) ? "0x" : randomCalldata(rng, 48)
+            const intrinsic = intrinsicGas(data)
+            const balance = ledger.balances.get(from) ?? 0n
+            const valueWei = rng.pick([0n, 1n, rng.bigint(50), balance / 2n, balance])
+            const gasLimit = rng.pick([intrinsic, intrinsic + BigInt(rng.int(1, 50_000)), 100_000n + intrinsic])
+            const priority = rng.bool(0.5) ? undefined : rng.bigint(28)
+            const maxFee = rng.bool(0.5) ? undefined : baseFee + rng.bigint(31)
+            const price = effectivePrice(baseFee, maxFee ?? DEFAULT_MAX_FEE, priority ?? DEFAULT_PRIORITY_FEE)
+            const tx: TransactionRequest = {
+              chainId,
+              from: mixCase(rng, from),
+              to: mixCase(rng, to),
+              data,
+              valueWei,
+              nonce: ledger.nonces.get(from) ?? 0,
+              gasLimit,
+              ...(priority !== undefined ? { maxPriorityFeePerGas: priority } : {}),
+              ...(maxFee !== undefined ? { maxFeePerGas: maxFee } : {}),
+              ...(rng.bool(0.3) ? { simulationBlockHash: head.hash } : {}),
             }
-            case 1: {
-              const badAddr = rng.bool(0.1)
-              const badCode = rng.bool(0.15)
-              const code = badCode ? invalidBytecode(rng) : randomBytecode(rng)
-              const out = await run(node.deployBytecode(badAddr ? invalidAddress(rng) : presented, code))
-              if (badAddr || badCode) {
-                expectNodeReadError(out, "deployBytecode")
-              } else {
-                expect(out.ok).toBe(true)
-                model.forkCode.set(addr, code)
-              }
-              break
+            // EIP-1559: inclusion needs gasLimit * maxFeePerGas + value, not the effective price.
+            const canPrepay = balance >= gasLimit * (maxFee ?? DEFAULT_MAX_FEE) + valueWei
+            if (rng.bool(0.3)) {
+              const outcome = await ok(node.simulate(tx, { nowMs }), "simulate transfer")
+              await expectLocalReceipt(outcome.receipt, secret)
+              expect(outcome.gasPriceWei).toBe(price)
+              expect(outcome.senderBalanceBeforeWei).toBe(balance)
+              expect(outcome.receipt.forkBlockNumber).toBe(head.number)
+              expect(outcome.receipt.blockHash).toBe(head.hash)
+              expect(outcome.receipt.succeeded).toBe(canPrepay)
+              if (canPrepay) expect(outcome.receipt.gasUsed).toBe(intrinsic)
+              else expect(typeof outcome.failure).toBe("string")
+            } else if (!canPrepay) {
+              expectNodeReadError(await run(node.executeTransaction(tx, nowMs)), "executeTransaction(unfunded)")
+            } else {
+              const outcome = await ok(node.executeTransaction(tx, nowMs), "executeTransaction transfer")
+              await expectLocalReceipt(outcome.receipt, secret)
+              expect(outcome.receipt.succeeded).toBe(true)
+              // A plain call to an EOA costs exactly its intrinsic gas.
+              expect(outcome.receipt.gasUsed).toBe(intrinsic)
+              expect(outcome.gasPriceWei).toBe(price)
+              expect(outcome.feeWei).toBe(intrinsic * price)
+              credit(ledger, from, -(valueWei + intrinsic * price))
+              credit(ledger, to, valueWei)
+              credit(ledger, coinbase, intrinsic * (price - baseFee))
+              ledger.nonces.set(from, (ledger.nonces.get(from) ?? 0) + 1)
+              wrote = true
             }
-            case 2: {
-              if (rng.bool(0.1)) {
-                expectNodeReadError(await run(node.getAccount(invalidAddress(rng))), "getAccount")
-                break
-              }
-              const out = await run(node.getAccount(presented))
-              if (!out.ok) throw new Error(`getAccount failed: ${String(out.error)}`)
-              expect(out.value.address).toBe(addr)
-              expect(out.value.balanceWei).toBe(model.balances.get(addr) ?? 0n)
-              expect(out.value.nonce).toBe(model.nonces.get(addr) ?? 0)
-              expect(out.value.bytecode).toBe(modelBytecode(model, addr))
-              expect(out.value.epoch).toBe(model.epoch)
-              expect(out.value.target).toBe(modelRoute(model, { kind: "mutable_account", address: addr }))
-              model.acctRead.add(addr)
-              break
-            }
-            case 3: {
-              if (rng.bool(0.1)) {
-                expectNodeReadError(await run(node.getBytecode(invalidAddress(rng))), "getBytecode")
-                break
-              }
-              const out = await run(node.getBytecode(presented))
-              if (!out.ok) throw new Error(`getBytecode failed: ${String(out.error)}`)
-              expect(out.value.bytecode).toBe(modelBytecode(model, addr))
-              expect(out.value.target).toBe(modelRoute(model, { kind: "immutable_bytecode", address: addr }))
-              break
-            }
-            case 4: {
-              const next = await Effect.runPromise(node.advanceEpoch())
-              clearMutable(model)
-              expect(next).toBe(model.epoch)
-              break
-            }
-            case 5: {
-              const next = await Effect.runPromise(node.resetFork())
-              clearMutable(model)
-              model.balances = new Map(model.initialBalances)
-              model.nonces = new Map(model.initialNonces)
-              expect(next).toBe(model.epoch)
-              break
-            }
-            case 6: {
-              const kind = rng.pick(KINDS)
-              const bn = rng.pick<bigint | undefined>([undefined, forkBlock, forkBlock + 1n, forkBlock > 0n ? forkBlock - 1n : 0n, rng.bigint(48)])
-              const request = makeRequest(kind, presented, bn)
-              const target = await Effect.runPromise(node.route(request))
-              expect(target).toBe(modelRoute(model, request))
-              assertRouterSafety(mode, kind, target)
-              break
-            }
-            case 7: {
-              const hash = await Effect.runPromise(node.blockHash())
-              expect(hash).toBe(
-                await sha256Hex(`stax:fork-block:v1:${chainId}:${forkBlock.toString(10)}:${model.epoch}`),
-              )
-              break
-            }
-            default: {
-              const fromAddr = rng.pick(pool)
-              const toAddr = rng.pick(pool)
-              const nowMs = NOW_BASE + rng.int(0, 1_000_000)
-              const blockHash = await Effect.runPromise(node.blockHash())
-              const base: TransactionRequest = {
-                chainId: rng.bool(0.85) ? chainId : chainId + 1,
-                from: mixCase(rng, fromAddr),
-                to: mixCase(rng, toAddr),
-                data: randomCalldata(rng),
-                valueWei: rng.bool(0.3) ? 0n : rng.bigint(rng.pick([8, 60, 80, 90])),
-                nonce: rng.int(0, 1000),
-                gasLimit: rng.pick([0n, 20_999n, 21_000n, 46_209n, 128_420n, 200_000n, rng.bigint(24)]),
-                ...(rng.bool(0.3)
-                  ? { simulationBlockHash: rng.bool() ? blockHash.toUpperCase().replace("0X", "0x") : rng.hex(32) }
-                  : {}),
-                ...(rng.bool(0.3) ? { expiresAt: nowMs + rng.int(-120_000, 120_000) } : {}),
-                ...(rng.bool(0.3) ? { maxFeePerGas: rng.bigint(40) } : {}),
-              }
-              if (rng.bool(0.2)) {
-                const hostile = hostileTxField(rng, base)
-                const out = await run(node.simulateTransaction(hostile.tx, hostile.nowMs ?? nowMs))
-                expectNodeReadError(out, "simulateTransaction(hostile)")
-                break
-              }
-              const simulate = rng.bool() ? node.simulateTransaction : node.simulateBeforeSign
-              const out = await run(simulate(base, nowMs))
-              if (!out.ok) throw new Error(`simulate failed: ${String(out.error)}`)
-              await checkReceipt(model, base, nowMs, out.value, secret)
+          } else if (op === 4) {
+            const addr = rng.bool(0.2) ? randomEoa(rng) : rng.pick(eoas)
+            const balance = rng.pick([0n, ONE_ETH, rng.bigint(80), UINT256_MAX >> 8n])
+            await ok(node.setBalance(mixCase(rng, addr), balance), "setBalance")
+            ledger.balances.set(addr, balance)
+            wrote = true
+          } else if (op === 5) {
+            await ok(node.advanceEpoch(), "advanceEpoch")
+            wrote = true
+            emptyBlock = true
+          } else if (op === 6) {
+            await ok(node.resetFork(), "resetFork")
+            ledger = cloneLedger(genesis)
+            wrote = true
+          } else if (op === 7) {
+            const target = rng.pick([DEV_COUNTER, DEV_COUNTER_PROXY])
+            const value = rng.pick([0n, rng.bigint(64), UINT256_MAX - 1n, UINT256_MAX])
+            await ok(node.setStorageAt(target, padUint256Hex(0n), padUint256Hex(value)), "setStorageAt")
+            ledger.counts.set(target, value)
+            wrote = true
+          } else {
+            // increment() on the counter or through its EIP-1967 proxy.
+            const target = rng.pick([DEV_COUNTER, DEV_COUNTER_PROXY])
+            const from = rng.pick(eoas)
+            const balance = ledger.balances.get(from) ?? 0n
+            const tx = counterCall({ chainId, from, to: target, nonce: ledger.nonces.get(from) ?? 0 })
+            const price = effectivePrice(baseFee, DEFAULT_MAX_FEE, DEFAULT_PRIORITY_FEE)
+            const before = ledger.counts.get(target)!
+            if (balance < tx.gasLimit * DEFAULT_MAX_FEE) {
+              expectNodeReadError(await run(node.executeTransaction(tx, nowMs)), "executeTransaction(unfunded counter)")
+            } else {
+              const outcome = await ok(node.executeTransaction(tx, nowMs), "executeTransaction counter")
+              await expectLocalReceipt(outcome.receipt, secret)
+              if (expectCounterExecution(outcome, target, before)) ledger.counts.set(target, before + 1n)
+              const gasUsed = outcome.receipt.gasUsed
+              expect(gasUsed).toBeGreaterThan(INCREMENT_INTRINSIC_GAS)
+              expect(gasUsed).toBeLessThanOrEqual(tx.gasLimit)
+              // A reverted transaction still pays gas and consumes its nonce.
+              credit(ledger, from, -(gasUsed * price))
+              credit(ledger, coinbase, gasUsed * (price - baseFee))
+              ledger.nonces.set(from, (ledger.nonces.get(from) ?? 0) + 1)
+              wrote = true
             }
           }
-          const epochNow = await Effect.runPromise(node.epoch())
-          expect(epochNow).toBe(model.epoch)
-          expect(epochNow).toBeGreaterThanOrEqual(lastEpoch)
-          lastEpoch = epochNow
+
+          const next = await ok(node.head(), "head")
+          if (wrote) {
+            // Every state write mines a new block with a hash never seen before.
+            expect(seenHashes.has(next.hash)).toBe(false)
+            expect(next.number).toBeGreaterThan(head.number)
+            if (op === 6) {
+              expect(next.stateRoot).toBe(genesisHead.stateRoot)
+              expect(next.parentHash).toBe(genesisHead.hash)
+            } else {
+              expect(next.parentHash).toBe(head.hash)
+              expect(next.number).toBe(head.number + 1n)
+            }
+            if (emptyBlock) expect(next.stateRoot).toBe(head.stateRoot)
+            seenHashes.add(next.hash)
+          } else {
+            expect(next.hash).toBe(head.hash)
+          }
+          head = next
+          expect(await ok(node.blockHash(), "blockHash")).toBe(head.hash)
+          await expectLedger(node, ledger)
           counter.tick()
         })
       }
     }
   })
 
-  it("receipt digests are stable for the same tx and change when any tx field changes", async () => {
+  it("increment() returns the model count plus one and writes exactly that storage diff", async () => {
+    const rng = root.fork(23)
+    const alice = randomEoa(rng)
+    const node = await localNode({ initialAccounts: devChainGenesis({ accounts: { [alice]: 100n * ONE_ETH } }) })
+    const counts = new Map<string, bigint>([
+      [DEV_COUNTER, 0n],
+      [DEV_COUNTER_PROXY, 0n],
+    ])
+    let nonce = 0
+    for (let i = 0; i < iterations(60); i++) {
+      await fuzzCase("counter", i, async () => {
+        const target = rng.pick([DEV_COUNTER, DEV_COUNTER_PROXY])
+        if (rng.bool(0.2)) {
+          const value = rng.pick([rng.bigint(rng.pick([8, 64, 255])), UINT256_MAX - 1n, UINT256_MAX])
+          await ok(node.setStorageAt(target, padUint256Hex(0n), padUint256Hex(value)), "setStorageAt")
+          counts.set(target, value)
+        }
+        const before = counts.get(target)!
+        const tx = counterCall({ from: alice, to: target, nonce })
+        // simulate never commits; executeTransaction commits exactly what simulate predicted.
+        const simulated = await ok(node.simulate(tx, { nowMs: NOW_BASE }), "simulate counter")
+        expectCounterExecution(simulated, target, before)
+        expect(BigInt(await ok(node.getStorageAt(target, padUint256Hex(0n)), "getStorageAt"))).toBe(before)
+        const committed = await ok(node.executeTransaction(tx, NOW_BASE), "executeTransaction counter")
+        expect(committed.execution.storageChanges).toEqual(simulated.execution.storageChanges)
+        expect(committed.receipt.gasUsed).toBe(simulated.receipt.gasUsed)
+        if (expectCounterExecution(committed, target, before)) counts.set(target, before + 1n)
+        nonce += 1
+        for (const [addr, count] of counts) {
+          expect(BigInt(await ok(node.getStorageAt(addr, padUint256Hex(0n)), "getStorageAt"))).toBe(count)
+        }
+        const view = await ok(node.call({ to: target, data: computeSelector("count()") }), "call count()")
+        expect(BigInt(view.output)).toBe(counts.get(target)!)
+        counter.tick()
+      })
+    }
+  })
+
+  it("invalid transactions fail with NodeReadError and never yield a receipt or change state", async () => {
     const rng = root.fork(6)
-    const node = makeStaxNode({ mode: "trusted_fork", attestationSecret: "digest-fuzz" })
-    const blockHash = await Effect.runPromise(node.blockHash())
+    let node: StaxNodeShape | undefined = undefined
+    let baseFee = 0n
+    const alice = randomEoa(rng)
+    let nonce = 0
+    for (let i = 0; i < iterations(300); i++) {
+      if (i % 20 === 0) {
+        baseFee = rng.pick([0n, 1_000n, 50_000_000n])
+        node = await localNode({
+          chainId: 8453,
+          baseFeePerGas: baseFee,
+          initialAccounts: devChainGenesis({ accounts: { [alice]: 10n * ONE_ETH } }),
+        })
+        nonce = 0
+        // Move the chain forward so nonces and block hashes are not the genesis values.
+        for (let k = rng.int(0, 3); k > 0; k--) {
+          await ok(node.executeTransaction(counterCall({ from: alice, nonce }), NOW_BASE), "warm up")
+          nonce += 1
+        }
+      }
+      const n = node!
+      await fuzzCase("node-invalid", i, async () => {
+        const nowMs = NOW_BASE + i
+        const before = await ok(n.head(), "head")
+        const previous = before.number > 0n ? before.parentHash : rng.hex(32)
+        const valid = counterCall({
+          from: alice,
+          nonce,
+          expiresAt: nowMs + rng.int(0, 60_000),
+          ...(rng.bool() ? { simulationBlockHash: before.hash.toUpperCase().replace("0X", "0x") } : {}),
+        })
+        // Non-vacuity: the unmutated transaction is accepted.
+        expect((await ok(n.simulate(valid, { nowMs }), "simulate valid")).receipt.succeeded).toBe(true)
+
+        const bad = rng.pick(HOSTILE_NUMBERS)
+        const kinds = [
+          "wrongChain",
+          "wrongNonce",
+          "expired",
+          "staleBlock",
+          "belowIntrinsic",
+          "badData",
+          "badAddress",
+          "negative",
+          "hostileNumber",
+          "hostileNow",
+          ...(baseFee > 0n ? ["feeBelowBase"] : []),
+        ] as const
+        const kind = rng.pick(kinds)
+        let tx: TransactionRequest = valid
+        let txNow = nowMs
+        switch (kind) {
+          case "wrongChain":
+            tx = { ...valid, chainId: rng.bool() ? 8453 + rng.int(1, 1000) : rng.int(1, 8452) }
+            break
+          case "wrongNonce":
+            tx = { ...valid, nonce: rng.bool() || nonce === 0 ? nonce + rng.int(1, 5) : rng.int(0, nonce - 1) }
+            break
+          case "expired":
+            tx = { ...valid, expiresAt: nowMs - rng.int(1, 1_000_000) }
+            break
+          case "staleBlock":
+            tx = { ...valid, simulationBlockHash: rng.bool() ? rng.hex(32) : previous }
+            break
+          case "belowIntrinsic":
+            tx = { ...valid, gasLimit: rng.bigint(14) % INCREMENT_INTRINSIC_GAS }
+            break
+          case "badData":
+            tx = { ...valid, data: invalidHexData(rng) }
+            break
+          case "badAddress":
+            tx = rng.bool() ? { ...valid, from: invalidAddress(rng) } : { ...valid, to: invalidAddress(rng) }
+            break
+          case "negative": {
+            const neg = -1n - rng.bigint(64)
+            tx = rng.pick<TransactionRequest>([
+              { ...valid, valueWei: neg },
+              { ...valid, gasLimit: neg },
+              { ...valid, maxFeePerGas: neg },
+              { ...valid, maxPriorityFeePerGas: neg },
+            ])
+            break
+          }
+          case "hostileNumber":
+            tx = rng.pick<TransactionRequest>([
+              { ...valid, chainId: bad },
+              { ...valid, chainId: 0 },
+              { ...valid, nonce: bad },
+              { ...valid, expiresAt: bad },
+            ])
+            break
+          case "hostileNow":
+            txNow = bad
+            break
+          case "feeBelowBase":
+            tx = { ...valid, maxFeePerGas: baseFee - 1n - rng.bigint(8) % baseFee }
+            break
+        }
+        expectNodeReadError(await run(n.simulate(tx, { nowMs: txNow })), `simulate(${kind})`)
+        expectNodeReadError(await run(n.simulateBeforeSign(tx, txNow)), `simulateBeforeSign(${kind})`)
+        expectNodeReadError(await run(n.executeTransaction(tx, txNow)), `executeTransaction(${kind})`)
+        // Nothing was committed: same head, same sender nonce.
+        expect((await ok(n.head(), "head")).hash).toBe(before.hash)
+        expect((await ok(n.getAccount(alice), "getAccount")).nonce).toBe(nonce)
+        counter.tick()
+      })
+    }
+  })
+
+  it("a light_client node refuses to simulate instead of inventing a result", async () => {
+    const rng = root.fork(24)
+    const node = makeStaxNode({ mode: "light_client", chainId: 8453 }, await engine())
+    for (let i = 0; i < iterations(20); i++) {
+      await fuzzCase("light-client", i, async () => {
+        const tx = counterCall({ from: randomEoa(rng), to: rng.pick([DEV_COUNTER, randomEoa(rng)]) })
+        expectNodeReadError(await run(node.simulate(tx, { nowMs: NOW_BASE })), "light_client simulate")
+        expectNodeReadError(await run(node.executeTransaction(tx, NOW_BASE)), "light_client executeTransaction")
+        expectNodeReadError(await run(node.head()), "light_client head")
+        counter.tick()
+      })
+    }
+  })
+
+  it("receipt digests are stable for the same tx and change when any tx field changes", async () => {
+    const rng = root.fork(7)
     type Field =
       | "chainId"
       | "from"
@@ -770,41 +913,74 @@ describe("node.ts makeStaxNode against a reference model", () => {
       const next = ((old + 1 + rng.int(0, 14)) % 16).toString(16)
       return `${hex.slice(0, pos)}${next}${hex.slice(pos + 1)}`
     }
-    for (let i = 0; i < iterations(140); i++) {
+    /** A local chain whose genesis puts each sender at the given nonce with 1 ETH. */
+    const chain = async (chainId: number, senders: Readonly<Record<string, number>>) => {
+      const alloc: Record<string, GenesisAlloc[string]> = { ...devChainGenesis({ accounts: {} }) }
+      for (const [addr, nonce] of Object.entries(senders)) alloc[addr] = { balanceWei: ONE_ETH, nonce }
+      return localNode({ chainId, attestationSecret: "digest-fuzz", initialAccounts: alloc })
+    }
+    for (let i = 0; i < iterations(200); i++) {
       await fuzzCase("receipt-digest", i, async () => {
         const nowMs = NOW_BASE + i
+        const chainId = rng.pick([8453, 1, rng.int(2, 100_000)])
+        const from = randomEoa(rng)
+        const nonce = rng.int(0, 10_000)
+        const field = rng.pick(FIELDS)
+        const otherFrom = flipHexChar(from)
+        const node = await chain(chainId, { [from]: nonce, [otherFrom]: nonce })
+        const head = await ok(node.head(), "head")
         const base: TransactionRequest = {
-          chainId: 8453,
-          from: randomAddress(rng),
-          to: randomAddress(rng),
+          chainId,
+          from,
+          to: rng.bool() ? randomEoa(rng) : DEV_COUNTER,
           data: rng.hex(rng.int(1, 40)),
-          valueWei: rng.bigint(64),
-          nonce: rng.int(0, 10_000),
-          gasLimit: rng.bigint(32),
+          valueWei: rng.bigint(40),
+          nonce,
+          gasLimit: 120_000n + rng.bigint(16),
           txType: "eip1559",
           maxFeePerGas: rng.bigint(40),
           maxPriorityFeePerGas: rng.bigint(30),
-          simulationBlockHash: rng.bool() ? blockHash : rng.hex(32),
+          simulationBlockHash: head.hash,
           expiresAt: nowMs + rng.int(0, 50_000),
         }
-        const a = await Effect.runPromise(node.simulateTransaction(base, nowMs))
-        const b = await Effect.runPromise(node.simulateBeforeSign({ ...base }, nowMs))
+        const a = await ok(node.simulateTransaction(base, nowMs), "simulateTransaction")
+        const b = await ok(node.simulateBeforeSign({ ...base }, nowMs), "simulateBeforeSign")
+        expect(a.txDigest).toBe(
+          await sha256Hex(
+            JSON.stringify({
+              chainId: base.chainId,
+              from: base.from.toLowerCase(),
+              to: base.to.toLowerCase(),
+              data: base.data.toLowerCase(),
+              valueWei: base.valueWei.toString(),
+              nonce: base.nonce,
+              gasLimit: base.gasLimit.toString(),
+            }),
+          ),
+        )
         expect(b.txDigest).toBe(a.txDigest)
         expect(b.envelopeDigest).toBe(a.envelopeDigest)
         expect(b.blockHash).toBe(a.blockHash)
         expect(b.succeeded).toBe(a.succeeded)
         expect(b.gasUsed).toBe(a.gasUsed)
         expect(b.assetDeltas).toEqual(a.assetDeltas)
+        expect(b.receiptId).not.toBe(a.receiptId)
         counter.tick()
 
-        const field = rng.pick(FIELDS)
+        // Each mutated transaction runs on a chain where it is valid, so it really executes.
         let mutated: TransactionRequest
+        let target: StaxNodeShape = node
         switch (field) {
-          case "chainId":
-            mutated = { ...base, chainId: base.chainId + rng.int(1, 100) }
+          case "chainId": {
+            const nextChain = base.chainId + rng.int(1, 100)
+            mutated = { ...base, chainId: nextChain }
+            target = await chain(nextChain, { [from]: nonce })
+            const { simulationBlockHash: _pinned, ...unpinned } = mutated
+            mutated = unpinned
             break
+          }
           case "from":
-            mutated = { ...base, from: flipHexChar(base.from) }
+            mutated = { ...base, from: otherFrom }
             break
           case "to":
             mutated = { ...base, to: flipHexChar(base.to) }
@@ -817,6 +993,8 @@ describe("node.ts makeStaxNode against a reference model", () => {
             break
           case "nonce":
             mutated = { ...base, nonce: base.nonce + 1 }
+            target = await chain(chainId, { [from]: nonce + 1 })
+            mutated = { ...mutated, simulationBlockHash: (await ok(target.head(), "head")).hash }
             break
           case "gasLimit":
             mutated = { ...base, gasLimit: base.gasLimit + 1n }
@@ -828,16 +1006,18 @@ describe("node.ts makeStaxNode against a reference model", () => {
             mutated = { ...base, maxPriorityFeePerGas: (base.maxPriorityFeePerGas ?? 0n) + 1n }
             break
           case "simulationBlockHash":
-            mutated = { ...base, simulationBlockHash: flipHexChar(base.simulationBlockHash ?? blockHash) }
+            // The only other valid pin is a different head: mine an empty block first.
+            await ok(node.advanceEpoch(), "advanceEpoch")
+            mutated = { ...base, simulationBlockHash: (await ok(node.head(), "head")).hash }
             break
           case "expiresAt":
             mutated = { ...base, expiresAt: (base.expiresAt ?? nowMs) + 1 }
             break
           case "txType":
-            mutated = { ...base, txType: "legacy" }
+            mutated = { ...base, txType: rng.pick(["legacy", "eip2930", "eip7702"]) }
             break
         }
-        const c = await Effect.runPromise(node.simulateTransaction(mutated, nowMs))
+        const c = await ok(target.simulateTransaction(mutated, nowMs), `simulateTransaction(${field})`)
         expect(c.envelopeDigest).not.toBe(a.envelopeDigest)
         if (TX_DIGEST_FIELDS.has(field)) expect(c.txDigest).not.toBe(a.txDigest)
         else expect(c.txDigest).toBe(a.txDigest)
@@ -846,46 +1026,122 @@ describe("node.ts makeStaxNode against a reference model", () => {
     }
   })
 
-  it("estimateExecutionGas matches the selector table", async () => {
-    const rng = root.fork(7)
-    for (let i = 0; i < iterations(200); i++) {
-      await fuzzCase("estimate-gas", i, () => {
-        const data = rng.bool(0.5) ? randomCalldata(rng) : mixCase(rng, randomCalldata(rng))
-        expect(estimateExecutionGas(data)).toBe(referenceGas(data))
+  it("makeStaxNode refuses invalid chain ids, negative fork blocks, and incomplete fork configs", async () => {
+    const eng = await engine()
+    const unreachable: UpstreamRpc = {
+      request: (method) => Effect.fail(new NodeReadError({ method, reason: "no upstream in this test" })),
+    }
+    let i = 0
+    for (const chainId of [...HOSTILE_NUMBERS, 0]) {
+      await fuzzCase("node-config", i++, () => {
+        expect(() => makeStaxNode({ mode: "trusted_local", chainId }, eng)).toThrow(Error)
+        counter.tick()
+      })
+    }
+    const invalid: ReadonlyArray<StaxNodeConfig> = [
+      { mode: "trusted_local", forkBlockNumber: -1n },
+      { mode: "trusted_fork", forkBlockNumber: -1n, upstream: unreachable },
+      { mode: "trusted_fork", forkBlockNumber: 1n },
+      { mode: "trusted_fork", upstream: unreachable },
+      { mode: "trusted_fork", forkBlockNumber: 1n, upstream: unreachable, initialAccounts: {} },
+      { mode: "trusted_local", baseFeePerGas: -1n },
+      { mode: "trusted_local", genesisTimestamp: -1n },
+    ]
+    for (const config of invalid) {
+      await fuzzCase("node-config", i++, async () => {
+        expect(() => makeStaxNode(config, eng)).toThrow(Error)
+        // Through the layer, the same configuration fails to build.
+        const exit = await Effect.runPromiseExit(
+          Effect.gen(function* () {
+            return yield* StaxNode
+          }).pipe(Effect.provide(StaxNodeLayer(config).pipe(Layer.provide(ExecutionEngineLocal)))),
+        )
+        expect(Exit.isFailure(exit)).toBe(true)
+        counter.tick()
+      })
+    }
+    // A complete fork config builds without contacting the upstream.
+    expect(makeStaxNode({ mode: "trusted_fork", forkBlockNumber: 1n, upstream: unreachable }, eng).mode).toBe(
+      "trusted_fork",
+    )
+  })
+})
+
+describe("node.ts real gas", () => {
+  it("a call to an EOA with random calldata costs 21000 + 16 per non-zero byte + 4 per zero byte", async () => {
+    const rng = root.fork(8)
+    const sender = randomEoa(rng)
+    const node = await localNode({ initialAccounts: devChainGenesis({ accounts: { [sender]: ONE_ETH } }) })
+    for (let i = 0; i < iterations(300); i++) {
+      await fuzzCase("gas-intrinsic", i, async () => {
+        const data = randomCalldata(rng, 300)
+        let zeros = 0n
+        let nonZeros = 0n
+        for (const b of hexToBytesStrict(data)) b === 0 ? (zeros += 1n) : (nonZeros += 1n)
+        const expected = 21_000n + 16n * nonZeros + 4n * zeros
+        const tx: TransactionRequest = {
+          chainId: 8453,
+          from: sender,
+          to: randomEoa(rng),
+          data: rng.bool() ? data : mixCase(rng, data),
+          valueWei: rng.bigint(20),
+          nonce: 0,
+          gasLimit: expected + rng.bigint(16),
+        }
+        const outcome = await ok(node.simulate(tx, { nowMs: NOW_BASE }), "simulate")
+        expect(outcome.receipt.succeeded).toBe(true)
+        expect(outcome.execution.intrinsicGas).toBe(expected)
+        expect(outcome.receipt.gasUsed).toBe(expected)
+        // One gas less than intrinsic is not a transaction at all.
+        expectNodeReadError(await run(node.simulate({ ...tx, gasLimit: expected - 1n }, { nowMs: NOW_BASE })), "below intrinsic")
         counter.tick()
       })
     }
   })
 
-  it("makeStaxNode refuses invalid chain ids and negative fork blocks", async () => {
-    let i = 0
-    for (const chainId of [...HOSTILE_NUMBERS, 0]) {
-      await fuzzCase("node-config", i++, () => {
-        expect(() => makeStaxNode({ mode: "trusted_local", chainId })).toThrow(Error)
+  it("a gas limit below increment()'s real cost halts outOfGas and consumes the whole limit", async () => {
+    const rng = root.fork(9)
+    const sender = randomEoa(rng)
+    const node = await localNode({ initialAccounts: devChainGenesis({ accounts: { [sender]: ONE_ETH } }) })
+    const full = await ok(node.simulate(counterCall({ from: sender, gasLimit: 200_000n }), { nowMs: NOW_BASE }), "simulate")
+    expect(full.receipt.succeeded).toBe(true)
+    const realGas = full.receipt.gasUsed
+    expect(realGas).toBeGreaterThan(INCREMENT_INTRINSIC_GAS + 20_000n)
+    for (let i = 0; i < iterations(80); i++) {
+      await fuzzCase("gas-oog", i, async () => {
+        const span = realGas - INCREMENT_INTRINSIC_GAS
+        const gasLimit = rng.bool(0.1)
+          ? rng.pick([INCREMENT_INTRINSIC_GAS, realGas - 1n])
+          : INCREMENT_INTRINSIC_GAS + rng.bigint(20) % span
+        const outcome = await ok(node.simulate(counterCall({ from: sender, gasLimit }), { nowMs: NOW_BASE }), "simulate")
+        expect(outcome.receipt.succeeded).toBe(false)
+        expect(outcome.execution.status).toBe("halt")
+        expect(outcome.execution.haltReason).toBe("outOfGas")
+        expect(outcome.receipt.gasUsed).toBe(gasLimit)
+        expect(outcome.failure).toBe("execution halted: outOfGas")
+        expect(outcome.execution.storageChanges).toEqual([])
+        // At or above the real cost it succeeds and charges the real cost, not the limit.
+        const enough = realGas + rng.bigint(16)
+        const okOutcome = await ok(node.simulate(counterCall({ from: sender, gasLimit: enough }), { nowMs: NOW_BASE }), "simulate")
+        expect(okOutcome.receipt.succeeded).toBe(true)
+        expect(okOutcome.receipt.gasUsed).toBe(realGas)
         counter.tick()
       })
     }
-    await fuzzCase("node-config", i++, () => {
-      expect(() => makeStaxNode({ mode: "trusted_fork", forkBlockNumber: -1n })).toThrow(Error)
-      counter.tick()
-    })
   })
 })
 
 // ---------------------------------------------------------------------------
-// trace-simulator.ts buildFullSimulationTrace
+// trace-simulator.ts buildFullSimulationTrace over real outcomes
 // ---------------------------------------------------------------------------
 
-function parentIndex(frames: ReadonlyArray<TraceCallFrame>, i: number): number {
-  const depth = frames[i]!.depth
-  for (let j = i - 1; j >= 0; j--) if (frames[j]!.depth === depth - 1) return j
-  return -1
-}
-
-function assertTraceWellFormed(trace: FullSimulationTrace, receipt: SimulationReceipt, tx: TransactionRequest, bytecode: string): void {
+function assertTraceWellFormed(trace: FullSimulationTrace, outcome: SimulationOutcome, tx: TransactionRequest, bytecode: string): void {
+  const { receipt, execution } = outcome
   expect(trace.succeeded).toBe(receipt.succeeded)
   expect(trace.txDigest).toBe(receipt.txDigest)
   expect(trace.envelopeDigest).toBe(receipt.envelopeDigest)
+  expect(trace.blockHash).toBe(receipt.blockHash)
+  expect(trace.blockNumber).toBe(outcome.executionBlockNumber.toString(10))
   expect(trace.gasUsedNum).toBe(Number(receipt.gasUsed))
   expect(trace.gasLimitNum).toBe(Number(tx.gasLimit))
   expect(trace.valueWei).toBe(tx.valueWei.toString(10))
@@ -896,45 +1152,33 @@ function assertTraceWellFormed(trace: FullSimulationTrace, receipt: SimulationRe
   } else {
     expect(typeof trace.revertReason).toBe("string")
     expect(trace.warnings.length).toBeGreaterThan(0)
-    expect(trace.tokenChanges).toEqual([])
-    expect(trace.storageDiffs).toEqual([])
-    expect(trace.logs).toEqual([])
   }
 
-  // Call tree shape and gas accounting.
+  // One trace frame per interpreter frame, in the same order and shape.
   const frames = trace.callTrace
+  expect(frames.length).toBe(execution.frames.length)
   expect(frames.length).toBeGreaterThan(0)
   expect(frames[0]!.depth).toBe(0)
   const ids = new Set(frames.map((f) => f.id))
   expect(ids.size).toBe(frames.length)
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i]!
-    expect(f.succeeded).toBe(trace.succeeded)
-    expect(Number.isInteger(f.gasUsed) && f.gasUsed >= 0).toBe(true)
+    const raw = execution.frames[i]!
+    expect(f.depth).toBe(raw.depth)
+    expect(f.callType).toBe(raw.type)
+    expect(f.gasUsed).toBe(Number(raw.gasUsed))
+    expect(f.succeeded).toBe(raw.error === undefined)
     expect(Number.isInteger(f.gasSelf) && f.gasSelf >= 0).toBe(true)
     expect(f.gasSelf).toBeLessThanOrEqual(f.gasUsed)
     expect(f.gasSharePct).toBeGreaterThanOrEqual(0)
     expect(f.gasSharePct).toBeLessThanOrEqual(100)
     expect(f.contractAddress).toMatch(ADDR_LOWER_RE)
-    if (i > 0) {
-      expect(f.depth).toBeGreaterThanOrEqual(1)
-      expect(f.depth).toBeLessThanOrEqual(frames[i - 1]!.depth + 1)
-      const p = frames[parentIndex(frames, i)]!
-      expect(f.gasUsed).toBeLessThanOrEqual(p.gasUsed)
-      expect(f.gasStart).toBeGreaterThanOrEqual(p.gasStart)
-      expect(f.gasStart + f.gasUsed).toBeLessThanOrEqual(p.gasStart + p.gasUsed)
-    }
-    const childGas = frames
-      .filter((_, j) => j > i && parentIndex(frames, j) === i)
-      .reduce((acc, c) => acc + c.gasUsed, 0)
-    expect(f.gasSelf + childGas).toBe(f.gasUsed)
     expect(f.logCount).toBe(trace.logs.filter((l) => l.frameId === f.id).length)
+    expect(f.sstoreCount).toBe(trace.storageDiffs.filter((d) => d.frameId === f.id).length)
   }
-  const totalSelf = frames.reduce((acc, f) => acc + f.gasSelf, 0)
-  expect(totalSelf).toBe(frames[0]!.gasUsed)
-  expect(frames[0]!.gasUsed).toBe(trace.gasUsedNum)
 
-  // Storage diffs and logs reference real frames and carry 32-byte words.
+  // Every storage word is 32 bytes and every diff and log names a real frame.
+  expect(trace.storageDiffs.length).toBe(execution.storageChanges.length)
   for (const d of trace.storageDiffs) {
     expect(d.slot).toMatch(HEX32_RE)
     expect(d.before).toMatch(HEX32_RE)
@@ -942,165 +1186,194 @@ function assertTraceWellFormed(trace: FullSimulationTrace, receipt: SimulationRe
     expect(d.contractAddress).toMatch(ADDR_LOWER_RE)
     expect(ids.has(d.frameId ?? "")).toBe(true)
   }
+  expect(trace.logs.length).toBe(execution.logs.length)
   for (const l of trace.logs) {
     expect(l.topics.length).toBeGreaterThan(0)
     expect(l.topics[0]).toBe(l.topic0)
-    expect(l.topic0).toBe(computeEventTopic(l.signature))
+    if (l.eventName !== "Unknown event") expect(l.topic0).toBe(computeEventTopic(l.signature))
     for (const t of l.topics) expect(t).toMatch(HEX32_RE)
     expect(ids.has(l.frameId ?? "")).toBe(true)
   }
+
   for (const t of trace.tokenChanges) {
     const delta = BigInt(t.deltaRaw)
-    BigInt(t.beforeRaw)
-    BigInt(t.afterRaw)
-    if (t.direction === "in") expect(delta >= 0n).toBe(true)
-    else expect(delta <= 0n).toBe(true)
+    expect(delta).not.toBe(0n)
+    if (t.direction === "in") expect(delta > 0n).toBe(true)
+    else expect(delta < 0n).toBe(true)
+    if (t.balanceKnown !== false) expect(BigInt(t.afterRaw) - BigInt(t.beforeRaw)).toBe(delta)
+  }
+  if (trace.succeeded) {
+    // ETH only moves between accounts inside a transaction; fees are not part of the diff.
+    const ethSum = trace.tokenChanges.filter((t) => t.standard === "native").reduce((s, t) => s + BigInt(t.deltaRaw), 0n)
+    expect(ethSum).toBe(0n)
+    // ERC-20 transfers conserve supply for every token that only transfers (WETH also mints).
+    const perToken = new Map<string, bigint>()
+    for (const t of trace.tokenChanges) {
+      if (t.standard === "native" || t.tokenAddress.toLowerCase() === BASE_WETH_ADDRESS) continue
+      perToken.set(t.tokenAddress, (perToken.get(t.tokenAddress) ?? 0n) + BigInt(t.deltaRaw))
+    }
+    for (const sum of perToken.values()) expect(sum).toBe(0n)
   }
 
-  // WhatsABI view of the effective bytecode.
+  // WhatsABI view of the executed bytecode.
   expect(trace.whatsAbi).toEqual(extractWhatsAbi(bytecode))
   expect(trace.whatsAbi.selectorCount).toBe(trace.whatsAbi.selectors.length)
   expect(trace.whatsAbi.eventCount).toBe(trace.whatsAbi.events.length)
 }
 
-function traceCalldata(rng: Rng, recipient: string): string {
-  switch (rng.int(0, 10)) {
-    case 0:
-      return "0x"
-    case 1:
-      return encodeUniswapV3ExactInputSingle({
-        tokenIn: BASE_WETH_ADDRESS,
-        tokenOut: rng.bool() ? BASE_USDC_ADDRESS : randomAddress(rng),
-        fee: rng.pick([100, 500, 3000, 10000]),
-        recipient,
-        amountIn: rng.bool(0.1) ? (1n << 256n) - 1n : rng.bigint(rng.pick([0, 40, 70, 128])),
-        amountOutMinimum: rng.bigint(40),
-        sqrtPriceLimitX96: rng.bool() ? 0n : rng.bigint(160),
-      })
-    case 2:
-      return encodeCalldataAuto("approve(address,uint256)", [
-        randomAddress(rng),
-        rng.bool(0.2) ? (1n << 256n) - 1n : rng.bigint(rng.pick([8, 64, 128, 255])),
-      ]).calldata
-    case 3:
-      return encodeCalldataAuto("transfer(address,uint256)", [
-        randomAddress(rng),
-        rng.bigint(rng.pick([8, 64, 128, 254])),
-      ]).calldata
-    case 4:
-      return "0xd0e30db0"
-    case 5:
-      // Random selector with random (possibly ragged) words.
-      return rng.hex(4 + rng.int(0, 100))
-    case 6:
-      // Known non-special selectors decoded through the known-ABI table.
-      return encodeCalldataAuto("balanceOf(address)", [randomAddress(rng)]).calldata
-    case 7:
-      return `${computeSelector("tip(address,uint256)")}${rng.hex(64).slice(2)}`
-    case 8:
-      // approve / transfer calldata truncated below the two-word ABI body.
-      return `${rng.pick(["0x095ea7b3", "0xa9059cbb"])}${rng.hex(rng.int(0, 63)).slice(2)}`
-    default:
-      return rng.hex(rng.int(1, 3))
-  }
-}
-
-describe("trace-simulator.ts buildFullSimulationTrace", () => {
-  it("produces well formed, deterministic traces for random transactions", async () => {
-    const rng = root.fork(8)
-    const sender = randomAddress(rng)
-    for (let i = 0; i < iterations(500); i++) {
-      await fuzzCase("trace", i, async () => {
-        const target = rng.pick([
-          BASE_SWAP_ROUTER02,
-          BASE_USDC_ADDRESS,
-          BASE_WETH_ADDRESS,
-          "0x8a3e000000000000000000000000000000004f91",
-          randomAddress(rng),
-        ])
-        const senderBalance = rng.bigint(rng.pick([0, 60, 70, 100]))
-        const customCode = rng.bool(0.35) ? randomBytecode(rng) : undefined
-        const node = makeStaxNode({
-          mode: rng.pick(MODES),
-          initialAccounts: { [sender]: { balanceWei: senderBalance } },
-        })
-        if (customCode !== undefined) await Effect.runPromise(node.deployBytecode(target, customCode))
-        const data = traceCalldata(rng, rng.bool() ? sender : randomAddress(rng))
-        const tx: TransactionRequest = {
-          chainId: 8453,
-          from: sender,
-          to: target,
-          data,
-          valueWei: rng.bool(0.3) ? 0n : rng.bigint(rng.pick([16, 60, 70, 101])),
-          nonce: rng.int(0, 500),
-          gasLimit: rng.pick([1n, 21_000n, 45_000n, 51_639n, 128_419n, 128_420n, 300_000n, rng.bigint(24)]),
-          ...(rng.bool(0.4) ? { maxFeePerGas: rng.bigint(40) } : {}),
-        }
-        const receipt = await Effect.runPromise(node.simulateTransaction(tx, NOW_BASE + i))
-        const targetBytecode = customCode
-        const input = {
-          tx,
-          receipt,
-          runNumber: i,
-          senderEthBeforeWei: senderBalance,
-          ...(targetBytecode !== undefined ? { targetBytecode } : {}),
-        }
-        const effectiveBytecode =
-          targetBytecode !== undefined && targetBytecode.length > 2
-            ? targetBytecode
-            : SEEDED_CONTRACT_BYTECODES[target.toLowerCase()] ?? "0x"
-        // Every even-length hex input yields a trace, including approve / transfer calldata that is
-        // too short for the known ABI and falls back to raw 32-byte words.
-        const first: FullSimulationTrace = buildFullSimulationTrace(input)
-        const second = buildFullSimulationTrace(input)
-        expect(second).toEqual(first)
-        assertTraceWellFormed(first, receipt, tx, effectiveBytecode)
-        const sel = data.slice(0, 10).toLowerCase()
-        if (receipt.succeeded && first.decodedCall.abiSource !== "known-abi" && (sel === "0x095ea7b3" || sel === "0xa9059cbb")) {
-          // The raw-word fallback uses the low 20 bytes of the first (right-zero-padded) word, or the
-          // zero address when there is no word at all.
-          const word0 = data.length > 10 ? data.slice(10, 74).toLowerCase().padEnd(64, "0") : undefined
-          const expectedAddr = word0 !== undefined ? `0x${word0.slice(24)}` : `0x${"0".repeat(40)}`
-          const log = first.logs.find((l) => l.eventName === (sel === "0x095ea7b3" ? "Approval" : "Transfer"))
-          const arg = log?.args.find((a) => a.name === (sel === "0x095ea7b3" ? "spender" : "to"))
-          expect(arg?.value).toBe(expectedAddr)
-        }
-        counter.tick()
-      })
-    }
-  })
-
-  it("storage diff words stay 32 bytes for extreme uint256 amounts", async () => {
-    const rng = root.fork(16)
-    const sender = randomAddress(rng)
-    const node = makeStaxNode({ mode: "trusted_fork", initialAccounts: { [sender]: { balanceWei: 1n << 200n } } })
-    const cases: ReadonlyArray<readonly [string, string, string]> = [
-      [
-        "swap amountIn = 2^256-1",
-        BASE_SWAP_ROUTER02,
-        encodeUniswapV3ExactInputSingle({
+function traceTx(rng: Rng, sender: string, nonce: number): TransactionRequest {
+  const base = { chainId: 8453, from: sender, nonce, gasLimit: rng.pick([300_000n, 500_000n]) }
+  switch (rng.int(0, 7)) {
+    case 0: {
+      const amountIn = rng.pick([0n, 1n, rng.bigint(40), ONE_ETH / 10n, rng.bigint(64) % (5n * ONE_ETH)])
+      return {
+        ...base,
+        to: BASE_SWAP_ROUTER02,
+        valueWei: amountIn,
+        data: encodeUniswapV3ExactInputSingle({
           tokenIn: BASE_WETH_ADDRESS,
           tokenOut: BASE_USDC_ADDRESS,
           fee: 500,
-          recipient: sender,
-          amountIn: (1n << 256n) - 1n,
-          amountOutMinimum: 0n,
+          recipient: rng.bool() ? sender : randomEoa(rng),
+          amountIn,
+          amountOutMinimum: rng.pick([0n, rng.bigint(30), UINT256_MAX]),
+          sqrtPriceLimitX96: 0n,
         }),
-      ],
-      [
-        "transfer amount = 2^255",
-        randomAddress(rng),
-        encodeCalldataAuto("transfer(address,uint256)", [randomAddress(rng), 1n << 255n]).calldata,
-      ],
+      }
+    }
+    case 1:
+      return {
+        ...base,
+        to: rng.pick([BASE_USDC_ADDRESS, DEV_UNLISTED_TOKEN]),
+        valueWei: 0n,
+        data: encodeCalldataAuto("transfer(address,uint256)", [
+          rng.bool(0.2) ? sender : randomEoa(rng),
+          rng.pick([0n, rng.bigint(28), 250_000_000n, 250_000_001n, UINT256_MAX]),
+        ]).calldata,
+      }
+    case 2:
+      return {
+        ...base,
+        to: rng.pick([BASE_USDC_ADDRESS, BASE_WETH_ADDRESS, DEV_UNLISTED_TOKEN]),
+        valueWei: 0n,
+        data: encodeCalldataAuto("approve(address,uint256)", [
+          rng.bool(0.3) ? BASE_SWAP_ROUTER02 : randomEoa(rng),
+          rng.bool(0.3) ? UINT256_MAX : rng.bigint(rng.pick([8, 64, 128, 255])),
+        ]).calldata,
+      }
+    case 3:
+      return {
+        ...base,
+        to: DEV_TIP_JAR,
+        valueWei: rng.bigint(50),
+        data: encodeCalldataAuto("tip(address,uint256)", [randomEoa(rng), rng.bigint(rng.pick([0, 40, 52]))]).calldata,
+      }
+    case 4:
+      return { ...base, to: BASE_WETH_ADDRESS, valueWei: rng.bigint(55), data: computeSelector("deposit()") }
+    case 5:
+      return { ...base, to: rng.pick([DEV_COUNTER, DEV_COUNTER_PROXY]), valueWei: 0n, data: INCREMENT }
+    case 6:
+      return { ...base, to: DEV_ALWAYS_REVERT, valueWei: rng.bool() ? 0n : rng.bigint(20), data: rng.hex(rng.int(0, 40)) }
+    default:
+      // A random selector and body on a random dev contract: usually a real revert.
+      return {
+        ...base,
+        to: rng.pick([BASE_USDC_ADDRESS, BASE_SWAP_ROUTER02, DEV_TIP_JAR, DEV_COUNTER, DEV_COUNTER_PROXY]),
+        valueWei: 0n,
+        data: rng.hex(4 + rng.int(0, 100)),
+      }
+  }
+}
+
+async function traceNode(rng: Rng, sender: string): Promise<StaxNodeShape> {
+  return localNode({
+    initialAccounts: devChainGenesis({
+      accounts: { [sender]: rng.pick([ONE_ETH / 1000n, 10n * ONE_ETH]) },
+      usdcBalances: { [sender]: 250_000_000n },
+      unlistedTokenBalances: { [sender]: rng.bigint(70) },
+    }),
+  })
+}
+
+describe("trace-simulator.ts buildFullSimulationTrace", () => {
+  it("produces well formed, deterministic traces from real executions", async () => {
+    const rng = root.fork(10)
+    const sender = randomEoa(rng)
+    let node = await traceNode(rng, sender)
+    let nonce = 0
+    let sawSuccess = false
+    let sawFailure = false
+    for (let i = 0; i < iterations(500); i++) {
+      if (i % 40 === 39) {
+        node = await traceNode(rng, sender)
+        nonce = 0
+      }
+      await fuzzCase("trace", i, async () => {
+        const tx = traceTx(rng, sender, nonce)
+        // Sometimes commit, so later traces run against moved reserves and balances.
+        const commit = rng.bool(0.25)
+        const exec = commit ? await run(node.executeTransaction(tx, NOW_BASE + i)) : await run(node.simulate(tx, { nowMs: NOW_BASE + i }))
+        if (!exec.ok) {
+          // Only an unfunded executeTransaction may fail here.
+          expect(commit).toBe(true)
+          expectNodeReadError(exec, "executeTransaction")
+          counter.tick()
+          return
+        }
+        const outcome = exec.value
+        if (commit) nonce += 1
+        if (outcome.receipt.succeeded) sawSuccess = true
+        else sawFailure = true
+        const targetBytecode = (await ok(node.getBytecode(tx.to), "getBytecode")).bytecode
+        const input = {
+          tx,
+          outcome,
+          runNumber: i,
+          targetBytecode,
+          ...(rng.bool() ? { storageLayouts: DEV_CHAIN_STORAGE_LAYOUTS } : {}),
+          ...(outcome.execution.haltReason === "outOfGas" ? { gasUsedWithBlockLimit: tx.gasLimit * 2n } : {}),
+        }
+        const first: FullSimulationTrace = buildFullSimulationTrace(input)
+        const second = buildFullSimulationTrace(input)
+        expect(second).toEqual(first)
+        assertTraceWellFormed(first, outcome, tx, targetBytecode)
+        counter.tick()
+      })
+    }
+    expect(sawSuccess && sawFailure).toBe(true)
+  })
+
+  it("storage diff words stay 32 bytes for extreme uint256 values", async () => {
+    const rng = root.fork(16)
+    const sender = randomEoa(rng)
+    const node = await traceNode(rng, sender)
+    await ok(node.setStorageAt(DEV_COUNTER, padUint256Hex(0n), padUint256Hex(UINT256_MAX - 1n)), "setStorageAt")
+    const cases: ReadonlyArray<TransactionRequest> = [
+      {
+        chainId: 8453,
+        from: sender,
+        nonce: 0,
+        gasLimit: 200_000n,
+        to: BASE_USDC_ADDRESS,
+        valueWei: 0n,
+        data: encodeCalldataAuto("approve(address,uint256)", [randomEoa(rng), UINT256_MAX]).calldata,
+      },
+      { ...counterCall({ from: sender }), gasLimit: 200_000n },
     ]
     let index = 0
-    for (const [, to, data] of cases) {
+    for (const tx of cases) {
       await fuzzCase("trace-extreme", index++, async () => {
-        const tx: TransactionRequest = { chainId: 8453, from: sender, to, data, valueWei: 0n, nonce: 0, gasLimit: 500_000n }
-        const receipt = await Effect.runPromise(node.simulateTransaction(tx, NOW_BASE))
-        expect(receipt.succeeded).toBe(true)
-        const trace = buildFullSimulationTrace({ tx, receipt, runNumber: 0, senderEthBeforeWei: 1n << 200n })
+        const outcome = await ok(node.simulate(tx, { nowMs: NOW_BASE }), "simulate")
+        expect(outcome.receipt.succeeded).toBe(true)
+        const trace = buildFullSimulationTrace({
+          tx,
+          outcome,
+          runNumber: 0,
+          targetBytecode: (await ok(node.getBytecode(tx.to), "getBytecode")).bytecode,
+          storageLayouts: DEV_CHAIN_STORAGE_LAYOUTS,
+        })
         expect(trace.storageDiffs.length).toBeGreaterThan(0)
+        expect(trace.storageDiffs.some((d) => d.after === padUint256Hex(UINT256_MAX))).toBe(true)
         for (const d of trace.storageDiffs) {
           expect(d.slot).toMatch(HEX32_RE)
           expect(d.before).toMatch(HEX32_RE)
@@ -1111,36 +1384,26 @@ describe("trace-simulator.ts buildFullSimulationTrace", () => {
     }
   })
 
-  it("rejects malformed hex calldata and bytecode with a plain Error, never a silent trace", async () => {
-    const rng = root.fork(9)
-    const sender = randomAddress(rng)
-    const node = makeStaxNode({ mode: "trusted_local", initialAccounts: { [sender]: { balanceWei: 10n ** 20n } } })
-    for (let i = 0; i < iterations(120); i++) {
+  it("rejects malformed calldata (NodeReadError) and malformed bytecode (plain Error), never a silent trace", async () => {
+    const rng = root.fork(17)
+    const sender = randomEoa(rng)
+    const node = await traceNode(rng, sender)
+    const good = await ok(node.simulate(counterCall({ from: sender }), { nowMs: NOW_BASE }), "simulate")
+    for (let i = 0; i < iterations(80); i++) {
       await fuzzCase("trace-malformed", i, async () => {
-        const badCalldata = rng.bool()
-        const data = badCalldata
-          ? rng.pick([`${rng.hex(rng.int(4, 40))}0`, `0x${"zz".repeat(rng.int(4, 10))}`, `${rng.hex(8)}g1`])
-          : rng.hex(rng.int(4, 40))
-        const tx: TransactionRequest = {
-          chainId: 8453,
-          from: sender,
-          to: randomAddress(rng),
-          data,
-          valueWei: 0n,
-          nonce: 0,
-          gasLimit: 1_000_000n,
-        }
-        const receipt = await Effect.runPromise(node.simulateTransaction(tx, NOW_BASE))
-        const targetBytecode = badCalldata ? undefined : rng.pick(["0x600", "0x60zz", `${rng.hex(6)}f`])
-        expect(() =>
-          buildFullSimulationTrace({
-            tx,
-            receipt,
-            runNumber: i,
-            senderEthBeforeWei: 0n,
-            ...(targetBytecode !== undefined ? { targetBytecode } : {}),
-          }),
-        ).toThrow(Error)
+        // The node refuses malformed calldata before execution, so no outcome exists to trace.
+        const badTx = counterCall({ from: sender, data: invalidHexData(rng) })
+        expectNodeReadError(await run(node.simulate(badTx, { nowMs: NOW_BASE })), "simulate(bad calldata)")
+        // A real outcome paired with malformed target bytecode throws a plain Error.
+        const tx = counterCall({ from: sender })
+        const targetBytecode = rng.pick([
+          "0x600",
+          "0x60zz",
+          `${rng.hex(rng.int(1, 12))}f`,
+          `${DEV_CONTRACT_BYTECODE.DevCounter}0`,
+          `0x${rng.hex(4).slice(2)}g1`,
+        ])
+        expect(() => buildFullSimulationTrace({ tx, outcome: good, runNumber: i, targetBytecode })).toThrow(Error)
         counter.tick()
       })
     }
@@ -1669,7 +1932,11 @@ describe("abi-inspector.ts", () => {
     for (let i = 0; i < iterations(300); i++) {
       await fuzzCase("whatsabi", i, () => {
         let bytecode: string
-        if (rng.bool(0.4)) {
+        const devBytecodes = Object.values(DEV_CONTRACT_BYTECODE)
+        if (rng.bool(0.2)) {
+          // Real solc runtime bytecode of a local development chain contract.
+          bytecode = rng.pick(devBytecodes)
+        } else if (rng.bool(0.4)) {
           // Dispatcher-shaped bytecode: PUSH4 sel EQ ... PUSH32 topic LOG
           const sels = Array.from({ length: rng.int(0, 4) }, () => rng.hex(4).slice(2))
           bytecode = `0x${sels.map((s) => `63${s}14`).join("")}${rng.bool() ? "55" : ""}${rng.bool() ? `7f${rng.hex(32).slice(2)}a1` : ""}`

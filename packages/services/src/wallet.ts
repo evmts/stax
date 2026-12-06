@@ -11,7 +11,86 @@ import {
 export const SUPPORTED_TX_TYPES = ["eip1559", "eip2930", "eip4844", "eip7702"] as const
 export type SupportedTxType = (typeof SUPPORTED_TX_TYPES)[number]
 
-export type SimulationExecutionKind = "fork_execution" | "estimator_only"
+/**
+ * How a simulation obtained the state it executed against. Every kind is real EVM execution.
+ *
+ * - `local_evm`: a local development chain. Its state exists only on this machine.
+ * - `local_fork_lazy`: an upstream chain pinned at one block hash, fetched lazily over RPC.
+ * - `witness_reexecution`: state proven against a verified block header.
+ * - `proven`: execution covered by a validity proof.
+ */
+export const SIMULATION_EXECUTION_KINDS = [
+  "local_evm",
+  "witness_reexecution",
+  "local_fork_lazy",
+  "proven",
+] as const
+export type SimulationExecutionKind = (typeof SIMULATION_EXECUTION_KINDS)[number]
+
+/**
+ * How far a simulation result can be trusted to predict the canonical chain.
+ *
+ * - `T0`: no claim about the canonical chain. Local development state, or any state override.
+ * - `T1`: canonical state at a pinned block hash, as reported by an upstream RPC.
+ * - `T2`: canonical state verified by witness or proof.
+ */
+export const SIMULATION_TRUST_TIERS = ["T0", "T1", "T2"] as const
+export type SimulationTrustTier = (typeof SIMULATION_TRUST_TIERS)[number]
+
+/**
+ * What a wallet signs for.
+ *
+ * - `canonical`: transactions for a live network. Requires canonical, unmodified state.
+ * - `local_dev`: transactions for the local development chain only.
+ */
+export type SigningScope = "canonical" | "local_dev"
+
+/** The one trust tier each execution kind earns. A state override always drops to `T0`. */
+export function trustTierFor(
+  executionKind: SimulationExecutionKind,
+  stateOverridden: boolean,
+): SimulationTrustTier {
+  if (stateOverridden || executionKind === "local_evm") return "T0"
+  return executionKind === "local_fork_lazy" ? "T1" : "T2"
+}
+
+/**
+ * Decides whether a receipt may authorize a signature in `scope`. Returns the refusal
+ * reason, or `undefined` when the receipt is admissible.
+ *
+ * A receipt simulated with any state override never authorizes a signature. A `canonical`
+ * wallet also refuses local development chain receipts, so a fork, an override, or a
+ * non-mainnet simulation cannot produce a mainnet signature.
+ */
+export function signingRefusalReason(
+  receipt: {
+    readonly executionKind: unknown
+    readonly trustTier: unknown
+    readonly stateOverridden: unknown
+  },
+  scope: SigningScope,
+): string | undefined {
+  const kind = SIMULATION_EXECUTION_KINDS.find((k) => k === receipt.executionKind)
+  if (kind === undefined) {
+    return `SimulationReceipt executionKind "${String(receipt.executionKind)}" is not real EVM execution`
+  }
+  if (typeof receipt.stateOverridden !== "boolean") {
+    return "SimulationReceipt does not state whether state overrides were applied"
+  }
+  if (receipt.trustTier !== trustTierFor(kind, receipt.stateOverridden)) {
+    return `SimulationReceipt trustTier "${String(receipt.trustTier)}" does not match executionKind "${kind}"`
+  }
+  if (receipt.stateOverridden) {
+    return "SimulationReceipt was simulated with state overrides; overridden state never authorizes signing"
+  }
+  if (scope === "canonical" && kind === "local_evm") {
+    return "SimulationReceipt comes from a local development chain; it cannot authorize a signature for a live network"
+  }
+  if (scope === "local_dev" && kind !== "local_evm") {
+    return `A local development wallet signs only local_evm receipts, got "${kind}"`
+  }
+  return undefined
+}
 
 export const DEFAULT_MAX_FEE_PER_GAS = 1_000_000_000n
 export const DEFAULT_MAX_PRIORITY_FEE_PER_GAS = 100_000_000n
@@ -101,7 +180,11 @@ export interface SimulationReceipt {
   readonly simulatedAtMs: number
   readonly expiresAtMs: number
   readonly verifierTag: "zevm-local-fork"
+  /** Set by the node from the execution engine result. Never caller supplied. */
   readonly executionKind: SimulationExecutionKind
+  readonly trustTier: SimulationTrustTier
+  /** True when the simulated state differs from the chain state at `blockHash`. */
+  readonly stateOverridden: boolean
   readonly blockHash: Bytes32
   readonly envelopeDigest: Bytes32
   readonly expiresAt: number
@@ -364,10 +447,12 @@ function canonicalAttestationPayload(receipt: SimulationReceiptUnsigned): string
     throw new Error(`Invalid receipt txDigest: ${String(receipt.txDigest)}`)
   }
   return JSON.stringify([
-    "stax:simulation-receipt-attestation:v1",
+    "stax:simulation-receipt-attestation:v2",
     receipt.receiptId,
     receipt.verifierTag,
     receipt.executionKind,
+    receipt.trustTier,
+    receipt.stateOverridden,
     receipt.txDigest.toLowerCase(),
     receipt.chainId,
     receipt.forkBlockNumber.toString(10),
@@ -435,7 +520,8 @@ interface RecordedApprovalEntry {
  * and enforces:
  *   1. personOnly: rejects trigger === "agent"
  *   2. sender-binding: asserts tx.from / envelope.account === wallet account BEFORE simulation or signing
- *   3. simulation-required: requires fork_execution, non-empty blockHash, non-expired expiresAt,
+ *   3. simulation-required: requires real EVM execution admissible for `signingScope`
+ *      (see `signingRefusalReason`), non-empty blockHash, non-expired expiresAt,
  *      matching 12-field canonical envelopeDigest, and verified HMAC-SHA256 attestation on EVERY path
  *   4. strict safe-integer validation on all numeric fields (rejects NaN / Infinity / floats / negatives)
  *   5. rejects unknown tx types, expired approvals, ANY single-field mutation, and opaque raw signing
@@ -444,7 +530,10 @@ export function makeMemoryWalletService(options: {
   readonly account: EthAddress
   readonly secretSeed?: string
   readonly simulationAttestationSecret?: string
+  /** Defaults to `canonical`, which refuses local development and overridden simulations. */
+  readonly signingScope?: SigningScope
 }): WalletServiceShape {
+  const signingScope: SigningScope = options.signingScope ?? "canonical"
   // Secret remains strictly encapsulated inside closure; never serialized or returned.
   const secretKeyMaterial = encoder.encode(options.secretSeed ?? `stax-isolated-seed:${options.account}`)
   const approvedEntries = new Map<string, RecordedApprovalEntry>()
@@ -496,12 +585,9 @@ export function makeMemoryWalletService(options: {
           }),
         )
       }
-      if (simulation.executionKind !== "fork_execution") {
-        return yield* Effect.fail(
-          new SimulationRequiredError({
-            reason: `SimulationReceipt executionKind "${String(simulation.executionKind)}" is rejected; only "fork_execution" is permitted`,
-          }),
-        )
+      const refusal = signingRefusalReason(simulation, signingScope)
+      if (refusal !== undefined) {
+        return yield* Effect.fail(new SimulationRequiredError({ reason: refusal }))
       }
       if (!simulation.succeeded) {
         return yield* Effect.fail(
@@ -1011,11 +1097,13 @@ export function makeMemoryWalletService(options: {
 export const WalletServiceMemory = (
   account: EthAddress,
   simulationAttestationSecret?: string,
+  signingScope?: SigningScope,
 ): Layer.Layer<WalletService> =>
   Layer.succeed(
     WalletService,
     makeMemoryWalletService({
       account,
       ...(simulationAttestationSecret !== undefined ? { simulationAttestationSecret } : {}),
+      ...(signingScope !== undefined ? { signingScope } : {}),
     }),
   )

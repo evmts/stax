@@ -27,9 +27,11 @@ namespace StaxFormal.NonVacuity
 -- ---------------------------------------------------------------------------
 
 open StaxFormal.Wallet in
-/-- A verified, successful, attested fork-execution receipt for `goodEnvelope`. -/
+/-- A verified, successful, attested receipt for `goodEnvelope`: a lazy fork pinned at a real
+    block hash, tier `T1`, no state override. -/
 def goodReceipt : Wallet.Receipt :=
-  { receiptId := 7, verifierOk := true, forkExecution := true, succeeded := true,
+  { receiptId := 7, verifierOk := true, executionKind := some Wallet.ExecutionKind.localForkLazy,
+    trustTier := some Wallet.TrustTier.t1, stateOverridden := some false, succeeded := true,
     numericsValid := true, expiresAtMs := 500, expiresAt := 400, blockHash := 9,
     simBlockHashAgrees := true, envelopeDigestValid := true, canonicalAgrees := true,
     envelopeDigest := 11, chainId := 8453, attestationOk := true, txDigest := 13 }
@@ -39,10 +41,21 @@ def goodEnvelope : Wallet.Envelope :=
     chainNonceValid := true, amountsValid := true, expiresAt := 300, simBlockHash := 9,
     digest := 11, txDigest := 13 }
 
+/-- A fresh wallet that signs for a live network. -/
+def canonicalWallet : Wallet.WalletState := Wallet.initial 1 Wallet.SigningScope.canonical
+
+/-- A fresh wallet that signs for the local development chain only. -/
+def localDevWallet : Wallet.WalletState := Wallet.initial 1 Wallet.SigningScope.localDev
+
+/-- `goodReceipt` as the local development chain produces it: `local_evm`, tier `T0`. -/
+def localReceipt : Wallet.Receipt :=
+  { goodReceipt with
+    executionKind := some Wallet.ExecutionKind.localEvm
+    trustTier := some Wallet.TrustTier.t0 }
+
 /-- The wallet state after approving `goodEnvelope` once. -/
 def approvedWallet : Wallet.WalletState :=
-  Wallet.recordApproval (Wallet.initial 1)
-    (Wallet.mkApproval (Wallet.initial 1) goodEnvelope goodReceipt)
+  Wallet.recordApproval canonicalWallet (Wallet.mkApproval canonicalWallet goodEnvelope goodReceipt)
 
 def honestClaim : Wallet.ApprovalClaim :=
   { approvalId := 1, digest := 11, approvedBy := 1, timestampsValid := true, expiresAt := 300 }
@@ -53,40 +66,79 @@ def goodTx : Wallet.TxRequest :=
     digest := 11, txDigest := 13 }
 
 theorem wallet_approve_reachable :
-    Wallet.approveVerdict (Wallet.initial 1) goodEnvelope (some goodReceipt) Wallet.Trigger.user
+    Wallet.approveVerdict canonicalWallet goodEnvelope (some goodReceipt) Wallet.Trigger.user
       true 100 = none := by decide
 
 /-- The recorded expiry is `min 300 (min 500 400) = 300`, and the sequence id is 1. -/
 theorem wallet_approval_expiry_is_the_minimum :
-    (Wallet.mkApproval (Wallet.initial 1) goodEnvelope goodReceipt).expiresAt = 300 ∧
-      (Wallet.mkApproval (Wallet.initial 1) goodEnvelope goodReceipt).approvalId = 1 := by decide
+    (Wallet.mkApproval canonicalWallet goodEnvelope goodReceipt).expiresAt = 300 ∧
+      (Wallet.mkApproval canonicalWallet goodEnvelope goodReceipt).approvalId = 1 := by decide
 
 theorem wallet_sign_reachable :
     Wallet.signVerdict approvedWallet goodEnvelope honestClaim none Wallet.Trigger.user true 200
       = none := by decide
 
 theorem wallet_direct_sign_reachable :
-    Wallet.directVerdict (Wallet.initial 1) goodTx (some goodReceipt) Wallet.Trigger.user true 100
+    Wallet.directVerdict canonicalWallet goodTx (some goodReceipt) Wallet.Trigger.user true 100
       = none := by decide
 
 theorem wallet_reverted_simulation_refused :
-    Wallet.approveVerdict (Wallet.initial 1) goodEnvelope
+    Wallet.approveVerdict canonicalWallet goodEnvelope
       (some { goodReceipt with succeeded := false }) Wallet.Trigger.user true 100
       = some Wallet.WalletError.simulationRequired := by decide
 
-theorem wallet_estimator_only_receipt_refused :
-    Wallet.approveVerdict (Wallet.initial 1) goodEnvelope
-      (some { goodReceipt with forkExecution := false }) Wallet.Trigger.user true 100
+/-- A receipt whose `executionKind` is unknown or retired is refused. -/
+theorem wallet_unknown_execution_kind_refused :
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with executionKind := none }) Wallet.Trigger.user true 100
       = some Wallet.WalletError.simulationRequired := by decide
 
+/-- A validly attested receipt whose tier contradicts its kind is refused. -/
+theorem wallet_tier_mismatch_refused :
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with trustTier := some Wallet.TrustTier.t2 }) Wallet.Trigger.user true 100
+      = some Wallet.WalletError.simulationRequired := by decide
+
+/-- An overridden receipt with its honest tier `T0` is refused in both scopes. -/
+theorem wallet_overridden_receipt_refused :
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with stateOverridden := some true, trustTier := some .t0 })
+      Wallet.Trigger.user true 100 = some Wallet.WalletError.simulationRequired ∧
+    Wallet.approveVerdict localDevWallet goodEnvelope
+      (some { localReceipt with stateOverridden := some true }) Wallet.Trigger.user true 100
+      = some Wallet.WalletError.simulationRequired := by decide
+
+/-- A canonical wallet refuses the local chain receipt that a local development wallet
+    approves, and the local development wallet refuses the fork receipt. -/
+theorem wallet_scope_decides_local_receipts :
+    Wallet.approveVerdict canonicalWallet goodEnvelope (some localReceipt) Wallet.Trigger.user
+      true 100 = some Wallet.WalletError.simulationRequired ∧
+    Wallet.approveVerdict localDevWallet goodEnvelope (some localReceipt) Wallet.Trigger.user
+      true 100 = none ∧
+    Wallet.approveVerdict localDevWallet goodEnvelope (some goodReceipt) Wallet.Trigger.user
+      true 100 = some Wallet.WalletError.simulationRequired := by decide
+
+/-- `witness_reexecution` and `proven` receipts at tier `T2` are signable by a canonical
+    wallet. -/
+theorem wallet_t2_kinds_reachable :
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with
+        executionKind := some Wallet.ExecutionKind.witnessReexecution
+        trustTier := some Wallet.TrustTier.t2 }) Wallet.Trigger.user true 100 = none ∧
+    Wallet.approveVerdict canonicalWallet goodEnvelope
+      (some { goodReceipt with
+        executionKind := some Wallet.ExecutionKind.proven
+        trustTier := some Wallet.TrustTier.t2 }) Wallet.Trigger.user true 100 = none := by
+  decide
+
 theorem wallet_forged_attestation_refused :
-    Wallet.approveVerdict (Wallet.initial 1) goodEnvelope
+    Wallet.approveVerdict canonicalWallet goodEnvelope
       (some { goodReceipt with attestationOk := false }) Wallet.Trigger.user true 100
       = some Wallet.WalletError.simulationRequired := by decide
 
 theorem wallet_foreign_account_refused :
-    Wallet.approveVerdict (Wallet.initial 2) goodEnvelope (some goodReceipt) Wallet.Trigger.user
-      true 100 = some Wallet.WalletError.envelopeMismatch := by decide
+    Wallet.approveVerdict (Wallet.initial 2 Wallet.SigningScope.canonical) goodEnvelope
+      (some goodReceipt) Wallet.Trigger.user true 100 = some Wallet.WalletError.envelopeMismatch := by decide
 
 /-- One mutated envelope field changes the digest, and the wallet refuses to sign it. -/
 theorem wallet_mutated_envelope_refused :
@@ -127,6 +179,17 @@ theorem router_post_fork_block_stays_in_fork :
 /-- The upstream target is reachable, so "never upstream" theorems are not vacuous. -/
 theorem router_pre_fork_block_uses_upstream :
     NodeRouter.routeBlockByNumber 100 forkState = NodeRouter.ReadTarget.upstream_rpc := by decide
+
+/-- Two competing blocks at one height both produce a cache key, so the hypotheses of
+    `NodeRouter.reorged_block_entry_never_served` are satisfiable. -/
+theorem router_competing_block_hashes_both_keyed :
+    (NodeRouter.immutableCacheKey 8453
+      "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      "0x3333333333333333333333333333333333333333").isSome = true ∧
+    (NodeRouter.immutableCacheKey 8453
+      "0xB2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2B2"
+      "0x3333333333333333333333333333333333333333").isSome = true := by
+  decide
 
 theorem router_history_uses_indexer :
     NodeRouter.routeNodeRead NodeRouter.ReadKind.address_history forkState

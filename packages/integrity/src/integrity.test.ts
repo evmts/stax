@@ -18,8 +18,10 @@ import {
   sealDistDirectory,
   sealHtml,
   sealManifest,
+  staxIntegrityVitePlugin,
   verifyManifest,
   verifyResourceBytes,
+  wasmBase64Plugin,
 } from "./index.ts"
 
 const enc = new TextEncoder()
@@ -426,5 +428,59 @@ describe("@stax/integrity scanner bypasses (regression)", () => {
     expect(extractModuleSpecifiers(`const r = (a) / b / c; import "./ok2.js"`)).toEqual(["./ok2.js"])
     // A method named like a keyword is a call, not a control header.
     expect(extractModuleSpecifiers(`const r = o.if(a) / 2 + "/"; import "./ok3.js"`)).toEqual(["./ok3.js"])
+  })
+})
+
+describe("@stax/integrity Vite build hooks", () => {
+  it("wasmBase64Plugin inlines exactly the bytes of a resolved .wasm file and refuses anything else", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "stax-wasm-base64-"))
+    try {
+      const bytes = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0xff, 0x80])
+      const file = join(dir, "engine.wasm")
+      await writeFile(file, bytes)
+      const plugin = wasmBase64Plugin()
+      const ctx = {
+        resolve: async (source: string) => (source === "pkg/engine.wasm" ? { id: file } : null),
+      }
+
+      expect(await plugin.resolveId.call(ctx, "pkg/engine.wasm")).toBeNull()
+      const id = await plugin.resolveId.call(ctx, "pkg/engine.wasm?base64")
+      expect(id).toBe(`\0stax-base64:${file}`)
+      const code = await plugin.load(id!)
+      expect(code).toBe(`export default ${JSON.stringify(Buffer.from(bytes).toString("base64"))}`)
+      expect(await plugin.load(file)).toBeNull()
+
+      // Only WebAssembly may be inlined, and an unresolvable file fails the build.
+      await expect(plugin.resolveId.call(ctx, "pkg/secrets.env?base64")).rejects.toThrow("only .wasm files")
+      await expect(plugin.resolveId.call(ctx, "pkg/missing.wasm?base64")).rejects.toThrow("cannot resolve")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it("does not seal after a failed build, so the bundler's own error stays visible", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "stax-failed-build-"))
+    try {
+      // Output of an earlier, already sealed build. Sealing it again would throw.
+      const plugin = staxIntegrityVitePlugin({ appName: "t", appVersion: "1.0.0" })
+      plugin.configResolved({ command: "build", root: dir, build: { outDir: "dist" } })
+      await mkdir(join(dir, "dist"))
+      await writeFile(join(dir, "dist", "app.js"), "export const x = 1\n")
+      await writeFile(join(dir, "dist", "index.html"), '<!doctype html><script type="module" src="/app.js"></script>')
+      plugin.buildEnd()
+      await plugin.closeBundle()
+      const sealedOnce = await readFile(join(dir, "dist", "index.html"), "utf8")
+      expect(sealedOnce).toContain("integrity=")
+
+      plugin.buildEnd(new Error("bundler failed"))
+      await plugin.closeBundle()
+      expect(await readFile(join(dir, "dist", "index.html"), "utf8")).toBe(sealedOnce)
+
+      // A later successful build over stale sealed output still fails closed.
+      plugin.buildEnd()
+      await expect(plugin.closeBundle()).rejects.toThrow("already sealed")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

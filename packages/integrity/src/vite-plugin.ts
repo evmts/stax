@@ -769,26 +769,78 @@ export interface MinimalVitePlugin {
     readonly root: string
     readonly build: { readonly outDir: string }
   }) => void
+  readonly buildEnd: (error?: Error) => void
   readonly closeBundle: () => Promise<void>
 }
 
 /**
  * Vite `closeBundle` plugin computing SRI digests, injecting `integrity` + `crossorigin="anonymous"`
  * into HTML entrypoints, and emitting `stax.json`.
+ *
+ * Vite calls `closeBundle` even when the build failed. Sealing then would read the previous
+ * build's output and report a misleading error, so a failed build is never sealed and the
+ * bundler's own error stays visible.
  */
 export function staxIntegrityVitePlugin(options: StaxIntegrityPluginOptions): MinimalVitePlugin {
   let resolvedConfig:
     | { readonly command: string; readonly root: string; readonly build: { readonly outDir: string } }
     | undefined
+  let buildFailed = false
   return {
     name: "stax-integrity",
     configResolved(config) {
       resolvedConfig = config
     },
+    buildEnd(error) {
+      buildFailed = error !== undefined
+    },
     async closeBundle() {
-      if (!resolvedConfig || resolvedConfig.command !== "build") return
+      if (!resolvedConfig || resolvedConfig.command !== "build" || buildFailed) return
       const outDir = resolve(resolvedConfig.root, resolvedConfig.build.outDir)
       await sealDistDirectory(outDir, options)
+    },
+  }
+}
+
+const BASE64_SUFFIX = "?base64"
+const BASE64_PREFIX = "\0stax-base64:"
+
+export interface WasmBase64Plugin {
+  readonly name: string
+  readonly enforce: "pre"
+  readonly resolveId: (
+    this: { resolve: (source: string, importer?: string) => Promise<{ readonly id: string } | null> },
+    source: string,
+    importer?: string,
+  ) => Promise<string | null>
+  readonly load: (id: string) => Promise<string | null>
+}
+
+/**
+ * Vite plugin that resolves `import text from "some/file.wasm?base64"` to the file's base64
+ * text. The bytes become part of a JavaScript chunk, so the sealed manifest and the import
+ * map integrity cover them like any other code. Only `.wasm` files are accepted.
+ */
+export function wasmBase64Plugin(): WasmBase64Plugin {
+  return {
+    name: "stax-wasm-base64",
+    enforce: "pre",
+    async resolveId(source, importer) {
+      if (!source.endsWith(BASE64_SUFFIX)) return null
+      const target = source.slice(0, -BASE64_SUFFIX.length)
+      if (!target.endsWith(".wasm")) {
+        throw new Error(`stax-wasm-base64: only .wasm files can be inlined, got ${target}`)
+      }
+      const resolved = await this.resolve(target, importer)
+      if (resolved === null) {
+        throw new Error(`stax-wasm-base64: cannot resolve ${target}`)
+      }
+      return `${BASE64_PREFIX}${resolved.id}`
+    },
+    async load(id) {
+      if (!id.startsWith(BASE64_PREFIX)) return null
+      const bytes = await readFile(id.slice(BASE64_PREFIX.length))
+      return `export default ${JSON.stringify(Buffer.from(bytes).toString("base64"))}`
     },
   }
 }

@@ -5,8 +5,9 @@
 // Lean models with the same randomized transitions and requires identical
 // observable results on every one:
 //
-//   wallet      WalletService approve / sign / direct sign / raw sign
-//               vs StaxFormal.Wallet (exact typed refusal, approval id, expiry)
+//   wallet      WalletService approve / sign / direct sign / raw sign, in both
+//               signing scopes, vs StaxFormal.Wallet (exact typed refusal,
+//               approval id, expiry, signing admissibility)
 //   capability  intersectCapabilities, revocation, personOnly authorization
 //               vs StaxFormal.Capabilities
 //   sync        applyFencedEvent over long fenced histories
@@ -36,6 +37,8 @@ const ORACLE_BIN = resolve(import.meta.dir, "../formal/.lake/build/bin/stax-orac
 
 interface Vector {
   readonly domain: "wallet" | "capability" | "sync"
+  /** Signing scope of the wallet session, for wallet vectors. */
+  readonly scope?: string
   readonly label: string
   readonly command: string
   readonly expected: string
@@ -74,6 +77,7 @@ async function walletVectors(rng: Rng): Promise<Array<Vector>> {
       const step = await session.step()
       out.push({
         domain: "wallet",
+        scope: session.scope,
         label: `s${s}-${i}-${step.kind} faults=[${step.faults.join(",")}]`,
         command: step.command,
         expected: step.outcome,
@@ -218,9 +222,14 @@ describe("fuzz: Lean 4 differential oracle (wallet, capability, sync)", () => {
     outputs = runOracle(vectors.map((v) => v.command))
   }, 180_000)
 
-  function check(domain: Vector["domain"]): { readonly total: number; readonly accepted: number } {
+  function check(domain: Vector["domain"]): {
+    readonly total: number
+    readonly accepted: number
+    readonly acceptedByScope: Readonly<Record<string, number>>
+  } {
     let total = 0
     let accepted = 0
+    const acceptedByScope: Record<string, number> = {}
     for (let i = 0; i < vectors.length; i++) {
       const v = vectors[i]
       if (v === undefined || v.domain !== domain) continue
@@ -234,18 +243,23 @@ describe("fuzz: Lean 4 differential oracle (wallet, capability, sync)", () => {
           `Lean/TypeScript discrepancy (STAX_FUZZ_SEED=${FUZZ_SEED}) at ${v.label}\n  command : ${v.command}\n  ts      : ${v.expected}\n  lean    : ${actual}`,
         )
       }
-      if (v.expected.startsWith("ok")) accepted += 1
+      if (v.expected.startsWith("ok")) {
+        accepted += 1
+        if (v.scope !== undefined) acceptedByScope[v.scope] = (acceptedByScope[v.scope] ?? 0) + 1
+      }
     }
     counter.tick(total)
-    return { total, accepted }
+    return { total, accepted, acceptedByScope }
   }
 
   it("wallet: 0 discrepancies against StaxFormal.Wallet", () => {
-    const { total, accepted } = check("wallet")
+    const { total, accepted, acceptedByScope } = check("wallet")
     expect(total).toBeGreaterThanOrEqual(iterations(120) * 55)
-    // Both the accept path and the refuse path must be exercised.
+    // Both the accept path and the refuse path must be exercised, in both signing scopes.
     expect(accepted).toBeGreaterThan(total / 20)
     expect(total - accepted).toBeGreaterThan(total / 20)
+    expect(acceptedByScope.canonical ?? 0).toBeGreaterThan(0)
+    expect(acceptedByScope.local_dev ?? 0).toBeGreaterThan(0)
     console.log(`[stax-fuzz] lean-oracle detail domain=wallet transitions=${total} accepted=${accepted}`)
   })
 
