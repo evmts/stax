@@ -59,6 +59,41 @@ bun run check:graph
 bun run check:uphill
 ```
 
+## Use Stax from a Coding Agent
+
+Stax ships an agent skill and a Code-Mode MCP server. Use either one alone or both together.
+
+| You want | Run | The agent gets |
+| --- | --- | --- |
+| The skill | `npx skills add evmts/stax` | [`skills/stax/SKILL.md`](./skills/stax/SKILL.md): the `run` tool, all 18 flows with inputs, the actions only a person may take, and the verification commands |
+| The MCP server | `claude mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts` | One `run` tool that chains host flows in a sandboxed cell |
+
+**Purely as a skill.** `npx skills add evmts/stax` installs the skill into Claude Code, Codex, Cursor, opencode or Antigravity. The skill needs no server for repository work. It also tells the agent how to register the MCP server when a task needs live flows.
+
+**Purely as an MCP server.** Stax runs from a checkout today (`git clone https://github.com/evmts/stax && cd stax && pnpm install`). Replace `/path/to/stax` with that checkout:
+
+```bash
+claude mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts   # Claude Code
+codex mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts    # Codex
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.stax]
+command = "bun"
+args = ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"]
+```
+
+```json
+{
+  "mcpServers": {
+    "stax": { "command": "bun", "args": ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"] }
+  }
+}
+```
+
+The JSON form is for Cursor (`.cursor/mcp.json`), Antigravity (`mcp_config.json`) and other clients. For HTTP with the host UI and the two-way chat bridge, run `bun run dev:host` and use `http://127.0.0.1:4177/api/mcp`. The hosted endpoint at `stack.tevm.sh` is planned and not live. No Stax package is published to npm yet. Do not run `bunx stax`, because the npm package named `stax` is unrelated to this project.
+
 ## Verification, Testing, Safety Audit & Benchmarks
 
 Every number below was measured by one run of the listed command in a 4 vCPU Linux container
@@ -108,6 +143,7 @@ CI runs these gates in [`verify.yml`](./.github/workflows/verify.yml),
 - [Trustless Apps & Hard-Fail SRI](./docs/trustless-apps.md)
 - [Effect Services, EIP-6963 & v1.1 Channels](./docs/effect-services.md)
 - [Code-Mode MCP Protocol](./docs/code-mode-mcp.md)
+- [Agent Skill](./skills/stax/SKILL.md)
 - [Formal Verification & Uphill Quality](./docs/formal-verification.md)
 - [Security Boundary Audit](./SAFETY.md)
 - [Base Prepaid Billing Vault](./docs/billing-vault.md)

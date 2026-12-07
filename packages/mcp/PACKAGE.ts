@@ -19,7 +19,7 @@ export const units = [
   unit({
     id: "@stax/mcp/index",
     owner: "agent-protocol",
-    owns: ["src/index.ts", "src/mcp.test.ts"],
+    owns: ["src/index.ts", "src/mcp.test.ts", "src/skill.test.ts"],
     deps: ["@stax/mcp/auth", "@stax/mcp/server", "@stax/mcp/stdio"],
     tier: "sol",
   }),

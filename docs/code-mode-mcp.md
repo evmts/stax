@@ -129,7 +129,7 @@ When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow
 
 ## 5. Running Locally, 2-Way Agent Bridge, and Hosted HTTP
 
-- **Local stdio:** `bunx stax mcp` or `bun packages/mcp/src/stdio.ts` (free forever, zero hosted metering).
+- **Local stdio:** `bun --cwd /path/to/stax packages/mcp/src/stdio.ts` from a checkout (free forever, zero hosted metering). No Stax package is published to npm yet, and the npm package named `stax` is unrelated to this project. Client registration commands are in the [Quickstart](./quickstart.md).
 - **Local Host + 2-Way CLI/MCP SSE Bridge (`bun run dev:host`):** `scripts/stax-local-host.mjs` serves the Brotli/Gzip sealed `apps/host/dist/` bundle on `http://127.0.0.1:4177` alongside `POST /api/mcp` and session-authenticated 2-way SSE bridge endpoints (`GET /api/agent/status`, `GET /api/agent/events`, `POST /api/agent/connect`, `POST /api/agent/message`, `POST /api/agent/stop`, `POST /api/agent/disconnect`) for local Claude Code, Codex, and external MCP clients.
 - **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
 

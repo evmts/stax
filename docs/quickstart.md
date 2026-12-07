@@ -5,7 +5,7 @@ Connect any coding agent to Stax in 60 seconds, scaffold a stock VibeLang and Ef
 ```mermaid
 sequenceDiagram
   actor Dev as Developer / BYOA Agent
-  participant MCP as Code-Mode MCP (stack.tevm.sh/mcp or bunx stax mcp)
+  participant MCP as Code-Mode MCP (local stdio today, stack.tevm.sh/mcp planned)
   participant Repo as Local Workspace (VibeLang + Effect 4)
   participant Verify as Verification Pyramid (Bun, Foundry, Lean 4)
   participant Vite as @stax/integrity Vite Plugin
@@ -45,17 +45,37 @@ Once `stack.tevm.sh` deployment and DNS cutover complete, point your MCP client 
 
 ### Local Stdio Server (Free Forever)
 
-Run the local MCP server directly against your checkout with `bunx stax mcp` or directly inside this monorepo:
+Stax runs from a checkout today. Clone `evmts/stax`, run `pnpm install`, then register the workspace stdio entrypoint with your client. Replace `/path/to/stax` with your checkout. The server reads `wiki/` from its working directory, so keep `--cwd`.
 
 ```bash
-bunx stax mcp
+claude mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts
+codex mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts
 ```
 
-Inside a local checkout of `evmts/stax`, you can invoke the workspace stdio entrypoint directly:
+Cursor, Antigravity and other JSON clients take the same command:
+
+```json
+{
+  "mcpServers": {
+    "stax": {
+      "command": "bun",
+      "args": ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"]
+    }
+  }
+}
+```
+
+No Stax package is published to npm yet. Do not run `bunx stax`, because the npm package named `stax` is unrelated to this project.
+
+### Agent Skill
+
+The Stax skill teaches an agent the `run` tool, every flow and its input, the actions only a person may take, and the verification commands. Install it into Claude Code, Codex, Cursor, opencode or Antigravity with the Skills CLI:
 
 ```bash
-bun packages/mcp/src/stdio.ts
+npx skills add evmts/stax
 ```
+
+The source is [`skills/stax/SKILL.md`](../skills/stax/SKILL.md). The marketing site serves the same file at `/SKILL.md`.
 
 Once connected, your agent sees a single Code-Mode `run` tool. Ask it to discover the repo and plan a new app in one cell:
 
