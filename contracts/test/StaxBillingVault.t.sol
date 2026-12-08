@@ -656,6 +656,26 @@ contract StaxBillingVaultTest is Harness {
         _assertThreeBucketConservation(token, alice, bob);
     }
 
+    function testOpenReservationRejectsZeroReservationId() public {
+        address eth = vault.NATIVE_ETH();
+        uint64 minWindow = vault.MIN_CLAIM_WINDOW_SECONDS();
+        uint64 expiry = uint64(block.timestamp + minWindow + 600);
+
+        vm.deal(alice, 5 ether);
+        vm.prank(alice);
+        vault.depositEth{value: 5 ether}();
+
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.ZeroReservationId.selector);
+        vault.openReservation(bytes32(0), eth, 1 ether, expiry, minWindow);
+        _assertThreeBucketConservation(eth, alice, bob);
+
+        // The same call with any other id opens the reservation, so the id alone caused the revert.
+        vm.prank(alice);
+        vault.openReservation(bytes32(uint256(1)), eth, 1 ether, expiry, minWindow);
+        _assertThreeBucketConservation(eth, alice, bob);
+    }
+
     function testMinimumClaimWindowEnforced() public {
         address eth = vault.NATIVE_ETH();
         uint64 minWindow = vault.MIN_CLAIM_WINDOW_SECONDS();
@@ -1282,6 +1302,8 @@ contract StaxBillingVaultTest is Harness {
         bool useUsdc,
         bool aliceOperatorClose
     ) public {
+        // The vault rejects the zero id for every payer (testOpenReservationRejectsZeroReservationId).
+        vm.assume(sharedResId != bytes32(0));
         uint256 aliceDep = uint256(aliceDepRaw) + 1;
         uint256 bobDep = uint256(bobDepRaw) + 1;
         uint128 aliceMax = uint128((uint256(aliceMaxRaw) % aliceDep) + 1);
