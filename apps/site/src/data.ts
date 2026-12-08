@@ -425,7 +425,7 @@ export const MCP_CLIENTS: ReadonlyArray<McpClientEntry> = [
   {
     id: "cli",
     label: "Local CLI",
-    command: "bunx stax mcp --local",
+    command: "git clone https://github.com/evmts/stax && cd stax && pnpm install && bun packages/mcp/src/stdio.ts",
   },
 ]
 

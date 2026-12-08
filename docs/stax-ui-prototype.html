@@ -1903,7 +1903,7 @@ button { cursor: pointer; }
       </article>
     `;
 
-    const endpoint = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bunx stax mcp";
+    const endpoint = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bun --cwd /path/to/stax packages/mcp/src/stdio.ts";
     const mcpCard = `
       <article class="card ${cardClass("mcp")}" data-card="mcp">
         <div class="card-head">
@@ -2144,7 +2144,7 @@ button { cursor: pointer; }
     $("btnMcpHttp")?.addEventListener("click", () => { state.mcpMode = "http"; render(); });
     $("btnMcpCli")?.addEventListener("click", () => { state.mcpMode = "cli"; render(); });
     $("btnCopyMcp")?.addEventListener("click", () => {
-      const ep = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bunx stax mcp";
+      const ep = state.mcpMode === "http" ? "https://stack.tevm.sh/mcp" : "bun --cwd /path/to/stax packages/mcp/src/stdio.ts";
       navigator.clipboard?.writeText(ep).catch(() => {});
       runWithHonestToast("Copied MCP endpoint", 350, () => `Copied ${ep}`);
     });

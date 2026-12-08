@@ -825,8 +825,16 @@ export function formatMcpCommand(client: McpClient, endpoint: string): string {
     case "antigravity":
       return `agy mcp add stax ${endpoint}`
     case "cli":
-      return `bunx stax mcp --endpoint ${endpoint}`
+      return `curl -sS -X POST -H 'content-type: application/json' -d '${MCP_TOOLS_LIST_REQUEST}' ${shellQuote(endpoint)}`
   }
+}
+
+/** The JSON-RPC request the CLI tab sends. Every Stax MCP endpoint answers it with the `run` tool. */
+export const MCP_TOOLS_LIST_REQUEST = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+
+/** Quotes one argument for a POSIX shell, so an endpoint with `&` or `?` stays one argument. */
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`
 }
 
 export function makeSimulatorPreset(preset: string): SimulatorWorkbench {

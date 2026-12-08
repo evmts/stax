@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test"
-import { existsSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { APP_STORY, CONTACT_SHEET, MCP_CLIENTS, SPECIMENS, SPEC_LEDGER } from "./data.ts"
@@ -76,5 +76,27 @@ describe("@stax/site Archival Instrument Folio marketing site", () => {
     for (const client of MCP_CLIENTS) {
       expect(client.command.length).toBeGreaterThan(10)
     }
+  })
+
+  it("starts the local MCP server from a checkout, never through a package runner", () => {
+    // No Stax package is on npm, and the npm name `stax` belongs to an unrelated project.
+    for (const client of MCP_CLIENTS) {
+      expect(`${client.id}: ${/\b(?:bunx|npx|pnpx|dlx)\b/.test(client.command)}`).toBe(`${client.id}: false`)
+    }
+    const steps = (MCP_CLIENTS.find((c) => c.id === "cli")?.command ?? "").split(" && ")
+    expect(steps).toEqual([
+      "git clone https://github.com/evmts/stax",
+      "cd stax",
+      "pnpm install",
+      "bun packages/mcp/src/stdio.ts",
+    ])
+    const repoRoot = join(siteRoot, "../..")
+    const manifest = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as {
+      repository: { url: string }
+      packageManager: string
+    }
+    expect(manifest.repository.url).toBe("git+https://github.com/evmts/stax.git")
+    expect(manifest.packageManager.startsWith("pnpm@")).toBe(true)
+    expect(statSync(join(repoRoot, "packages/mcp/src/stdio.ts")).isFile()).toBe(true)
   })
 })

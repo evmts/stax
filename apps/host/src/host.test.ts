@@ -2,16 +2,19 @@ import { describe, expect, it } from "bun:test"
 import { Effect } from "effect"
 import type { IntegrityHash } from "@stax/core"
 import { ExecutionEngineLocal } from "@stax/node/engine-local"
+import { createStaxMcpServer } from "@stax/mcp"
 import { VfsService } from "@stax/services"
 import {
   HostPlatform,
   INITIAL_PRACTICE_POOL,
+  MCP_TOOLS_LIST_REQUEST,
   PRACTICE_ACCOUNT,
   PaperThemeTokens,
   RISK_ARM_DELAY_MS,
   TOAST_THRESHOLD_MS,
   computeMinReceivedUsdcDisplay,
   executePracticeSwap,
+  formatMcpCommand,
   getFilteredCommands,
   initialHostModel,
   makeHostLayers,
@@ -346,6 +349,32 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     expect(webPlatform.kind).toBe("web")
     expect(desktopPlatform.kind).toBe("electrobun")
     expect(desktopPlatform.supportsNativeKeychain).toBe(true)
+  })
+
+  it("prints an agent CLI registration for each client and a CLI check that the real MCP endpoint answers", async () => {
+    const endpoint = "http://127.0.0.1:4177/api/mcp"
+    expect(formatMcpCommand("claude", endpoint)).toBe(`claude mcp add stax --transport http ${endpoint}`)
+    expect(formatMcpCommand("codex", endpoint)).toBe(`codex mcp add stax --url ${endpoint}`)
+    expect(formatMcpCommand("antigravity", endpoint)).toBe(`agy mcp add stax ${endpoint}`)
+
+    // No Stax package is on npm, and the npm name `stax` belongs to an unrelated project.
+    const cli = formatMcpCommand("cli", endpoint)
+    expect(cli).not.toMatch(/\b(?:bunx|npx|pnpx|dlx)\b/)
+    const [, body, url] = cli.match(/^curl -sS -X POST -H 'content-type: application\/json' -d '([^']+)' '([^']+)'$/) ?? []
+    expect(body).toBe(MCP_TOOLS_LIST_REQUEST)
+    expect(url).toBe(endpoint)
+
+    // Send exactly what the command sends to the server the local host mounts at /api/mcp.
+    const server = createStaxMcpServer({ workspaceRoot: process.cwd(), allowUnauthenticatedLocalDev: true })
+    const response = await server.handleHttpRequest(
+      new Request(url ?? "", { method: "POST", headers: { "content-type": "application/json" }, body: body ?? "" }),
+    )
+    expect(response.status).toBe(200)
+    const reply = (await response.json()) as { result: { tools: ReadonlyArray<{ name: string }> } }
+    expect(reply.result.tools.map((tool) => tool.name)).toEqual(["run"])
+
+    // The endpoint stays one shell argument whatever it contains.
+    expect(formatMcpCommand("cli", "http://h/mcp?a=1&b='2'")).toEndWith(" 'http://h/mcp?a=1&b='\\''2'\\'''")
   })
 
   it("routes 2-way chat to a connected agent with streaming deltas and supports full trace inspection, resimulate, and /simulate ABI workbench", async () => {
