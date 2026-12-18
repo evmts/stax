@@ -20,6 +20,6 @@
     "@stax/integrity": "workspace:*",
     "@stax/node": "workspace:*",
     "@stax/services": "workspace:*",
-    "effect": "4.1.6"
+    "effect": "4.2.1"
   }
 }

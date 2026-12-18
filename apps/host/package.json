@@ -22,11 +22,11 @@
     "@stax/mcp": "workspace:*",
     "@stax/node": "workspace:*",
     "@stax/services": "workspace:*",
-    "effect": "4.1.6",
-    "vibelang-runtime": "0.0.15"
+    "effect": "4.2.1",
+    "vibelang-runtime": "0.0.16"
   },
   "devDependencies": {
-    "vibelang-vite": "0.0.15",
-    "vite": "8.3.5"
+    "vibelang-vite": "0.0.16",
+    "vite": "8.4.4"
   }
 }

@@ -72,7 +72,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "26.15.1"
           cache: pnpm
 
       - uses: oven-sh/setup-bun@v2

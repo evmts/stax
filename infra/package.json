@@ -16,10 +16,10 @@
     "@stax/core": "workspace:*",
     "@stax/integrity": "workspace:*",
     "@stax/services": "workspace:*",
-    "effect": "4.1.6"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "alchemy": "2.0.0-beta.85"
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "alchemy": "2.0.0-beta.88"
   }
 }
