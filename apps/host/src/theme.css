@@ -1270,7 +1270,6 @@ button {
 }
 
 .stax-figure-input:focus {
-  outline: none;
   background: var(--well-hover);
 }
 
@@ -1411,7 +1410,6 @@ button {
 }
 
 .stax-name-input:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -2220,7 +2218,7 @@ button {
   pointer-events: none;
 }
 
-.stax-flame-seg:hover::after {
+.stax-flame-seg:is(:hover, :focus-visible)::after {
   opacity: 0.14;
 }
 
@@ -2265,26 +2263,26 @@ button {
   opacity: 0.78;
 }
 
-/* Pure-CSS Bidirectional Linked Hover Brushing: Flamebar <-> Waterfall */
-.stax-sim-studio:has(.stax-flame-seg[data-i="0"]:hover) .stax-wf-row[data-i="0"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="1"]:hover) .stax-wf-row[data-i="1"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="2"]:hover) .stax-wf-row[data-i="2"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="3"]:hover) .stax-wf-row[data-i="3"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="4"]:hover) .stax-wf-row[data-i="4"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="5"]:hover) .stax-wf-row[data-i="5"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="6"]:hover) .stax-wf-row[data-i="6"],
-.stax-sim-studio:has(.stax-flame-seg[data-i="7"]:hover) .stax-wf-row[data-i="7"] {
+/* Mirror the active frame across the flame chart and waterfall for pointer and keyboard. */
+.stax-sim-studio:has(.stax-flame-seg[data-i="0"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="0"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="1"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="1"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="2"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="2"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="3"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="3"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="4"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="4"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="5"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="5"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="6"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="6"],
+.stax-sim-studio:has(.stax-flame-seg[data-i="7"]:is(:hover, :focus-visible)) .stax-wf-row[data-i="7"] {
   background-color: var(--well-hover);
 }
 
-.stax-sim-studio:has(.stax-wf-row[data-i="0"]:hover) .stax-flame-seg[data-i="0"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="1"]:hover) .stax-flame-seg[data-i="1"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="2"]:hover) .stax-flame-seg[data-i="2"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="3"]:hover) .stax-flame-seg[data-i="3"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="4"]:hover) .stax-flame-seg[data-i="4"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="5"]:hover) .stax-flame-seg[data-i="5"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="6"]:hover) .stax-flame-seg[data-i="6"]::after,
-.stax-sim-studio:has(.stax-wf-row[data-i="7"]:hover) .stax-flame-seg[data-i="7"]::after {
+.stax-sim-studio:has(.stax-wf-row[data-i="0"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="0"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="1"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="1"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="2"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="2"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="3"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="3"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="4"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="4"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="5"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="5"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="6"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="6"]::after,
+.stax-sim-studio:has(.stax-wf-row[data-i="7"]:is(:hover, :focus-visible)) .stax-flame-seg[data-i="7"]::after {
   opacity: 0.16;
 }
 

@@ -361,6 +361,7 @@ function renderGasFlamebar(
           .attr("type", "button")
           .attr("role", "option")
           .attr("title", tip)
+          .attr("aria-label", tip)
           .attr("data-flame-frame", frame.id)
           .attr("data-i", String(idx))
           .attr("data-d", String(Math.min(3, frame.depth)))
