@@ -14,7 +14,6 @@ overrides:
   "@effect/platform-node": 4.2.1
   "@effect/platform-node-shared": 4.2.1
   vibelang-runtime: 0.0.16
-  "@tevm/effect": file:./.packages/tevm-effect-0.1.0.tgz
   voltaire-effect: file:./.packages/voltaire-effect-2.0.0.tgz
   "@smthrs/core": 1.0.0-rc.28
   "@smthrs/model": 1.0.0-rc.28
@@ -22,6 +21,7 @@ overrides:
   "@smthrs/registry": 1.0.0-rc.28
   "@smthrs/capability": 1.0.0-rc.28
 minimumReleaseAgeExclude:
+  - "@tevm/effect@2.0.1"
   - "@smthrs/artifacts@1.0.0-rc.28"
   - "@smthrs/build@1.0.0-rc.28"
   - "@smthrs/canonical@1.0.0-rc.28"

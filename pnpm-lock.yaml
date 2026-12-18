@@ -187,7 +187,6 @@ overrides:
   '@effect/platform-node': 4.2.1
   '@effect/platform-node-shared': 4.2.1
   vibelang-runtime: 0.0.16
-  '@tevm/effect': file:./.packages/tevm-effect-0.1.0.tgz
   voltaire-effect: file:./.packages/voltaire-effect-2.0.0.tgz
   '@smthrs/core': 1.0.0-rc.28
   '@smthrs/model': 1.0.0-rc.28
@@ -221,8 +220,8 @@ importers:
         specifier: 1.0.0-rc.28
         version: 1.0.0-rc.28(@effect/sql-sqlite-node@4.1.1(effect@4.2.1))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
       '@tevm/effect':
-        specifier: file:.packages/tevm-effect-0.1.0.tgz
-        version: file:.packages/tevm-effect-0.1.0.tgz(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)
+        specifier: 2.0.1
+        version: 2.0.1(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)
       '@tevm/voltaire':
         specifier: 0.7.0
         version: 0.7.0
@@ -390,8 +389,8 @@ importers:
         specifier: workspace:*
         version: link:../services
       '@tevm/effect':
-        specifier: file:../../.packages/tevm-effect-0.1.0.tgz
-        version: file:.packages/tevm-effect-0.1.0.tgz(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)
+        specifier: 2.0.1
+        version: 2.0.1(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)
       '@tevm/voltaire':
         specifier: 0.7.0
         version: 0.7.0
@@ -1192,6 +1191,10 @@ packages:
     resolution: {integrity: sha512-+P9981IiAnVh+rmcubozzVwrEy3XsN/tMhTnvsjV9VDaYpOnNCqWqKo2FLWxbu92YHfjGIlE5XnW175UK+ln+Q==}
     engines: {node: '>= 20.19.0'}
 
+  '@noble/post-quantum@0.8.0':
+    resolution: {integrity: sha512-9ce7fJde2iItyW7zUS4GH3d3xhOshmLs9+a7Lv1nKyNELuLs0ylq9+wT6ASuERGjac0wH0MqaNlMcCAJRDYAtw==}
+    engines: {node: '>= 20.19.0'}
+
   '@opentelemetry/api-logs@0.222.0':
     resolution: {integrity: sha512-9mb1If+IF6u0ZVXkHQ6ogEae5HwA6ajIVUgpSDQyRASxft6BSXHvBvPooRle3yFN/fKnCdSOnuu0OC3PLcF6+g==}
     engines: {node: '>=8.0.0'}
@@ -1746,13 +1749,12 @@ packages:
     peerDependencies:
       effect: 4.2.1
 
-  '@tevm/effect@file:.packages/tevm-effect-0.1.0.tgz':
-    resolution: {integrity: sha512-Omm+43RkJg9W+a2bStHJ4bWM8Gh3ISyLhF2iq9jIJUSiOu5DZwZef9Ibt8/YiAX8wfFojIXkugA4CBZDt2vRYg==, tarball: file:.packages/tevm-effect-0.1.0.tgz}
-    version: 0.1.0
+  '@tevm/effect@2.0.1':
+    resolution: {integrity: sha512-twR1vmYC9S+JdLejuNi0wokPJ2a6/iJ4KqMl8NbCPEdcis9cTHUSNHcfascSjlxp5a9xhRF3eApBzVRmrOPoqQ==}
     engines: {node: ^22.22.3 || >=24.11.1}
     peerDependencies:
       '@effect/platform-node': 4.2.1
-      '@evmts/zevm': '>=0.0.0'
+      '@evmts/zevm': '>=0.1.0'
       '@tevm/voltaire': '>=0.4.0'
     peerDependenciesMeta:
       '@effect/platform-node':
@@ -3280,6 +3282,11 @@ snapshots:
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0
 
+  '@noble/post-quantum@0.8.0':
+    dependencies:
+      '@noble/curves': 2.5.0
+      '@noble/hashes': 2.5.0
+
   '@opentelemetry/api-logs@0.222.0':
     dependencies:
       '@opentelemetry/api': 1.10.0
@@ -3981,8 +3988,9 @@ snapshots:
       - supports-color
       - vitest
 
-  '@tevm/effect@file:.packages/tevm-effect-0.1.0.tgz(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)':
+  '@tevm/effect@2.0.1(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)':
     dependencies:
+      '@noble/post-quantum': 0.8.0
       effect: 4.2.1
       vibelang-runtime: 0.0.16(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.1)
     optionalDependencies:

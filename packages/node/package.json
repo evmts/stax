@@ -23,7 +23,7 @@
   "dependencies": {
     "@stax/core": "workspace:*",
     "@stax/services": "workspace:*",
-    "@tevm/effect": "file:../../.packages/tevm-effect-0.1.0.tgz",
+    "@tevm/effect": "2.0.1",
     "@tevm/voltaire": "0.7.0",
     "effect": "4.2.1",
     "voltaire-effect": "file:../../.packages/voltaire-effect-2.0.0.tgz"

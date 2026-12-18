@@ -38,7 +38,7 @@
     "@smthrs/flow": "1.0.0-rc.28",
     "@smthrs/plan": "1.0.0-rc.28",
     "@smthrs/targets": "1.0.0-rc.28",
-    "@tevm/effect": "file:./.packages/tevm-effect-0.1.0.tgz",
+    "@tevm/effect": "2.0.1",
     "@tevm/voltaire": "0.7.0",
     "effect": "4.2.1",
     "vibelang-runtime": "0.0.16",
