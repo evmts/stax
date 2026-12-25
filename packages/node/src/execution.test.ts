@@ -37,6 +37,7 @@ import {
   memoryBaseState,
   padUint256Hex,
   type StaxNodeConfig,
+  type StaxNodeShape,
   type UpstreamRpc,
 } from "./index.ts"
 import { ExecutionEngineLocal } from "./execution-engine-local.ts"
@@ -491,6 +492,116 @@ describe("@stax/node real EVM execution", () => {
     expect(new OverlayState(memoryBaseState(genesis)).stateRoot(genesis)).toBe(
       "0xe0b354e717c71adce45d86adc4e08c8cbd8548667a4ff10530745cc6dd9719a7",
     )
+  })
+})
+
+describe("@stax/node concurrent state writes", () => {
+  /** Holds no code on the dev chain, so it accepts plain transfers. */
+  const CAROL: EthAddress = "0xca401ca401ca401ca401ca401ca401ca401ca401"
+  const TENTH = ONE_ETH / 10n
+  const pay = (fields?: Partial<TransactionRequest>) => tx({ to: CAROL, data: "0x", valueWei: TENTH, ...fields })
+
+  it("concurrent same-nonce executions commit exactly once", async () => {
+    const result = await runNode(
+      LOCAL_CONFIG,
+      Effect.gen(function* () {
+        const node = yield* StaxNode
+        const genesisHead = yield* node.head()
+        const attempts = yield* Effect.all(
+          [pay(), pay({ valueWei: 2n * TENTH })].map((t) => Effect.result(node.executeTransaction(t, NOW))),
+          { concurrency: "unbounded" },
+        )
+        return {
+          genesisHead,
+          attempts,
+          head: yield* node.head(),
+          alice: yield* node.getAccount(ALICE),
+          carol: yield* node.getAccount(CAROL),
+        }
+      }),
+    )
+    const [first, second] = result.attempts
+    expect(first!._tag).toBe("Success")
+    expect(second!._tag).toBe("Failure")
+    if (first!._tag !== "Success" || second!._tag !== "Failure") throw new Error("unreachable")
+    expect(second!.failure).toBeInstanceOf(NodeReadError)
+    expect(second!.failure.reason).toContain("Nonce mismatch")
+    expect(result.head.number).toBe(result.genesisHead.number + 1n)
+    expect(result.carol.balanceWei).toBe(TENTH)
+    expect(result.alice.nonce).toBe(1)
+    expect(result.alice.balanceWei).toBe(ONE_ETH - TENTH - first!.success.feeWei)
+  })
+
+  it("concurrent senders to one recipient credit both transfers", async () => {
+    const result = await runNode(
+      LOCAL_CONFIG,
+      Effect.gen(function* () {
+        const node = yield* StaxNode
+        const genesisHead = yield* node.head()
+        const outcomes = yield* Effect.all(
+          [node.executeTransaction(pay(), NOW), node.executeTransaction(pay({ from: BOB }), NOW)],
+          { concurrency: "unbounded" },
+        )
+        return { genesisHead, outcomes, head: yield* node.head(), carol: yield* node.getAccount(CAROL) }
+      }),
+    )
+    expect(result.outcomes.map((o) => o.receipt.succeeded)).toEqual([true, true])
+    expect(result.carol.balanceWei).toBe(2n * TENTH)
+    expect(result.head.number).toBe(result.genesisHead.number + 2n)
+  })
+
+  it("every other state writer waits for an execution that is already running", async () => {
+    const race = (write: (node: StaxNodeShape) => Effect.Effect<unknown, NodeReadError>) =>
+      runNode(
+        LOCAL_CONFIG,
+        Effect.gen(function* () {
+          const node = yield* StaxNode
+          const finished: Array<string> = []
+          yield* Effect.all(
+            [
+              Effect.tap(node.executeTransaction(pay(), NOW), () => Effect.sync(() => finished.push("execute"))),
+              Effect.tap(write(node), () => Effect.sync(() => finished.push("write"))),
+            ],
+            { concurrency: "unbounded" },
+          )
+          return { finished, alice: yield* node.getAccount(ALICE), carol: yield* node.getAccount(CAROL) }
+        }),
+      )
+    const minted = await race((node) => node.setBalance(CAROL, 5n * ONE_ETH))
+    expect(minted.carol.balanceWei).toBe(5n * ONE_ETH)
+    expect(minted.alice.nonce).toBe(1)
+    const reset = await race((node) => node.resetFork())
+    expect(reset.carol.balanceWei).toBe(0n)
+    expect(reset.alice.nonce).toBe(0)
+    expect(reset.alice.balanceWei).toBe(ONE_ETH)
+    const deployed = await race((node) => node.deployBytecode(CAROL, "0x00"))
+    const stored = await race((node) => node.setStorageAt(CAROL, padUint256Hex(0n), padUint256Hex(1n)))
+    const advanced = await race((node) => node.advanceEpoch())
+    for (const { finished } of [minted, reset, deployed, stored, advanced]) {
+      expect(finished).toEqual(["execute", "write"])
+    }
+  })
+
+  it("a slow first read of the fork does not discard a write made while it was pinning", async () => {
+    const { config } = forkConfig()
+    let chainIdRequests = 0
+    const upstream: UpstreamRpc = {
+      request: (method, params) =>
+        // Only the first pin attempt, which belongs to the read, is slow.
+        method === "eth_chainId" && ++chainIdRequests === 1
+          ? Effect.andThen(Effect.sleep(50), config.upstream!.request(method, params))
+          : config.upstream!.request(method, params),
+    }
+    const alice = await runNode(
+      { ...config, upstream },
+      Effect.gen(function* () {
+        const node = yield* StaxNode
+        yield* Effect.all([node.head(), node.setBalance(ALICE, 100n * ONE_ETH)], { concurrency: "unbounded" })
+        return yield* node.getAccount(ALICE)
+      }),
+    )
+    expect(chainIdRequests).toBe(2)
+    expect(alice.balanceWei).toBe(100n * ONE_ETH)
   })
 })
 

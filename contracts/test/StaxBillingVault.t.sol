@@ -908,6 +908,15 @@ contract StaxBillingVaultTest is Harness {
         );
         vault.reclaimExpired(alice, resId);
 
+        // The operator may close early through closeReservation, but reclaimExpired waits for every caller
+        vm.prank(operator);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StaxBillingVault.ClaimWindowStillOpen.selector, resId, claimWindowEnd, claimWindowEnd
+            )
+        );
+        vault.reclaimExpired(alice, resId);
+
         // Strictly after claimWindowEnd: operator can no longer settle, and anyone can permissionlessly reclaim
         vm.warp(claimWindowEnd + 1);
         vm.prank(operator);

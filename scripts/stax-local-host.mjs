@@ -9,7 +9,7 @@
 //   POST /api/agent/stop        -> Abort an in-flight local CLI reply
 //   POST /api/agent/disconnect  -> Disconnect active agent cleanly
 import { randomBytes, randomUUID } from "node:crypto"
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, extname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -73,8 +73,75 @@ writeFileSync(
   "utf8",
 )
 
+process.on("exit", () => {
+  try {
+    unlinkSync(mcpConfigPath)
+  } catch {}
+})
+
+const KILL_GRACE_MS = 2_000
+
 let activeCliSession = null
-let activeChildProc = null
+// One CLI process runs at a time: turns share a CLI session, which cannot be resumed concurrently.
+let activeTurn = null
+let pendingTurns = []
+
+function enqueueTurn(text, context) {
+  const { promise: whenCancelled, resolve: resolveCancelled } = Promise.withResolvers()
+  pendingTurns.push({
+    session: activeCliSession,
+    text,
+    context,
+    proc: null,
+    cancelled: false,
+    whenCancelled,
+    resolveCancelled,
+  })
+  void drainTurns()
+}
+
+async function drainTurns() {
+  if (activeTurn) return
+  while (pendingTurns.length > 0) {
+    const turn = pendingTurns.shift()
+    activeTurn = turn
+    try {
+      await (turn.session.client === "codex" ? runCodexTurn(turn) : runClaudeTurn(turn))
+    } finally {
+      activeTurn = null
+    }
+  }
+}
+
+// Cancels the running turn and drops queued ones. Returns how many queued turns were dropped.
+function cancelTurns() {
+  const dropped = pendingTurns.length
+  pendingTurns = []
+  const turn = activeTurn
+  if (turn && !turn.cancelled) {
+    turn.cancelled = true
+    turn.resolveCancelled()
+    turn.proc?.kill()
+    const forceKill = setTimeout(() => turn.proc?.kill("SIGKILL"), KILL_GRACE_MS)
+    void turn.proc?.exited.then(() => clearTimeout(forceKill))
+  }
+  return dropped
+}
+
+// Waits for a cancelled child to exit, then keeps any visible partial reply, labelled as stopped.
+async function finishCancelledTurn(turn, messageId, partialText) {
+  await turn.proc.exited
+  const text = partialText.trim()
+  if (!text) return
+  turn.session.turnCount += 1
+  if (activeCliSession !== turn.session) return
+  channel.appendMessage({
+    id: messageId,
+    role: "agent",
+    text: `${text}\n\n(Stopped before finishing.)`,
+    agentName: turn.session.name,
+  })
+}
 
 const fileCache = new Map()
 
@@ -118,9 +185,8 @@ function buildSystemPrompt(context) {
   ].join(" ")
 }
 
-async function runClaudeTurn(userText, context) {
-  if (!claudeBin || !activeCliSession) return
-  const session = activeCliSession
+async function runClaudeTurn(turn) {
+  const { session, text: userText, context } = turn
   const turnMsgId = `cli-${Date.now()}`
   const agentName = session.name
   channel.setTyping(true, agentName)
@@ -154,7 +220,7 @@ async function runClaudeTurn(userText, context) {
     stderr: "pipe",
     env,
   })
-  activeChildProc = proc
+  turn.proc = proc
 
   let streamedText = ""
   let finalResultText = ""
@@ -172,8 +238,9 @@ async function runClaudeTurn(userText, context) {
     const dec = new TextDecoder()
     let buffer = ""
     while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
+      const chunk = await Promise.race([reader.read(), turn.whenCancelled])
+      if (turn.cancelled || chunk.done) break
+      const { value } = chunk
       buffer += dec.decode(value, { stream: true })
       let nl = buffer.indexOf("\n")
       while (nl >= 0) {
@@ -208,9 +275,9 @@ async function runClaudeTurn(userText, context) {
         nl = buffer.indexOf("\n")
       }
     }
-    await readStderr
-    const code = await proc.exited
-    if (activeChildProc === proc) activeChildProc = null
+    const exit = await Promise.race([Promise.all([proc.exited, readStderr]), turn.whenCancelled])
+    if (turn.cancelled) return await finishCancelledTurn(turn, turnMsgId, streamedText)
+    const [code] = exit
 
     const finalText = (streamedText || finalResultText).trim()
     if (finalText.length > 0) {
@@ -231,7 +298,6 @@ async function runClaudeTurn(userText, context) {
       channel.setTyping(false, agentName)
     }
   } catch (err) {
-    if (activeChildProc === proc) activeChildProc = null
     channel.setTyping(false, agentName)
     channel.appendMessage({
       role: "system",
@@ -240,9 +306,8 @@ async function runClaudeTurn(userText, context) {
   }
 }
 
-async function runCodexTurn(userText, context) {
-  if (!codexBin || !activeCliSession) return
-  const session = activeCliSession
+async function runCodexTurn(turn) {
+  const { session, text: userText, context } = turn
   const turnMsgId = `cli-${Date.now()}`
   const agentName = session.name
   channel.setTyping(true, agentName)
@@ -263,7 +328,7 @@ async function runCodexTurn(userText, context) {
     stdout: "pipe",
     stderr: "pipe",
   })
-  activeChildProc = proc
+  turn.proc = proc
 
   let fullText = ""
   let stderrText = ""
@@ -279,8 +344,9 @@ async function runCodexTurn(userText, context) {
     const dec = new TextDecoder()
     let buffer = ""
     while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
+      const chunk = await Promise.race([reader.read(), turn.whenCancelled])
+      if (turn.cancelled || chunk.done) break
+      const { value } = chunk
       buffer += dec.decode(value, { stream: true })
       let nl = buffer.indexOf("\n")
       while (nl >= 0) {
@@ -310,9 +376,9 @@ async function runCodexTurn(userText, context) {
         nl = buffer.indexOf("\n")
       }
     }
-    await readStderr
-    const code = await proc.exited
-    if (activeChildProc === proc) activeChildProc = null
+    const exit = await Promise.race([Promise.all([proc.exited, readStderr]), turn.whenCancelled])
+    if (turn.cancelled) return await finishCancelledTurn(turn, turnMsgId, fullText)
+    const [code] = exit
 
     const trimmed = fullText.trim()
     if (trimmed.length > 0) {
@@ -333,7 +399,6 @@ async function runCodexTurn(userText, context) {
       channel.setTyping(false, agentName)
     }
   } catch (err) {
-    if (activeChildProc === proc) activeChildProc = null
     channel.setTyping(false, agentName)
     channel.appendMessage({
       role: "system",
@@ -489,12 +554,7 @@ const server = Bun.serve({
       const client = body.client === "codex" ? "codex" : body.client === "antigravity" ? "antigravity" : body.client === "cli" ? "cli" : "claude"
       const mode = body.mode === "mcp" ? "mcp" : "local-cli"
 
-      if (activeChildProc) {
-        try {
-          activeChildProc.kill()
-        } catch {}
-        activeChildProc = null
-      }
+      cancelTurns()
 
       if (mode === "local-cli") {
         if (client === "claude" && !claudeBin) {
@@ -540,11 +600,7 @@ const server = Bun.serve({
       const snap = channel.snapshot()
 
       if (snap.agent?.mode === "local-cli" && activeCliSession) {
-        if (activeCliSession.client === "codex") {
-          void runCodexTurn(text, body.context)
-        } else {
-          void runClaudeTurn(text, body.context)
-        }
+        enqueueTurn(text, body.context)
       }
 
       return Response.json({ ok: true, message: msg })
@@ -554,13 +610,14 @@ const server = Bun.serve({
       if (!checkSessionCsrf(req)) {
         return Response.json({ error: "Invalid session token or origin" }, { status: 403 })
       }
-      if (activeChildProc) {
-        try {
-          activeChildProc.kill()
-        } catch {}
-        activeChildProc = null
-      }
+      const dropped = cancelTurns()
       channel.setTyping(false)
+      if (dropped > 0) {
+        channel.appendMessage({
+          role: "system",
+          text: `Stopped. ${dropped} queued ${dropped === 1 ? "message was" : "messages were"} not sent to ${activeCliSession?.name ?? "the agent"}.`,
+        })
+      }
       return Response.json({ ok: true })
     }
 
@@ -568,12 +625,7 @@ const server = Bun.serve({
       if (!checkSessionCsrf(req)) {
         return Response.json({ error: "Invalid session token or origin" }, { status: 403 })
       }
-      if (activeChildProc) {
-        try {
-          activeChildProc.kill()
-        } catch {}
-        activeChildProc = null
-      }
+      cancelTurns()
       activeCliSession = null
       channel.disconnect()
       return Response.json({ ok: true })
@@ -582,6 +634,16 @@ const server = Bun.serve({
     return serveStatic(req, pathname)
   },
 })
+
+// Take the CLI child and the temporary MCP config down with the host.
+async function shutdown() {
+  void server.stop(true)
+  const child = activeTurn?.proc
+  cancelTurns()
+  await child?.exited
+  process.exit(0)
+}
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, shutdown)
 
 console.log(
   `Stax Local Host + 2-Way Agent Bridge listening at http://${HOST}:${server.port}/ (MCP: /api/mcp, CLIs: ${detectedClis.join(", ") || "none"})`,

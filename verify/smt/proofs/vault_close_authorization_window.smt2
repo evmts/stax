@@ -5,7 +5,7 @@
 ;   4. settleCumulative and a non-operator close never both succeed at one timestamp.
 ;   5. At open time the operator has at least 600 seconds before any reclaim.
 ; Sources: contracts/src/StaxBillingVault.sol, functions _closeReservation,
-;          openReservation, settleCumulative.
+;          closeReservation, reclaimExpired, openReservation, settleCumulative.
 (set-logic QF_LIA)
 (define-fun U64 () Int 18446744073709551615)
 (declare-const now Int)              ; block.timestamp at close or settle
