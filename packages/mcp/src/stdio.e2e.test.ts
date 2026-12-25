@@ -213,10 +213,10 @@ describe("@stax/mcp stdio session (real process)", () => {
     expect(await replacement.close()).toEqual(CLEAN_EXIT)
   }, 60_000)
 
-  // Known bug: node:readline also ends a line at U+2028 and U+2029, which JSON allows unescaped in a
-  // string. The request gets two id-null parse errors and never a reply with its own id.
-  // Remove `.failing` once stdio.ts splits on "\n" only.
-  it.failing("answers a request whose text holds a U+2028 line separator", async () => {
-    expect(await start().run(1, 'return done("a\u2028b".length)')).toEqual(ok(1, 3))
+  it("keeps U+2028 and U+2029 inside JSON strings in a single frame", async () => {
+    const server = start()
+    expect(await server.run(1, 'return done("a\u2028b".length)')).toEqual(ok(1, 3))
+    expect(await server.run(2, 'return done("c\u2029d".length)')).toEqual(ok(2, 3))
+    expect(await server.close()).toEqual(CLEAN_EXIT)
   }, 60_000)
 })
