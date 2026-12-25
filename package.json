@@ -37,7 +37,6 @@
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@22128c6",
     "@smthrs/flow": "1.0.0-rc.28",
     "@smthrs/plan": "1.0.0-rc.28",
-    "@smthrs/targets": "1.0.0-rc.28",
     "@tevm/effect": "2.0.1",
     "@tevm/voltaire": "0.7.0",
     "effect": "4.2.1",
