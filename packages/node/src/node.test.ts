@@ -184,6 +184,53 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
   })
 })
 
+describe("@stax/node multi-dimensional tuple arrays (regression)", () => {
+  // Only the last array suffix of a tuple used to survive parsing, so `(…)[2][]` got the
+  // selector and layout of `(…)[]`, which belongs to a different function.
+  const pair = (n: bigint) => [n, `item ${n}`]
+  const cases: ReadonlyArray<{ readonly suffix: string; readonly value: ReadonlyArray<unknown> }> = [
+    { suffix: "[]", value: [pair(1n), pair(2n)] },
+    { suffix: "[2]", value: [pair(1n), pair(2n)] },
+    { suffix: "[2][]", value: [[pair(1n), pair(2n)], [pair(3n), pair(4n)]] },
+    { suffix: "[2][]", value: [] },
+    { suffix: "[][2]", value: [[pair(1n)], []] },
+    { suffix: "[][]", value: [[pair(1n), pair(2n)], [], [pair(3n)]] },
+    { suffix: "[1][][2]", value: [[[pair(1n)], [pair(2n)]], []] },
+  ]
+
+  for (const { suffix, value } of cases) {
+    it(`matches Voltaire for (uint256,string)${suffix} with ${value.length} elements`, () => {
+      const signature = `function f((uint256 id, string label)${suffix} calldata items)`
+      const encoded = encodeCalldataAuto(signature, [value])
+      const reference = VoltaireAbiRef.encodeParameters(
+        [
+          {
+            type: `tuple${suffix}`,
+            name: "items",
+            components: [
+              { type: "uint256", name: "id" },
+              { type: "string", name: "label" },
+            ],
+          },
+        ] as never,
+        [value] as never,
+      )
+      expect(encoded.selector).toBe(computeSelector(`f((uint256,string)${suffix})`))
+      expect(encoded.calldata).toBe(`${encoded.selector}${Buffer.from(reference).toString("hex")}`)
+
+      const decoded = decodeCalldataAuto(encoded.calldata, { signature })
+      expect(decoded.abiSource).toBe("user-signature")
+      expect(decoded.params.map(({ name, type, value }) => ({ name, type, value }))).toEqual([
+        {
+          name: "items",
+          type: `tuple${suffix}`,
+          value: JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? v.toString() : v)),
+        },
+      ])
+    })
+  }
+})
+
 describe("@stax/node ABI decoder work bounds (regression)", () => {
   const bigintSafe = (_key: string, v: unknown) => (typeof v === "bigint" ? v.toString() : v)
 

@@ -646,8 +646,9 @@ theorem closeReservation_non_operator_before_window_rejected
   simp [hres, hopen, hbefore]
 
 /-- Permissionless reclaim (`isOperator = false`) strictly after `claimWindowEnd` succeeds
-    unconditionally, returns exact `maxAmount - settledAmount` to `free`, preserves total
-    3-bucket conservation, and leaves all other accounts completely unchanged. -/
+    when the remainder is within both reserved balances, returns exact `maxAmount - settledAmount` to `free`, preserves total
+    3-bucket conservation, and leaves all other accounts completely unchanged.
+    `ReservationBacking.reachable_reclaim_succeeds` discharges the balance hypotheses. -/
 theorem closeReservation_permissionless_reclaim_after_window
     (s : VaultState) (resId now : Nat) (r : Reservation)
     (hres : s.reservations resId = some r)

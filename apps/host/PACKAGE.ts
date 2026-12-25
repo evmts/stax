@@ -40,7 +40,7 @@ export const units = [
   unit({
     id: "@stax/host/main",
     owner: "app-shell",
-    owns: ["src/main.ts", "src/index.ts", "src/host.test.ts", "index.html", "vite.config.ts"],
+    owns: ["src/main.ts", "src/index.ts", "src/host.test.ts", "src/docs.test.ts", "index.html", "vite.config.ts"],
     deps: ["@stax/host/layers", "@stax/host/runtime", "@stax/host/model", "@stax/host/view"],
     tier: "sol",
   }),

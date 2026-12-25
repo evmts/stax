@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Semaphore } from "effect"
 import { BaseCommon } from "@tevm/effect"
 import { chainConfigForId, effectiveGasPrice, replayRulesAt } from "@tevm/effect/replay"
 import {
@@ -291,7 +291,8 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
         )
       }
       const header = yield* fetchUpstreamHeader(upstream, forkBlockNumber)
-      pinned = { header, overlay: new OverlayState(pinnedUpstreamState(upstream, header)) }
+      // Another caller may have pinned, and written to its overlay, during the requests above.
+      pinned ??= { header, overlay: new OverlayState(pinnedUpstreamState(upstream, header)) }
       return pinned
     })
 
@@ -366,6 +367,14 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
     cache.advanceEpoch()
     if (isLocal) localHead = sealLocal(localHead.hash, gasUsed)
   }
+
+  /**
+   * Runs state writers one at a time. `executeTransaction` awaits between reading the
+   * pre-state and committing, so an interleaved writer would be lost or half applied.
+   * Not reentrant: a serialized writer must not call another one.
+   */
+  const writeLock = Semaphore.makeUnsafe(1)
+  const serialized = writeLock.withPermits(1)
 
   const immutableCodeKey = (blockHash: Bytes32, addr: EthAddress): string =>
     formatImmutableCacheKey(chainId, blockHash, addr)
@@ -647,7 +656,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
       Effect.sync(() => {
         mine(0n)
         return cache.epoch
-      }),
+      }).pipe(serialized),
     resetFork: () =>
       Effect.sync(() => {
         cache.resetFork()
@@ -658,7 +667,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
           pinned.overlay.clear()
         }
         return cache.epoch
-      }),
+      }).pipe(serialized),
 
     getAccount: (rawAddr) =>
       Effect.gen(function* () {
@@ -715,7 +724,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
         const ctx = yield* context("deployBytecode")
         yield* ctx.overlay.patchAccount(addr, { code: bytecode })
         mine(0n)
-      }),
+      }).pipe(serialized),
 
     setBalance: (rawAddr, balanceWei) =>
       Effect.gen(function* () {
@@ -726,7 +735,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
         const ctx = yield* context("setBalance")
         yield* ctx.overlay.patchAccount(addr, { balance: balanceWei })
         mine(0n)
-      }),
+      }).pipe(serialized),
 
     setStorageAt: (rawAddr, rawSlot, rawValue) =>
       Effect.gen(function* () {
@@ -736,7 +745,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
         const ctx = yield* context("setStorageAt")
         ctx.overlay.setStorage(addr, slot, value)
         mine(0n)
-      }),
+      }).pipe(serialized),
 
     call: (request) =>
       Effect.gen(function* () {
@@ -782,7 +791,7 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
         }
         mine(execution.gasUsed)
         return outcome
-      }),
+      }).pipe(serialized),
   }
 }
 

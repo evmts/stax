@@ -1040,7 +1040,7 @@ If the `meterOperator` goes offline or fails to close a finished job, customer r
 - Refunds `refunded = r.maxAmount - r.settledAmount` from `reservedBalance` back to `freeBalance`.
 - The customer immediately calls `withdraw(asset, refunded)` to pull funds back to their wallet.
 
-Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves this succeeds unconditionally after `claimWindowEnd`, preserves 3-bucket conservation, and leaves every other account's balances unchanged.
+Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves this succeeds after `claimWindowEnd` when the remainder is within both reserved balances, preserves 3-bucket conservation, and leaves every other account's balances unchanged. `ReservationBacking.reachable_reclaim_succeeds` proves those balance bounds hold after any trace from the empty vault.
 
 ## 5. Account Standings (`0 = New`, `1 = Paid`, `2 = Enterprise`)
 

@@ -62,11 +62,23 @@
       "lines": "12",
       "sha256": "a5edec4c2d16c37465ff228568ca388c1e8e923f0750badbbca57019dbfc2d98"
     },
+    "vault.closeReservation": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "closeReservation",
+      "lines": "6",
+      "sha256": "75b2c80487a64b60128a9a4862d4333119897bdbcb5a3c42e87d8fe94a66dd58"
+    },
     "vault.openReservation": {
       "file": "contracts/src/StaxBillingVault.sol",
       "symbol": "openReservation",
       "lines": "49",
       "sha256": "ff74a43fbd854663c0b9a71468a6f06ba02650fe78ecab19cd65a552aaaa289b"
+    },
+    "vault.reclaimExpired": {
+      "file": "contracts/src/StaxBillingVault.sol",
+      "symbol": "reclaimExpired",
+      "lines": "6",
+      "sha256": "e92ede8604f589a531e7036b7a05e54105ec79847084d3c0488d04e253f12f67"
     },
     "vault.settleCumulative": {
       "file": "contracts/src/StaxBillingVault.sol",
@@ -108,7 +120,7 @@
     "node_router_fork_isolation.smt2": "d2a0fb08d54fa4b2961357b9c504e58e4f04a7ae4238ce3e26d2538267ce9283",
     "sync_fencing_monotonic_progress.smt2": "11a0b17a856f60382f9ce3158fe83235a53c83ff09ad09941097e0b13b82c815",
     "sync_fencing_replay_idempotency.smt2": "418db3a8ac22415e7bc6d72e7d1a882bc038831b0110a97d76615173b3624696",
-    "vault_close_authorization_window.smt2": "1c36dabb5caf7134a1eed3f5ff48cb55efbf1b319e29daa91ae88c8518067883",
+    "vault_close_authorization_window.smt2": "5b798bcf3b149ccc6ed7f05e138ca537c0094a4065383eb22c35576c14326b81",
     "vault_close_reservation_refund_conservation.smt2": "1c5808e191b3b1439eb62c1b67ebb12bcd0e1ed9d97e96266279a41596393335",
     "vault_open_reservation_conservation.smt2": "c2e874035b3bc022d7401e55c56d3e9b2758e8043a5ce40ee7533df32d466a2a",
     "vault_settle_cumulative_conservation.smt2": "27d6a4d2efb42ed29cb5b7e2b35d65d3eaf634165952f814ee06b9797b5c5e55",
@@ -132,6 +144,8 @@
     ],
     "vault_close_authorization_window": [
       "vault._closeReservation",
+      "vault.closeReservation",
+      "vault.reclaimExpired",
       "vault.openReservation",
       "vault.settleCumulative"
     ],

@@ -472,7 +472,7 @@ function parseParamSpec(raw: string): AbiParamSpec {
     const inner = trimmed.slice(1, closeIdx)
     const rest = trimmed.slice(closeIdx + 1).trim()
     const components = splitTopLevelCommas(inner).map(parseParamSpec)
-    const arrayMatch = rest.match(/^(\[\d*\])+(.*)$/)
+    const arrayMatch = rest.match(/^((?:\[\d*\])+)(.*)$/)
     const suffix = arrayMatch ? arrayMatch[1]! : ""
     const tailTokens = (arrayMatch ? arrayMatch[2]! : rest)
       .trim()
