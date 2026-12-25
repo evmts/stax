@@ -448,6 +448,26 @@ try {
     },
   )
 
+  // Resimulating a tip keeps it a tip: the approval sheet never offers USDC in return.
+  await runScenario(
+    "Resimulated tip stays a tip and shows no receive row",
+    async () => {},
+    async ({ page, url }) => {
+      await page.goto(url, { waitUntil: "networkidle" })
+      await page.locator('input[name="composer"]').fill("/new tip-jar")
+      await page.keyboard.press("Enter")
+      await page.locator("[data-preview-tip]").click()
+      await page.locator(".stax-wallet-drawer").waitFor()
+      const pay = await page.locator("[data-preview-pay]").innerText()
+      assert.equal(await page.locator("[data-preview-receive]").count(), 0, "a tip preview has no receive row")
+
+      await page.locator("[data-resimulate-quick]").click()
+      await page.locator(".stax-sheet-prov", { hasText: "Resimulated (Run #2)" }).waitFor()
+      assert.equal(await page.locator("[data-preview-pay]").innerText(), pay)
+      assert.equal(await page.locator("[data-preview-receive]").count(), 0, "a resimulated tip has no receive row")
+    },
+  )
+
   // 7. Mobile 390x844 responsive check (Second 0 -> Ask to Swap -> Custom JIT swap, zero overflow)
   await runScenario(
     "Mobile 390x844 responsive Second-0, swap choice, and Custom JIT swap with zero horizontal overflow",

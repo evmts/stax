@@ -514,9 +514,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             calldata: event.calldata,
           }),
         )
-        .then((preview) => {
-          if (!preview) return
-          const isTip = preview.tx.to.toLowerCase() === "0x8a3e000000000000000000000000000000004f91"
+        .then((res) => {
+          if (!res) return
+          const { preview, isTip } = res
           send(
             HostMsg.OpenWalletDrawer({
               simulation: {
