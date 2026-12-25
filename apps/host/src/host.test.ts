@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, mock } from "bun:test"
 import { Effect } from "effect"
 import type { IntegrityHash } from "@stax/core"
 import { ExecutionEngineLocal } from "@stax/node/engine-local"
@@ -9,6 +9,8 @@ import {
   INITIAL_PRACTICE_POOL,
   MCP_TOOLS_LIST_REQUEST,
   PRACTICE_ACCOUNT,
+  PRACTICE_SWAP_CONTRACT,
+  PRACTICE_TIP_CONTRACT,
   PaperThemeTokens,
   RISK_ARM_DELAY_MS,
   TOAST_THRESHOLD_MS,
@@ -245,6 +247,32 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     // Reset calls StaxNode.resetFork() and restores the genesis 1 ETH state
     expect(result.reset.nextEthWei).toBe(1_000_000_000_000_000_000n)
     expect(result.reset.blockNumber).toBe(25_000_003n)
+  })
+
+  it("reports a resimulated tip as a tip and a resimulated swap as a swap", async () => {
+    // The web engine inlines its wasm through a Vite-only import suffix, so Bun runs the
+    // runtime on the local engine instead.
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    try {
+      expect(await runtime.resimulateActivePreview()).toBeNull()
+
+      await runtime.previewSwap(parseEthToWei("0.01")!, true)
+      const tip = await runtime.resimulateActivePreview({ amountEth: "0.02" })
+      expect(tip?.isTip).toBe(true)
+      expect(tip?.preview.tx.to).toBe(PRACTICE_TIP_CONTRACT)
+      expect(tip?.preview.ethDisplay).toBe("0.02")
+      expect(tip?.preview.trace.runNumber).toBe(2)
+
+      await runtime.previewSwap(parseEthToWei("0.01")!, false)
+      const swap = await runtime.resimulateActivePreview({ amountEth: "0.02" })
+      expect(swap?.isTip).toBe(false)
+      expect(swap?.preview.tx.to).toBe(PRACTICE_SWAP_CONTRACT)
+      expect(swap?.preview.expectedOutUsdcMicro).toBeGreaterThan(0n)
+    } finally {
+      await runtime.dispose()
+    }
   })
 
   it("enforces personOnly maximize/minimize (zero remount), 600ms risky-approval arm delay, and single-live-view collapse", async () => {

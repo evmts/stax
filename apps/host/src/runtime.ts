@@ -46,7 +46,7 @@ export interface LazyHostRuntime {
     readonly fromBalanceEth?: string
     readonly blockNumber?: string
     readonly signatureHint?: string
-  }) => Promise<RealSwapPreview | null>
+  }) => Promise<{ readonly preview: RealSwapPreview; readonly isTip: boolean } | null>
   readonly simulateCustomTx: (input: {
     readonly to: EthAddress
     readonly calldata: HexString
@@ -137,7 +137,8 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
     async resimulateActivePreview(options) {
       if (!activePreview) return null
       const nextRun = activePreview.runNumber + 1
-      const target: EthAddress = activePreview.isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
+      const { isTip } = activePreview
+      const target: EthAddress = isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
       const nextWei = options?.amountEth ? parseEthToWei(options.amountEth) ?? activePreview.preview.amountInWei : activePreview.preview.amountInWei
       const slippageBps = options?.slippageBps ?? activePreview.slippageBps
       const overrides: SimulationOverrides = {
@@ -164,7 +165,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
         }),
       )
       activePreview = { preview, isTip: activePreview.isTip, slippageBps, runNumber: nextRun }
-      return preview
+      return { preview, isTip }
     },
     async simulateCustomTx(input) {
       customSimRunCount += 1
