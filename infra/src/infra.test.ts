@@ -131,3 +131,29 @@ describe("@stax/infra Alchemy-Effect IaC & StaxEdge runtime", () => {
     expect(envCfg.r2BucketName).toBe("stax-app-artifacts")
   })
 })
+
+it("keeps deployment layer overrides isolated while preserving unspecified defaults", async () => {
+  const customLayer = makeDeploymentConfigLayer({
+    stackName: "stax-preview",
+    environment: "staging",
+  })
+  const custom = await Effect.runPromise(
+    DeploymentConfig.pipe(Effect.provide(customLayer)),
+  )
+  const defaults = await Effect.runPromise(
+    DeploymentConfig.pipe(Effect.provide(makeDeploymentConfigLayer({}))),
+  )
+
+  expect(custom.stackName).toBe("stax-preview")
+  expect(custom.environment).toBe("staging")
+  expect(custom.publicHostname).toBe("stack.tevm.sh")
+  expect(custom.r2BucketName).toBe("stax-app-artifacts")
+  expect(custom.compatibilityDate).toBe("2026-10-01")
+  expect(Option.isNone(custom.accountId)).toBe(true)
+  expect(Option.isNone(custom.zoneId)).toBe(true)
+  expect(defaults).toEqual({
+    ...custom,
+    stackName: "stax-edge",
+    environment: "dev",
+  })
+})
