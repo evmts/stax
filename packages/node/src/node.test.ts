@@ -237,3 +237,10 @@ describe("@stax/node ABI decoder work bounds (regression)", () => {
     expect(JSON.stringify(decoded, bigintSafe).length).toBeLessThan(10_000)
   })
 })
+
+it("preserves the maximum uint256 allowance in approve calldata", () => {
+  const maxAllowance = ((1n << 256n) - 1n).toString()
+  const encoded = encodeCalldataAuto("approve(address spender, uint256 amount)", [ALICE, maxAllowance])
+
+  expect(encoded.calldata).toBe(`0x095ea7b3${ALICE.slice(2).padStart(64, "0")}${"ff".repeat(32)}`)
+})

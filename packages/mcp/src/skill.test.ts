@@ -207,3 +207,9 @@ describe("how the docs tell a person to start the MCP server", () => {
     }
   })
 })
+
+it("does not flag scoped packages or explicit executable paths ending in stax mcp", () => {
+  for (const command of ["npx @acme/stax mcp", "./stax mcp", "/opt/bin/stax mcp"]) {
+    expect(`${command}: ${STAX_PACKAGE_RUNNER.test(command)}`).toBe(`${command}: false`)
+  }
+})

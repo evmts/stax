@@ -100,3 +100,11 @@ describe("@stax/site Archival Instrument Folio marketing site", () => {
     expect(statSync(join(repoRoot, "packages/mcp/src/stdio.ts")).isFile()).toBe(true)
   })
 })
+
+it("keeps alternate video formats paired with their specimen capture", () => {
+  for (const s of SPECIMENS) {
+    expect(s.gif).toMatch(/\.gif$/)
+    expect(s.webm).toBe(s.gif.replace(/\.gif$/, ".webm"))
+    expect(s.mp4).toBe(s.gif.replace(/\.gif$/, ".mp4"))
+  }
+})
