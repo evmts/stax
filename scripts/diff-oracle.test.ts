@@ -218,7 +218,8 @@ class TsBillingVault {
   ): string {
     if (!this.supportedAssets.has(asset)) return "err:unsupportedAsset"
     if (maxAmount === 0) return "err:zeroAmount"
-    if (expiry <= now) return "err:invalidExpiry"
+    if (claimWindow < 300) return "err:claimWindowTooShort"
+    if (expiry < now + 300) return "err:invalidExpiry"
     if (this.reservations.has(resId)) return "err:reservationAlreadyExists"
     if (maxAmount > this.getFree(acct, asset) || maxAmount > this.getTotalFree(asset)) {
       return "err:insufficientFreeBalance"
@@ -1334,8 +1335,18 @@ async function buildAndExecuteSuite(): Promise<SuiteExecution> {
   }
 
   // =========================================================================
-  // 5. BillingVault — 520 stateful 3-bucket escrow & conservation vectors
+  // 5. BillingVault — timing boundaries and stateful 3-bucket conservation
   // =========================================================================
+  // Match StaxBillingVault.t.sol. Reuse the same funded reservation ID to
+  // check that refusals neither debit the balance nor consume the ID.
+  push("vault", "timing-reset", "vault\treset\t0,1\t4", "ok", false)
+  push("vault", "timing-fund", "vault\tdeposit\t1\t0\t100", "ok\t100\t0\t100\t0\t0\t100\t1")
+  push("vault", "short-window", "vault\topen\t7\t1\t0\t60\t400\t299\t100", "err:claimWindowTooShort")
+  push("vault", "short-lead", "vault\topen\t7\t1\t0\t60\t399\t300\t100", "err:invalidExpiry")
+  // Use decimal text above Number.MAX_SAFE_INTEGER to preserve every second.
+  push("vault", "overflow", "vault\topen\t7\t1\t0\t60\t18446744073709551316\t300\t100", "err:claimWindowOverflow")
+  push("vault", "exact-minima", "vault\topen\t7\t1\t0\t60\t400\t300\t100", "ok\t40\t60\t40\t60\t0\t100\t1")
+
   for (let s = 0; s < 16; s++) {
     const supported = [0, 1]
     const enterprises = [4]
@@ -1377,8 +1388,8 @@ async function buildAndExecuteSuite(): Promise<SuiteExecution> {
         const resId = reuseId ? rng.pick(knownRes).id : nextResId++
         const curFree = vault.getFree(acct, asset)
         const maxAmt = rng.pick([0, Math.min(curFree, rng.int(10, 200)), curFree + 50])
-        const expiry = rng.bool(0.15) ? now : now + rng.int(20, 80)
-        const claimWin = rng.int(10, 40)
+        const expiry = now + (rng.bool(0.15) ? 299 : rng.int(300, 380))
+        const claimWin = rng.bool(0.15) ? 299 : rng.int(300, 340)
         const expected = vault.openReservation(resId, acct, asset, maxAmt, expiry, claimWin, now)
         if (expected.startsWith("ok")) {
           knownRes.push({ id: resId, acct, asset, maxAmt, claimEnd: expiry + claimWin })
