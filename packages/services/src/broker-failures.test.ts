@@ -91,6 +91,12 @@ describe("@stax/services broker failure paths", () => {
     expect(calls.count).toBe(0)
   })
 
+  it("applies timeoutMs to DNS resolution", async () => {
+    const { calls, fail } = await setup(undefined, { timeoutMs: 20 }, () => new Promise<never>(() => {}))
+    expect(await fail()).toMatchObject({ _tag: "BrokerUpstreamError", reason: "Broker op timed out after 20ms" })
+    expect(calls.count).toBe(0)
+  })
+
   it("types transport rejections, timeouts, HTTP errors, and malformed JSON", async () => {
     const reset = await setup(() => Promise.reject(new Error("socket hang up")))
     expect(await reset.fail()).toMatchObject({ _tag: "BrokerUpstreamError", reason: "socket hang up" })

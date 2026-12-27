@@ -16,6 +16,7 @@ export interface BrokerOpDeclaration {
   readonly endpointTemplate: string
   readonly method?: "GET" | "POST"
   readonly maxBytes: number
+  /** Limit applied separately to DNS resolution and to the transport call. */
   readonly timeoutMs: number
   readonly schemaDigest: string
   readonly rateLimitPerMinute?: number
@@ -562,6 +563,28 @@ export async function defaultFetchTransport(
   }
 }
 
+/** Runs one phase of a broker op and rejects with a typed error once it exceeds `op.timeoutMs`. */
+async function withOpTimeout<A>(op: BrokerOpDeclaration, run: () => Promise<A>): Promise<A> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new BrokerUpstreamError({
+              opId: op.opId,
+              reason: `Broker op timed out after ${op.timeoutMs}ms`,
+            }),
+          ),
+        op.timeoutMs,
+      )
+    })
+    return await Promise.race([run(), timeoutPromise])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export function makeDataBrokerService(
   options?: DataBrokerServiceOptions,
 ): DataBrokerServiceShape {
@@ -737,9 +760,9 @@ export function makeDataBrokerService(
         let pinnedIp: string | undefined
         if (resolveHost !== undefined) {
           const resolvedIps = yield* Effect.tryPromise({
-            try: () => resolveHost(validatedUrl.hostname),
+            try: () => withOpTimeout(op, () => resolveHost(validatedUrl.hostname)),
             catch: (err) =>
-              err instanceof SsrfViolationError
+              err instanceof SsrfViolationError || err instanceof BrokerUpstreamError
                 ? err
                 : new SsrfBlockedError({
                     url: validatedUrl.toString(),
@@ -780,38 +803,19 @@ export function makeDataBrokerService(
 
         // 6. Execute outbound transport with strict timeout + byte cap + pinnedIp
         const response = yield* Effect.tryPromise({
-          try: async () => {
-            let timer: ReturnType<typeof setTimeout> | undefined
-            try {
-              const timeoutPromise = new Promise<never>((_, reject) => {
-                timer = setTimeout(
-                  () =>
-                    reject(
-                      new BrokerUpstreamError({
-                        opId: op.opId,
-                        reason: `Broker op timed out after ${op.timeoutMs}ms`,
-                      }),
-                    ),
-                  op.timeoutMs,
-                )
-              })
-              return await Promise.race([
-                transport({
-                  url: validatedUrl.toString(),
-                  method,
-                  headers: cleanHeaders,
-                  ...(request.body !== undefined ? { body: request.body } : {}),
-                  timeoutMs: op.timeoutMs,
-                  maxBytes: op.maxBytes,
-                  opId: op.opId,
-                  ...(pinnedIp !== undefined ? { pinnedIp } : {}),
-                }),
-                timeoutPromise,
-              ])
-            } finally {
-              if (timer !== undefined) clearTimeout(timer)
-            }
-          },
+          try: () =>
+            withOpTimeout(op, () =>
+              transport({
+                url: validatedUrl.toString(),
+                method,
+                headers: cleanHeaders,
+                ...(request.body !== undefined ? { body: request.body } : {}),
+                timeoutMs: op.timeoutMs,
+                maxBytes: op.maxBytes,
+                opId: op.opId,
+                ...(pinnedIp !== undefined ? { pinnedIp } : {}),
+              }),
+            ),
           catch: (err) =>
             err instanceof BrokerPayloadSizeError ||
             err instanceof SsrfViolationError ||

@@ -43,6 +43,8 @@ export class ExplorerService extends Context.Service<ExplorerService, ExplorerSe
 
 export function makeMemoryExplorerService(): ExplorerServiceShape {
   const l1 = new Map<bigint, BlockSummary>()
+  // Blocks whose L1 entry was copied from a lower tier rather than seeded into L1 directly.
+  const promoted = new Set<bigint>()
   const l2 = new Map<bigint, BlockSummary>()
   const l4 = new Map<bigint, BlockSummary>()
   const activity = new Map<string, ReadonlyArray<HexString>>()
@@ -55,11 +57,13 @@ export function makeMemoryExplorerService(): ExplorerServiceShape {
         const hit2 = l2.get(blockNumber)
         if (hit2) {
           l1.set(blockNumber, { ...hit2, source: "l1_memory_lru" })
+          promoted.add(blockNumber)
           return hit2
         }
         const hit4 = l4.get(blockNumber)
         if (hit4) {
           l1.set(blockNumber, { ...hit4, source: "l1_memory_lru" })
+          promoted.add(blockNumber)
           return hit4
         }
         return yield* Effect.fail(
@@ -80,6 +84,8 @@ export function makeMemoryExplorerService(): ExplorerServiceShape {
     seedBlock: (block, tier = "l4_upstream_rpc") =>
       Effect.sync(() => {
         const entry: BlockSummary = { ...block, source: tier }
+        // A new seed replaces any copy that an earlier read promoted into L1.
+        if (promoted.delete(block.number)) l1.delete(block.number)
         if (tier === "l1_memory_lru") l1.set(block.number, entry)
         else if (tier === "l2_local_fork") l2.set(block.number, entry)
         else l4.set(block.number, entry)
