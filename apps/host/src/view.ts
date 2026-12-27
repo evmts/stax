@@ -1385,7 +1385,7 @@ export const StaxHostComponent = Html.component({
     },
     UseWhatsAbiSelectorInEncoder: ($, payload) => $.set(updateHostModel($.model, payload)),
     RequestCopySimText: ($, payload) =>
-      $.set(updateHostModel($.model, { _tag: "MarkSimCopied", tag: payload.tag })).emit(
+      $.set(updateHostModel($.model, payload)).emit(
         HostEvent.RequestedCopyText({ text: payload.value, kind: "sim", tag: payload.tag }),
       ),
     MarkSimCopied: ($, payload) => $.set(updateHostModel($.model, payload)),
@@ -1463,9 +1463,9 @@ export const StaxHostComponent = Html.component({
         HostEvent.RequestedSignActivePreview({ trigger: payload.trigger }),
       )
     },
-    RequestCopyMcp: ($) => {
+    RequestCopyMcp: ($, payload) => {
       const command = formatMcpCommand($.model.mcpClient, $.model.mcpEndpoint)
-      return $.set(updateHostModel($.model, { _tag: "MarkMcpCopied" })).emit(
+      return $.set(updateHostModel($.model, payload)).emit(
         HostEvent.RequestedCopyText({ text: command, kind: "mcp" }),
       )
     },

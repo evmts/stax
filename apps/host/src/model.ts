@@ -1596,7 +1596,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
     }
 
     case "RequestCopyShareLink":
-      return { ...model, customAppShareCopied: true }
+      return { ...model, customAppShareCopied: false }
 
     case "MarkShareCopied":
       return { ...model, customAppShareCopied: true }
@@ -1621,8 +1621,10 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
 
     case "RequestSwapPreview":
     case "RequestSignActivePreview":
-    case "RequestCopyMcp":
       return { ...model, lastPolicyError: "" }
+
+    case "RequestCopyMcp":
+      return { ...model, mcpCopied: false }
 
     case "RequestHostReverify":
       return {
@@ -1996,7 +1998,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
 
     case "RequestCopySimText":
-      return model
+      return { ...model, simulator: { ...model.simulator, copiedTag: "" } }
 
     case "MarkSimCopied":
       return {
