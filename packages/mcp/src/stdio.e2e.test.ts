@@ -156,6 +156,15 @@ describe("@stax/mcp stdio session (real process)", () => {
     expect(await server.close()).toEqual(CLEAN_EXIT)
   }, 60_000)
 
+  it("answers once per request when a CRLF delimiter is split across input chunks", async () => {
+    const server = start()
+    await server.write(`${cell(1, "return done(1)")}\r`)
+    // Reading the reply ensures the CR was consumed before the LF is written.
+    expect(await server.read()).toEqual(ok(1, 1))
+    await server.write(`\n${cell(2, "return done(2)")}\n`)
+    expect(await server.close()).toEqual({ ...CLEAN_EXIT, unread: [ok(2, 2)] })
+  }, 60_000)
+
   it("refuses every personOnly flow, because a stdio client is always an agent", async () => {
     const flows = BUILTIN_FLOWS.filter((flow) => flow.personOnly).map((flow) => flow.name)
     expect(flows).toContain("wallet/approve")

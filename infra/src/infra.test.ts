@@ -157,3 +157,16 @@ it("keeps deployment layer overrides isolated while preserving unspecified defau
     environment: "dev",
   })
 })
+
+it("accepts a zone ID override while leaving the account ID absent", async () => {
+  const zoneId = Redacted.make("cf-private-zone-example")
+  const config = await Effect.runPromise(
+    DeploymentConfig.pipe(
+      Effect.provide(makeDeploymentConfigLayer({ zoneId: Option.some(zoneId) })),
+    ),
+  )
+
+  expect(Option.isNone(config.accountId)).toBe(true)
+  expect(Option.isSome(config.zoneId)).toBe(true)
+  expect(Redacted.value(Option.getOrThrow(config.zoneId))).toBe("cf-private-zone-example")
+})

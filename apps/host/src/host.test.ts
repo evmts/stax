@@ -34,6 +34,7 @@ import {
   sealAndVerifyAppBundle,
   updateHostModel,
 } from "./index.ts"
+import { generateCustomSwapSource } from "./jit-helpers.ts"
 
 const ALICE = PRACTICE_ACCOUNT
 
@@ -56,6 +57,24 @@ const SECOND_ZERO_BANNED_WORDS = [
   "verified",
   "Base",
 ]
+
+describe("JIT swap helpers", () => {
+  it("collapses punctuation runs before applying the 40-character slug limit", () => {
+    // Truncating the raw name first would drop the trailing "b".
+    expect(sanitizeAppSlug(`a${"!".repeat(50)}b`)).toBe("a-b")
+    // A separator left at the 40-character boundary is trimmed.
+    expect(sanitizeAppSlug(`${"a".repeat(39)}!!!b`)).toBe("a".repeat(39))
+  })
+
+  it("preserves fractional-percent slippage in generated custom swap source", () => {
+    const source = generateCustomSwapSource("precise-swap", {
+      slippageBps: 105,
+      quickPresets: ["0.05", "0.1"],
+      defaultAmountEth: "0.1",
+    })
+    expect(source.split("\n")).toContain("  maxSlippageBps: 105, // 1.05%")
+  })
+})
 
 describe("@stax/host calm chat-first Ethereum host", () => {
   it("opens calm at Second 0 with zero banned protocol jargon, fail-closed integrity, and 300ms toast threshold", async () => {
