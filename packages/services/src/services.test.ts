@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, spyOn } from "bun:test"
 import { Cause, Effect, Exit } from "effect"
-import { ALL_CAPABILITIES, NodeReadError, SyncFencingError, type Capability } from "@stax/core"
+import { ALL_CAPABILITIES, JournalIntegrityError, NodeReadError, SyncFencingError, type Capability } from "@stax/core"
 import {
   ApprovalExpiredError,
   EnvelopeMismatchError,
@@ -28,6 +28,8 @@ import {
   envelopeToTransactionRequest,
   formatTokenUnits,
   intersectCapabilities,
+  makeInMemoryJournalStore,
+  makeInMemoryServiceRegistry,
   makeInMemorySyncService,
   makeMemoryWalletService,
   signingRefusalReason,
@@ -814,6 +816,127 @@ describe("@stax/services ExplorerService.getBlock tiers", () => {
       expect(err).toBeInstanceOf(NodeReadError)
       expect((err as NodeReadError).method).toBe("explorer_getBlock")
     }
+  })
+})
+
+describe("@stax/services ExplorerService re-seeding", () => {
+  const block = { number: 10n, hash: STATE_HASH_1, timestamp: 100, txCount: 1 }
+
+  for (const tier of ["l2_local_fork", "l4_upstream_rpc"] as const) {
+    it(`serves the replacement after a promoted block is re-seeded in ${tier}`, async () => {
+      const explorer = makeMemoryExplorerService()
+      await Effect.runPromise(explorer.seedBlock(block, tier))
+      await Effect.runPromise(explorer.getBlock(10n))
+      await Effect.runPromise(explorer.seedBlock({ ...block, hash: STATE_HASH_2 }, tier))
+      expect(await Effect.runPromise(explorer.getBlock(10n))).toMatchObject({ hash: STATE_HASH_2, source: tier })
+    })
+  }
+
+  it("keeps a block seeded directly into L1 when a lower tier is re-seeded", async () => {
+    const explorer = makeMemoryExplorerService()
+    await Effect.runPromise(explorer.seedBlock(block))
+    await Effect.runPromise(explorer.getBlock(10n))
+    await Effect.runPromise(explorer.seedBlock({ ...block, hash: STATE_HASH_2 }, "l1_memory_lru"))
+    await Effect.runPromise(explorer.seedBlock(block))
+    expect((await Effect.runPromise(explorer.getBlock(10n))).hash).toBe(STATE_HASH_2)
+  })
+})
+
+describe("@stax/services ServiceRegistry listener isolation", () => {
+  const descriptor = (uuid: string) => ({
+    info: { uuid, name: "Wallet", icon: "data:image/svg+xml;base64,AA==", rdns: `sh.tevm.${uuid}` },
+    version: "1.0.0",
+    capabilities: ["wallet:read"] as ReadonlyArray<Capability>,
+  })
+
+  it("announces and revokes past a throwing listener", async () => {
+    const errorLog = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const registry = makeInMemoryServiceRegistry()
+      const events: Array<string> = []
+      await Effect.runPromise(
+        registry.subscribe(() => {
+          throw new Error("listener failed")
+        }),
+      )
+      await Effect.runPromise(registry.subscribe((event) => events.push(event._tag)))
+      const revoke = await Effect.runPromise(registry.announce(descriptor("a"), {}))
+      expect(events).toEqual(["Announced"])
+      revoke()
+      expect(events).toEqual(["Announced", "Revoked"])
+      expect(await Effect.runPromise(registry.list())).toEqual([])
+      expect(errorLog).toHaveBeenCalledTimes(2)
+    } finally {
+      errorLog.mockRestore()
+    }
+  })
+
+  it("returns an unsubscribe handle when a listener throws during replay", async () => {
+    const errorLog = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const registry = makeInMemoryServiceRegistry()
+      await Effect.runPromise(registry.announce(descriptor("a"), {}))
+      let calls = 0
+      const unsubscribe = await Effect.runPromise(
+        registry.subscribe(() => {
+          calls += 1
+          throw new Error("listener failed")
+        }),
+      )
+      const events: Array<string> = []
+      await Effect.runPromise(registry.subscribe((event) => events.push(event._tag)))
+      unsubscribe()
+      await Effect.runPromise(registry.announce(descriptor("b"), {}))
+      expect(calls).toBe(1)
+      expect(events).toEqual(["Announced", "Announced"])
+    } finally {
+      errorLog.mockRestore()
+    }
+  })
+})
+
+describe("@stax/services JournalStore append failures", () => {
+  const entry = {
+    openingHash: OPENING_HASH,
+    seq: 0,
+    prevHead: OPENING_HASH,
+    actor: ALICE,
+    payload: { move: "open" },
+    stateHash: STATE_HASH_1,
+    signature: "0xdeadbeef01",
+  }
+
+  it("reads the journal head when a reusable effect runs", async () => {
+    const store = makeInMemoryJournalStore(OPENING_HASH)
+    const read = store.head()
+    expect(await Effect.runPromise(read)).toBe(OPENING_HASH)
+    const record = await Effect.runPromise(store.append(entry))
+    expect(await Effect.runPromise(read)).toBe(record.headHash)
+  })
+
+  it("accepts exactly one of two concurrent appends for the same seq", async () => {
+    const store = makeInMemoryJournalStore(OPENING_HASH)
+    const exits = await Effect.runPromise(
+      Effect.all(
+        [Effect.exit(store.append(entry)), Effect.exit(store.append({ ...entry, actor: BOB }))],
+        { concurrency: "unbounded" },
+      ),
+    )
+    const failures = exits.flatMap((exit) => (Exit.isFailure(exit) ? [Cause.squash(exit.cause)] : []))
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toBeInstanceOf(JournalIntegrityError)
+    expect(await Effect.runPromise(store.entries())).toHaveLength(1)
+    expect(await Effect.runPromise(store.verifyChain())).toBe(true)
+  })
+
+  it("reports a BigInt payload as a JournalIntegrityError and leaves the chain usable", async () => {
+    const store = makeInMemoryJournalStore(OPENING_HASH)
+    const exit = await Effect.runPromiseExit(store.append({ ...entry, payload: { amount: 100n } }))
+    expect(Exit.isFailure(exit)).toBe(true)
+    if (Exit.isFailure(exit)) expect(Cause.squash(exit.cause)).toBeInstanceOf(JournalIntegrityError)
+    expect(await Effect.runPromise(store.head())).toBe(OPENING_HASH)
+    await Effect.runPromise(store.append(entry))
+    expect(await Effect.runPromise(store.verifyChain())).toBe(true)
   })
 })
 

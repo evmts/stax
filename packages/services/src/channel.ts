@@ -1,4 +1,4 @@
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Semaphore } from "effect"
 import {
   JournalIntegrityError,
   type Bytes32,
@@ -62,12 +62,14 @@ export class JournalStore extends Context.Service<JournalStore, JournalStoreShap
 ) {}
 
 export function makeInMemoryJournalStore(openingHash: Bytes32): JournalStoreShape {
+  // Hashing is async, so the chain checks and the push must run as one exclusive step.
+  const semaphore = Semaphore.makeUnsafe(1)
   const log: Array<JournalRecord> = []
   let currentHead: Bytes32 = openingHash
 
   return {
     openingHash: () => Effect.succeed(openingHash),
-    head: () => Effect.succeed(currentHead),
+    head: () => Effect.sync(() => currentHead),
     entries: () => Effect.sync(() => [...log]),
 
     append: (entry) =>
@@ -106,12 +108,19 @@ export function makeInMemoryJournalStore(openingHash: Bytes32): JournalStoreShap
           )
         }
 
-        const headHash = yield* Effect.promise(() => hashJournalEntry(entry))
+        const headHash = yield* Effect.tryPromise({
+          try: () => hashJournalEntry(entry),
+          catch: (cause) =>
+            new JournalIntegrityError({
+              seq: entry.seq,
+              reason: `Entry cannot be hashed: ${cause instanceof Error ? cause.message : String(cause)}`,
+            }),
+        })
         const record: JournalRecord = { ...entry, headHash }
         log.push(record)
         currentHead = headHash
         return record
-      }),
+      }).pipe(semaphore.withPermits(1)),
 
     verifyChain: () =>
       Effect.gen(function* () {
