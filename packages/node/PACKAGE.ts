@@ -38,7 +38,13 @@ export const units = [
   unit({
     id: "@stax/node/index",
     owner: "evm-runtime",
-    owns: ["src/index.ts", "src/node.test.ts", "src/execution.test.ts"],
+    owns: [
+      "src/index.ts",
+      "src/node.test.ts",
+      "src/execution.test.ts",
+      "src/witness-verifier.ts",
+      "src/witness-verifier.test.ts",
+    ],
     deps: [
       "@stax/node/router",
       "@stax/node/abi-inspector",
