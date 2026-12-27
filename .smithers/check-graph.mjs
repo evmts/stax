@@ -1,19 +1,23 @@
 #!/usr/bin/env node
-// Verifies that factory/smithers.ts `packages` matches every workspace package.json's
-// workspace:* dependencies AND that every workspace package has a PACKAGE.ts declaration.
+// Check workspace dependencies, PACKAGE.ts declarations and the shared fields
+// of the Smithers factory declaration and its JSON projection.
 import fs from "node:fs"
-import { registerHooks } from "node:module"
+import Module from "node:module"
 import path from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
+import { isDeepStrictEqual } from "node:util"
+import * as graphLoader from "../factory/lib/graph-loader.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const stub = pathToFileURL(path.join(root, "factory/lib/smithers-stub.mjs")).href
-registerHooks({
-  resolve: (spec, ctx, next) =>
-    spec === "@smthrs/targets" ? { url: stub, shortCircuit: true } : next(spec, ctx),
-})
+if (Module.registerHooks) {
+  Module.registerHooks(graphLoader)
+} else {
+  // The synchronous hooks API was added in Node 22.15.
+  Module.register("../factory/lib/graph-loader.mjs", import.meta.url)
+}
 
-const { packages } = await import(pathToFileURL(path.join(root, "factory/smithers.ts")).href)
+const { packages } = await import("../factory/smithers.ts")
+const { factory } = await import("./FACTORY.ts")
 
 const actual = {}
 const missingPackageTs = []
@@ -113,6 +117,43 @@ if (!fs.existsSync(factoryJsonPath)) {
     }
   }
 
+  // Compare the shared declaration fields. The projection adds runtime-only flow metadata.
+  const drift = (what) => problems.push(`${what} differs between .smithers/FACTORY.ts and .smithers/factory.json`)
+  const compareRows = (label, key, source, projected) => {
+    const rows = Array.isArray(projected) ? projected : []
+    for (const id of new Set([...source, ...rows].map((row) => row?.[key]))) {
+      const matching = (list) => list.filter((row) => row?.[key] === id)
+      if (!isDeepStrictEqual(matching(source), matching(rows))) drift(`${label} ${JSON.stringify(id)}`)
+    }
+  }
+  const triggerKinds = { Push: "github.push", PullRequest: "github.pull_request", Cron: "cron", Manual: "manual" }
+  if (factory.summary !== factoryJson.summary) drift("summary")
+  if (!isDeepStrictEqual(factory.github, factoryJson.github)) drift("github policy")
+  compareRows(
+    "flow",
+    "id",
+    factory.flows.map(({ flow, summary, featured }) => ({ id: flow, summary, featured })),
+    flowRows.map((row) => ({ id: row?.id, summary: row?.summary, featured: row?.featured })),
+  )
+  compareRows(
+    "on rule",
+    "event",
+    Object.entries(factory.on).map(([event, rule]) => ({ event, ...rule })),
+    factoryJson.on,
+  )
+  compareRows("issue transition", "id", factory.issueTransitions, factoryJson.issueTransitions)
+  compareRows(
+    "trigger",
+    "title",
+    Object.values(factory.triggers).map(({ flow, title, on: { _tag, ...binding } }) => ({
+      on: triggerKinds[_tag],
+      flow,
+      title,
+      ...binding,
+    })),
+    factoryJson.contributes?.triggers,
+  )
+
   // Every .smithers/flows/<id>/flow.ts on disk must be declared in factory.json
   const flowsDir = path.join(root, ".smithers/flows")
   if (fs.existsSync(flowsDir)) {
@@ -150,7 +191,7 @@ if (!fs.existsSync(factoryJsonPath)) {
         if (!t?.flow || !flowIds.has(t.flow)) {
           problems.push(`factory.json trigger "${t?.title ?? t?.id ?? "?"}" references undeclared flow ${JSON.stringify(t?.flow)}`)
         }
-        if ("schedule" in t) {
+        if (t && typeof t === "object" && "schedule" in t) {
           problems.push(`factory.json trigger "${t?.title ?? t?.id ?? "?"}" uses legacy "schedule" key; CronTrigger requires "cron"`)
         }
         if (t?.on === "cron") {

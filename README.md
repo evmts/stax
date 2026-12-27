@@ -54,10 +54,23 @@ bun run build:host
 bun run build:site
 bun run dev:host              # Serve sealed host + Simulator Studio v2 + local SSE/MCP bridge on 127.0.0.1:4177
 bun run bench                 # Package latency/throughput/footprint benchmarks
-bun run bench:frontend        # Chromium frontend performance benchmarks
 bun run check:graph
 bun run check:uphill
 ```
+
+### Optional Chromium benchmarks
+
+The frontend benchmark and the scripts under `tests/e2e/` require Playwright and its Chromium browser. After building the host and site, install those tools separately or point `PLAYWRIGHT_MODULE` at an existing Playwright module. These commands use a temporary tool directory and leave the workspace dependencies unchanged.
+
+```bash
+tools="$(mktemp -d)"
+npm install --prefix "$tools" playwright
+"$tools/node_modules/.bin/playwright" install chromium
+export PLAYWRIGHT_MODULE="$tools/node_modules/playwright/index.mjs"
+bun run bench:frontend
+```
+
+The interaction budget measures synthetic clicks through a task after the next animation frame. The existing INP fields record this lab estimate. Field INP requires real user interaction data.
 
 ## Use Stax from a Coding Agent
 
