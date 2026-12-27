@@ -4,8 +4,9 @@ export const EthAddressPattern = /^0x[0-9a-fA-F]{40}$/
 export const HexPattern = /^0x[0-9a-fA-F]*$/
 export const Bytes32Pattern = /^0x[0-9a-fA-F]{64}$/
 export const AppNamePattern = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/
-export const SemverPattern = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
-export const AppIdPattern = /^0x[0-9a-fA-F]{40}\/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?@[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/
+const versionSource = /[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/.source
+export const SemverPattern = new RegExp(`^${versionSource}$`)
+export const AppIdPattern = new RegExp(`^0x[0-9a-fA-F]{40}/[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?@${versionSource}$`)
 export const IntegrityHashPattern = /^(?:sha256-[A-Za-z0-9+/]{43}=|sha384-[A-Za-z0-9+/]{64}|sha512-[A-Za-z0-9+/]{86}==)$/
 export const RdnsPattern = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/
 export const ResourcePathPattern = /^\/[^\s?#]*$/
@@ -163,6 +164,7 @@ export function formatAppId(parts: ParsedAppId): AppId {
 
 export interface ParsedStaxUri {
   readonly appId: AppId
+  /** Preserves the input address casing. The appId field uses a lowercase address. */
   readonly creator: EthAddress
   readonly appName: AppName
   readonly appVersion: AppVersion
@@ -173,7 +175,8 @@ export interface ParsedStaxUri {
 /** Parse a `stax://<creator>/<appName>@<version>[/path][?integrity=sha384-...]` URI. */
 export function parseStaxUri(uri: string): ParsedStaxUri | undefined {
   if (!uri.startsWith("stax://")) return undefined
-  const rest = uri.slice("stax://".length)
+  const fragment = uri.indexOf("#")
+  const rest = uri.slice("stax://".length, fragment < 0 ? undefined : fragment)
   const qIdx = rest.indexOf("?")
   const withoutQuery = qIdx >= 0 ? rest.slice(0, qIdx) : rest
   const query = qIdx >= 0 ? rest.slice(qIdx + 1) : ""
@@ -184,11 +187,12 @@ export function parseStaxUri(uri: string): ParsedStaxUri | undefined {
   const idPart = secondSlash >= 0 ? withoutQuery.slice(0, secondSlash) : withoutQuery
   const path = secondSlash >= 0 ? withoutQuery.slice(secondSlash) : "/index.html"
   const parsed = parseAppId(idPart)
-  if (!parsed) return undefined
+  if (!parsed || !ResourcePathPattern.test(path)) return undefined
 
   let expectedIntegrity: string | undefined
   if (query.length > 0) {
-    const params = new URLSearchParams(query)
+    // A literal + is part of the Base64 value, not a form-encoded space.
+    const params = new URLSearchParams(query.replaceAll("+", "%2B"))
     const rawIntegrity = params.get("integrity")
     if (rawIntegrity !== null) {
       if (!IntegrityHashPattern.test(rawIntegrity)) return undefined
