@@ -1524,9 +1524,9 @@ function randomValue(rng: Rng, k: AbiKind): unknown {
 function expectedRendering(k: AbiKind, v: unknown): string {
   const plain = (kind: AbiKind, x: unknown): unknown => {
     if (typeof x === "bigint") return x.toString(10)
-    if (kind.t === "address" && typeof x === "string") return x.toLowerCase()
-    // Decoded `bytes` elements are Uint8Arrays, which JSON renders as an index-keyed object.
-    if (kind.t === "bytes" && typeof x === "string") return hexToBytesStrict(x)
+    if ((kind.t === "address" || kind.t === "bytes" || kind.t === "bytesN") && typeof x === "string") {
+      return x.toLowerCase()
+    }
     if ((kind.t === "fixed" || kind.t === "array") && Array.isArray(x)) return x.map((e) => plain(kind.elem, e))
     return x
   }
@@ -1620,8 +1620,8 @@ const word = (v: bigint): string => v.toString(16).padStart(64, "0")
 
 /**
  * Output bound derived from the decoder budget: at most 1024 + 2 * L bytes are copied out of
- * L bytes of calldata, each copied byte renders as at most 12 characters (an index-keyed JSON
- * entry such as `"4095":255,`), and at most 1024 + L / 16 values are decoded at no more than
+ * L bytes of calldata. Each copied byte takes two hex digits or up to six characters in
+ * a JSON string escape. At most 1024 + L / 16 values are decoded at no more than
  * 80 characters each (a 78-digit uint256 plus quotes). The raw-word fallback renders 66
  * characters per 32-byte word. 32 * L + 128 KiB covers the sum with margin.
  */
@@ -1749,7 +1749,7 @@ describe("abi-inspector.ts", () => {
         expect(dec.abiSource).toBe("known-abi")
         expect(dec.params.map((p) => p.value)).toEqual([
           deadline.toString(10),
-          JSON.stringify(honest.map((h) => hexToBytesStrict(h))),
+          JSON.stringify(honest.map((h) => h.toLowerCase())),
         ])
         counter.tick()
       })

@@ -729,6 +729,26 @@ contract StaxBillingVaultTest is Harness {
         _assertThreeBucketConservation(eth, alice, bob);
     }
 
+    function testClaimWindowEndFitsUint64Exactly() public {
+        address eth = vault.NATIVE_ETH();
+        uint64 window = vault.MIN_CLAIM_WINDOW_SECONDS();
+        uint64 lastExpiry = type(uint64).max - window;
+        bytes32 resId = keccak256("last-expiry");
+        vm.deal(alice, 1 ether);
+        vm.prank(alice);
+        vault.depositEth{value: 1 ether}();
+
+        vm.prank(alice);
+        vm.expectRevert(StaxBillingVault.ClaimWindowOverflow.selector);
+        vault.openReservation(resId, eth, 1 ether, lastExpiry + 1, window);
+
+        // The rejected call leaves the same funds and reservation ID available.
+        vm.prank(alice);
+        vault.openReservation(resId, eth, 1 ether, lastExpiry, window);
+        eq(vault.getReservation(alice, resId).claimWindowEnd, type(uint64).max, "last representable window end");
+        _assertThreeBucketConservation(eth, alice, bob);
+    }
+
     function testTwoStepOwnershipTransfer() public {
         address nextOwner = actor("next-owner");
 
