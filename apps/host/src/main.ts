@@ -17,6 +17,41 @@ import { StaxHostComponent, registerSimulatorViews } from "./view.ts"
 const SAVED_APPS_STORAGE_KEY = "stax.savedApps.v1"
 const QUICK_PRESETS = ["0.05", "0.1", "0.25"] as const
 
+/** Let the focused control handle Enter instead of invoking a page shortcut. */
+export function isNativeEnterTarget(target: Element | null, within?: Element): boolean {
+  const control = target?.closest?.("button, a[href], summary, select")
+  return Boolean(control && (!within || within.contains(control)))
+}
+
+/** Ignore repeated UI actions while the first one is pending. */
+export function singlePendingAction<Input, Result>(run: (input: Input) => Promise<Result>) {
+  let pending = false
+  return async (input: Input): Promise<Result | undefined> => {
+    if (pending) return undefined
+    pending = true
+    try {
+      return await run(input)
+    } finally {
+      pending = false
+    }
+  }
+}
+
+/** A resolved fetch can still be a failed command. */
+export function checkAgentResponse(response: Pick<Response, "ok" | "status">): Promise<void> {
+  return response.ok ? Promise.resolve() : Promise.reject(new Error(`HTTP ${response.status}`))
+}
+
+export async function copyText(text: string, browser: { readonly clipboard?: Pick<Clipboard, "writeText"> } | undefined): Promise<boolean> {
+  try {
+    if (!browser?.clipboard?.writeText) return false
+    await browser.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function loadSavedAppsFromStorage(): ReadonlyArray<SavedCustomApp> {
   if (typeof window === "undefined" || !window.localStorage) return []
   try {
@@ -192,7 +227,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
           })
           mountedSend?.(HostMsg.SimulatorViewLoaded())
         })
-        .catch(() => {})
+        .catch(() => {
+          simViewPromise = null
+        })
     }
     return simViewPromise
   }
@@ -201,6 +238,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     void ensureSimulatorView()
     if (!runtimeModulePromise) {
       runtimeModulePromise = import("./runtime.ts")
+      void runtimeModulePromise.catch(() => {
+        runtimeModulePromise = null
+      })
     }
     return runtimeModulePromise
   }
@@ -214,6 +254,12 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
           return rt
         },
       )
+      void runtimePromise.catch(() => {
+        runtimePromise = null
+      })
+    } else {
+      // A previously failed view import can retry even if the runtime is ready.
+      void ensureSimulatorView()
     }
     return runtimePromise
   }
@@ -268,6 +314,11 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     input?.focus()
   }
 
+  const requestApproval = singlePendingAction((trigger: "user" | "agent") =>
+    getRuntime().then((rt) => rt.signActivePreview(trigger)),
+  )
+  let simCopyTimer: ReturnType<typeof setTimeout> | undefined
+
   const handleEvent = (event: HostEventMessage) => {
     const send = mountedSend
     if (!send) return
@@ -278,18 +329,26 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedCopyText") {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(event.text).catch(() => {})
-      }
-      if (event.kind === "share") {
-        send(HostMsg.MarkShareCopied())
-      } else if (event.kind === "sim" && event.tag) {
-        const tag = event.tag
-        setTimeout(() => {
-          send(HostMsg.MarkSimCopied({ tag: "" }))
-        }, 1600)
-        void tag
-      }
+      void copyText(event.text, typeof navigator === "undefined" ? undefined : navigator).then((copied) => {
+        if (!copied) {
+          send(HostMsg.AppendChat({
+            entry: {
+              id: `copy-err-${Date.now()}`,
+              role: "system",
+              text: "Couldn’t copy to the clipboard. Select the text and copy it manually.",
+              tone: "danger",
+            },
+          }))
+          return
+        }
+        if (event.kind === "share") send(HostMsg.MarkShareCopied())
+        if (event.kind === "mcp") send(HostMsg.MarkMcpCopied())
+        if (event.kind === "sim" && event.tag) {
+          send(HostMsg.MarkSimCopied({ tag: event.tag }))
+          clearTimeout(simCopyTimer)
+          simCopyTimer = setTimeout(() => send(HostMsg.MarkSimCopied({ tag: "" })), 1600)
+        }
+      })
       return
     }
 
@@ -701,14 +760,27 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
+    const agentFailure = (action: string, err: unknown) => {
+      send(HostMsg.AppendChat({
+        entry: {
+          id: `agent-err-${Date.now()}`,
+          role: "system",
+          text: `Couldn't ${action}: ${err instanceof Error ? err.message : String(err)}`,
+          tone: "danger",
+        },
+      }))
+      scrollStreamToBottom()
+    }
+
     if (event._tag === "RequestedDisconnectAgent") {
       if (!bridgeSessionToken) return
       void fetch("/api/agent/disconnect", {
         method: "POST",
         headers: { "x-stax-session": bridgeSessionToken },
-      }).then(() => {
-        send(HostMsg.AgentStatusUpdated({ connected: false, agentName: "", mode: "none" }))
       })
+        .then(checkAgentResponse)
+        .then(() => send(HostMsg.AgentStatusUpdated({ connected: false, agentName: "", mode: "none" })))
+        .catch((err) => agentFailure("disconnect agent", err))
       return
     }
 
@@ -717,9 +789,10 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       void fetch("/api/agent/stop", {
         method: "POST",
         headers: { "x-stax-session": bridgeSessionToken },
-      }).then(() => {
-        send(HostMsg.AgentTypingUpdated({ typing: false }))
       })
+        .then(checkAgentResponse)
+        .then(() => send(HostMsg.AgentTypingUpdated({ typing: false })))
+        .catch((err) => agentFailure("stop agent", err))
       return
     }
 
@@ -738,26 +811,18 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             savedApps: loadSavedAppsFromStorage().map((a) => a.slug),
           },
         }),
-      }).catch((err) => {
-        send(HostMsg.AgentTypingUpdated({ typing: false }))
-        send(
-          HostMsg.AppendChat({
-            entry: {
-              id: `agent-send-err-${Date.now()}`,
-              role: "system",
-              text: `Couldn't send message to agent: ${err instanceof Error ? err.message : String(err)}`,
-              tone: "danger",
-            },
-          }),
-        )
       })
+        .then(checkAgentResponse)
+        .catch((err) => {
+          send(HostMsg.AgentTypingUpdated({ typing: false }))
+          agentFailure("send message to agent", err)
+        })
       scrollStreamToBottom()
       return
     }
 
     if (event._tag === "RequestedSignActivePreview") {
-      void getRuntime()
-        .then((rt) => rt.signActivePreview(event.trigger))
+      void requestApproval(event.trigger)
         .then((res) => {
           if (!res) return
           const { executed, isTip, preview } = res
@@ -1027,7 +1092,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         }
         return
       }
-      if (key === "Enter" && !event.shiftKey) {
+      if (key === "Enter" && !event.shiftKey && (isRisky || !isNativeEnterTarget(target, sheet))) {
         event.preventDefault()
         if (isRisky) {
           mounted.send(HostMsg.CancelWalletTx())
@@ -1088,7 +1153,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
           mounted.send(HostMsg.SimUi({ op: "step", arg: "-1" }))
           return
         }
-        if (key === "Enter" || lower === "l") {
+        if ((key === "Enter" && !isNativeEnterTarget(target)) || lower === "l") {
           event.preventDefault()
           mounted.send(HostMsg.SimUi({ op: "expand" }))
           return
@@ -1280,6 +1345,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   return () => {
     if (idleTimer !== null) clearTimeout(idleTimer)
+    clearTimeout(simCopyTimer)
     agentEventSource?.close()
     agentEventSource = null
     rootElement.removeEventListener("pointerenter", onRootInteract, { capture: true })
