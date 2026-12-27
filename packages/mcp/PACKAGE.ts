@@ -5,14 +5,14 @@ export const units = [
   unit({
     id: "@stax/mcp/server",
     owner: "agent-protocol",
-    owns: ["src/server.ts", "src/chat-channel.ts"],
+    owns: ["src/server.ts", "src/chat-channel.ts", "src/chat-channel.test.ts"],
     deps: ["@stax/mcp/auth"],
     tier: "fable",
   }),
   unit({
     id: "@stax/mcp/stdio",
     owner: "agent-protocol",
-    owns: ["src/stdio.ts"],
+    owns: ["src/stdio.ts", "src/stdio.e2e.test.ts"],
     deps: ["@stax/mcp/server"],
     tier: "sol",
   }),

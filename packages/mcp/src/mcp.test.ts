@@ -308,6 +308,24 @@ describe("@stax/mcp Code-Mode MCP Server", () => {
     }
   })
 
+  it("keeps the chat reply without opening a simulator on partial calldata", async () => {
+    const server = createStaxMcpServer({ workspaceRoot: ROOT })
+    const text = "Preview this call"
+    try {
+      const send = (calldata: string) =>
+        server.callFlow("chat/send", { text, action: { kind: "open_simulator", calldata } }, "agent")
+      const calldata = `0x${"ab".repeat(8_191)}`
+      await send(calldata)
+      await send(calldata + "00")
+      const [accepted, oversized] = server.chatChannel.readMessages()
+      expect(accepted?.action).toEqual({ kind: "open_simulator", calldata })
+      expect(oversized?.text).toBe(text)
+      expect(oversized?.action).toBeUndefined()
+    } finally {
+      await server.close()
+    }
+  })
+
   it("supports 2-way agent chat (connect, async long-poll read, send with safe action, disconnect) plus abi/encode, abi/decode, whatsabi/inspect while keeping personOnly unconditional", async () => {
     const server = createStaxMcpServer({ workspaceRoot: ROOT })
 
