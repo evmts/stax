@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Real Chromium Frontend Performance Benchmark Suite for @stax/host and @stax/site.
 // Measures Core Web Vitals (FCP, LCP, CLS, TBT/Long Tasks), real Brotli/Gzip transfer bytes,
-// code-splitting ratios, in-browser interaction-to-next-paint (INP) latencies, and CSS compositor hygiene.
+// code-splitting ratios, synthetic click-to-render latencies, and CSS compositor hygiene.
 // Usage: node benchmarks/frontend-perf.mjs [--baseline]
+import { installPaintTimer } from "./next-paint.mjs"
 import { createServer } from "node:http"
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -52,7 +53,7 @@ async function loadPlaywright() {
       // try next
     }
   }
-  throw new Error("Playwright Chromium not found.")
+  throw new Error("Install Playwright with Chromium and set PLAYWRIGHT_MODULE as described in README.md.")
 }
 
 const MIME = {
@@ -288,8 +289,9 @@ try {
   const hostLoad = await benchAppLoad(browser, hostServer.url, ".stax-shell", 3)
   const siteLoad = await benchAppLoad(browser, siteServer.url, ".folio-page", 3)
 
-  // Real in-browser click-to-paint INP measurements on @stax/host (zero Playwright IPC jitter)
+  // Synthetic click-to-render measurements on @stax/host (zero Playwright IPC jitter)
   const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 860 }, reducedMotion: "reduce" })
+  await hostCtx.addInitScript(installPaintTimer)
   const hp = await hostCtx.newPage()
   await hp.goto(hostServer.url, { waitUntil: "networkidle" })
   await hp.locator(".stax-shell").waitFor()
@@ -297,7 +299,7 @@ try {
   await hp.waitForTimeout(1250)
 
   const hostInp = await hp.evaluate(async () => {
-    const nextPaint = () => new Promise((r) => requestAnimationFrame(() => r()))
+    const nextPaint = window.__staxNextPaint
     const clickPaint = async (sel) => {
       await nextPaint()
       const el = document.querySelector(sel)
@@ -329,14 +331,15 @@ try {
   })
   await hostCtx.close()
 
-  // Real in-browser click-to-paint INP measurements on @stax/site
+  // Synthetic click-to-render measurements on @stax/site
   const siteCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
+  await siteCtx.addInitScript(installPaintTimer)
   const sp = await siteCtx.newPage()
   await sp.goto(siteServer.url, { waitUntil: "networkidle" })
   await sp.locator(".folio-page").waitFor()
 
   const siteInp = await sp.evaluate(async () => {
-    const nextPaint = () => new Promise((r) => requestAnimationFrame(() => r()))
+    const nextPaint = window.__staxNextPaint
     const clickPaint = async (sel) => {
       await nextPaint()
       const el = document.querySelector(sel)
@@ -386,7 +389,7 @@ try {
     if (hostLoad.lcpMs > BUDGETS.hostLcpMaxMs) regressions.push(`host LCP ${hostLoad.lcpMs}ms > ${BUDGETS.hostLcpMaxMs}ms`)
     if (hostLoad.cls > BUDGETS.hostClsMax) regressions.push(`host CLS ${hostLoad.cls} > ${BUDGETS.hostClsMax}`)
     if (hostLoad.tbtMs > BUDGETS.hostTbtMaxMs) regressions.push(`host TBT ${hostLoad.tbtMs}ms > ${BUDGETS.hostTbtMaxMs}ms`)
-    if (hostMaxInp > BUDGETS.hostInpMaxMs) regressions.push(`host max INP ${hostMaxInp}ms > ${BUDGETS.hostInpMaxMs}ms`)
+    if (hostMaxInp > BUDGETS.hostInpMaxMs) regressions.push(`host max click-to-render ${hostMaxInp}ms > ${BUDGETS.hostInpMaxMs}ms`)
     if (siteChunks.initialJsGzipBytes > BUDGETS.siteInitialJsGzipMaxBytes) {
       regressions.push(`site initial JS gzip ${round(siteChunks.initialJsGzipBytes / 1024, 1)} KiB > ${BUDGETS.siteInitialJsGzipMaxBytes / 1024} KiB`)
     }
@@ -397,7 +400,7 @@ try {
     if (siteLoad.lcpMs > BUDGETS.siteLcpMaxMs) regressions.push(`site LCP ${siteLoad.lcpMs}ms > ${BUDGETS.siteLcpMaxMs}ms`)
     if (siteLoad.cls > BUDGETS.siteClsMax) regressions.push(`site CLS ${siteLoad.cls} > ${BUDGETS.siteClsMax}`)
     if (siteLoad.tbtMs > BUDGETS.siteTbtMaxMs) regressions.push(`site TBT ${siteLoad.tbtMs}ms > ${BUDGETS.siteTbtMaxMs}ms`)
-    if (siteMaxInp > BUDGETS.siteInpMaxMs) regressions.push(`site max INP ${siteMaxInp}ms > ${BUDGETS.siteInpMaxMs}ms`)
+    if (siteMaxInp > BUDGETS.siteInpMaxMs) regressions.push(`site max click-to-render ${siteMaxInp}ms > ${BUDGETS.siteInpMaxMs}ms`)
     if (!cssHygiene.passed) regressions.push(`CSS compositor hygiene failed: ${cssHygiene.issues.join("; ")}`)
   }
 
@@ -425,7 +428,7 @@ try {
     `HOST  vitals     : FCP=${hostLoad.fcpMs}ms | LCP=${hostLoad.lcpMs}ms | CLS=${hostLoad.cls} | TBT=${hostLoad.tbtMs}ms | transfer=${round(hostLoad.firstLoadTransferBytes / 1024, 1)} KiB (${hostLoad.firstLoadRequests} reqs)`,
   )
   console.log(
-    `HOST  INP (ms)   : ask=${hostInp.askToSwapMs} | build=${hostInp.buildCustomSwapMs} | preset=${hostInp.selectPresetMs} | sim=${hostInp.previewStaxNodeMs} | sign=${hostInp.approveWalletSignMs} | expand=${hostInp.expandZeroRemountMs}`,
+    `HOST  click (ms) : ask=${hostInp.askToSwapMs} | build=${hostInp.buildCustomSwapMs} | preset=${hostInp.selectPresetMs} | sim=${hostInp.previewStaxNodeMs} | sign=${hostInp.approveWalletSignMs} | expand=${hostInp.expandZeroRemountMs}`,
   )
   console.log(
     `SITE  initial JS : ${round(siteChunks.initialJsRawBytes / 1024, 1)} KiB raw | ${round(siteChunks.initialJsGzipBytes / 1024, 1)} KiB gz | ${round(siteChunks.initialJsBrotliBytes / 1024, 1)} KiB br`,
@@ -434,7 +437,7 @@ try {
     `SITE  vitals     : FCP=${siteLoad.fcpMs}ms | LCP=${siteLoad.lcpMs}ms | CLS=${siteLoad.cls} | TBT=${siteLoad.tbtMs}ms | transfer=${round(siteLoad.firstLoadTransferBytes / 1024, 1)} KiB (${siteLoad.firstLoadRequests} reqs)`,
   )
   console.log(
-    `SITE  INP (ms)   : theme=${siteInp.themeToggleMs} | reel=${siteInp.switchReelMs} | tamper=${siteInp.tamperSha384Ms} | filter=${siteInp.contactFilterMs}`,
+    `SITE  click (ms) : theme=${siteInp.themeToggleMs} | reel=${siteInp.switchReelMs} | tamper=${siteInp.tamperSha384Ms} | filter=${siteInp.contactFilterMs}`,
   )
   console.log(`CSS   compositor : ${cssHygiene.passed ? "PASS (0 paint/blur hazards)" : `FAIL (${cssHygiene.issues.length} hazards)`}`)
   for (const iss of cssHygiene.issues) console.log(`  - ${iss}`)
