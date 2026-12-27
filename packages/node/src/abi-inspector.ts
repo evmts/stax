@@ -16,6 +16,11 @@ import {
 export interface DecodedAbiParam {
   readonly name: string
   readonly type: string
+  /**
+   * Copyable ABI text. Arrays are JSON with decimal integer strings and
+   * 0x-prefixed byte strings at every depth. Consumers of earlier byte
+   * arrays should read the hex strings directly instead of indexing objects.
+   */
   readonly value: string
   readonly display?: string
 }
@@ -33,7 +38,9 @@ export interface WhatsAbiSelectorEntry {
   readonly selector: HexString
   readonly signature: string | null
   readonly functionName: string | null
+  /** Heuristic only. A guard rules out payment, but storage hints are contract-wide. */
   readonly stateMutability: string
+  /** False only when a `CALLVALUE` guard was found for this function or the whole contract. */
   readonly payable: boolean
 }
 
@@ -237,24 +244,96 @@ export const KNOWN_EVENT_TOPICS: ReadonlyMap<Bytes32, string> = new Map(
   RAW_EVENT_SIGNATURES.map((sig) => [computeEventTopic(sig).toLowerCase(), sig]),
 )
 
-function scanEvmOpcodes(
-  bytecode: Uint8Array,
-): Array<{ readonly opcode: number; readonly immediate?: Uint8Array }> {
-  const out: Array<{ readonly opcode: number; readonly immediate?: Uint8Array }> = []
+interface EvmInstruction {
+  readonly pc: number
+  readonly opcode: number
+  readonly immediate?: Uint8Array
+}
+
+function scanEvmOpcodes(bytecode: Uint8Array): Array<EvmInstruction> {
+  const out: Array<EvmInstruction> = []
   let pc = 0
   while (pc < bytecode.length) {
     const opcode = bytecode[pc]!
     if (opcode >= 0x60 && opcode <= 0x7f) {
       const pushBytes = opcode - 0x5f
       const immediate = bytecode.slice(pc + 1, Math.min(bytecode.length, pc + 1 + pushBytes))
-      out.push({ opcode, immediate })
+      out.push({ pc, opcode, immediate })
       pc += 1 + pushBytes
     } else {
-      out.push({ opcode })
+      out.push({ pc, opcode })
       pc += 1
     }
   }
   return out
+}
+
+// Optimized code may compute the event payload between PUSH32 and LOG. Allow
+// more instructions for known topics, keeping both heuristic scans bounded.
+const EVENT_LOG_WINDOW = 20
+const KNOWN_EVENT_LOG_WINDOW = 256
+
+function jumpTargetIndex(
+  push: EvmInstruction | undefined,
+  jumpDests: ReadonlyMap<number, number>,
+): number | undefined {
+  if (!push?.immediate || push.immediate.length > 4) return undefined
+  return jumpDests.get(push.immediate.reduce((acc, byte) => acc * 256 + byte, 0))
+}
+
+/** Matches `PUSH0 DUP1 REVERT` and its equivalents, with an optional leading `JUMPDEST`. */
+function revertsImmediately(instructions: ReadonlyArray<EvmInstruction>, index: number): boolean {
+  const start = instructions[index]?.opcode === 0x5b ? index + 1 : index
+  const pushesZero = (inst?: EvmInstruction) =>
+    inst?.opcode === 0x5f || (inst?.opcode === 0x60 && inst.immediate?.[0] === 0)
+  return (
+    pushesZero(instructions[start]) &&
+    (instructions[start + 1]?.opcode === 0x80 || pushesZero(instructions[start + 1])) &&
+    instructions[start + 2]?.opcode === 0xfd
+  )
+}
+
+/** True when the function body at `entry` starts by reverting on a non-zero `CALLVALUE`. */
+function hasCallValueGuard(
+  instructions: ReadonlyArray<EvmInstruction>,
+  jumpDests: ReadonlyMap<number, number>,
+  entry: number,
+): boolean {
+  let i = instructions[entry]?.opcode === 0x5b ? entry + 1 : entry
+  if (instructions[i]?.opcode !== 0x34) return false
+  i += 1
+  if (instructions[i]?.opcode === 0x80) i += 1
+  const skipsRevert = instructions[i]?.opcode === 0x15
+  if (skipsRevert) i += 1
+  if (instructions[i + 1]?.opcode !== 0x57) return false
+  const target = jumpTargetIndex(instructions[i], jumpDests)
+  return target !== undefined && revertsImmediately(instructions, skipsRevert ? i + 2 : target)
+}
+
+/**
+ * Matches a selector comparison whose `PUSH4` is at `index`. `entry` is the instruction index of
+ * the function body, or undefined when the jump target cannot be resolved.
+ */
+function matchDispatch(
+  instructions: ReadonlyArray<EvmInstruction>,
+  jumpDests: ReadonlyMap<number, number>,
+  index: number,
+): { readonly entry: number | undefined } | undefined {
+  // `PUSH4 SUB PUSH JUMPI` jumps away on a mismatch, so the function body follows directly.
+  if (
+    instructions[index + 1]?.opcode === 0x03 &&
+    jumpTargetIndex(instructions[index + 2], jumpDests) !== undefined &&
+    instructions[index + 3]?.opcode === 0x57 &&
+    instructions[index + 4] !== undefined
+  ) {
+    return { entry: index + 4 }
+  }
+  for (let j = index + 1; j < Math.min(index + 5, instructions.length); j += 1) {
+    if (instructions[j]!.opcode !== 0x14) continue
+    const jumps = instructions[j + 2]?.opcode === 0x57
+    return { entry: jumps ? jumpTargetIndex(instructions[j + 1], jumpDests) : undefined }
+  }
+  return undefined
 }
 
 export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
@@ -274,20 +353,22 @@ export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
 
   const bc = hexToBytes(clean)
   const instructions = scanEvmOpcodes(bc)
+  const jumpDests = new Map<number, number>()
+  instructions.forEach((inst, index) => {
+    if (inst.opcode === 0x5b) jumpDests.set(inst.pc, index)
+  })
   const hasSstore = instructions.some((i) => i.opcode === 0x55)
   const hasSload = instructions.some((i) => i.opcode === 0x54)
   const hasReturn = instructions.some((i) => i.opcode === 0xf3)
 
   let hasGlobalPayabilityGuard = false
   for (let i = 0; i < Math.min(20, instructions.length); i += 1) {
-    if (instructions[i]!.opcode === 0x34) {
-      for (let j = i + 1; j < Math.min(i + 5, instructions.length); j += 1) {
-        if (instructions[j]!.opcode === 0x15) {
-          hasGlobalPayabilityGuard = true
-          break
-        }
-      }
-      if (hasGlobalPayabilityGuard) break
+    // A guard beyond the first branch might belong to one selector only.
+    const op = instructions[i]!.opcode
+    if (op === 0x56 || op === 0x57) break
+    if (op === 0x34 && hasCallValueGuard(instructions, jumpDests, i)) {
+      hasGlobalPayabilityGuard = true
+      break
     }
   }
 
@@ -299,21 +380,20 @@ export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
   for (let i = 0; i < instructions.length; i += 1) {
     const inst = instructions[i]!
     if (inst.opcode === 0x63 && inst.immediate && inst.immediate.length === 4) {
-      let foundDispatcher = false
-      for (let j = i + 1; j < Math.min(i + 5, instructions.length); j += 1) {
-        if (instructions[j]!.opcode === 0x14) {
-          foundDispatcher = true
-          break
-        }
-      }
-      if (foundDispatcher) {
+      const dispatch = matchDispatch(instructions, jumpDests, i)
+      if (dispatch) {
         const sel = bytesToHex(inst.immediate).toLowerCase()
         if (!selectorSet.has(sel)) {
           selectorSet.add(sel)
           const known = KNOWN_FUNCTION_SIGNATURES.get(sel)
-          const payable = !hasGlobalPayabilityGuard
+          const guarded =
+            hasGlobalPayabilityGuard ||
+            (dispatch.entry !== undefined && hasCallValueGuard(instructions, jumpDests, dispatch.entry))
+          const payable = !guarded
           const stateMutability = payable
-            ? "payable"
+            ? dispatch.entry === undefined
+              ? "unknown"
+              : "payable"
             : hasSstore
               ? "nonpayable"
               : hasSload
@@ -334,7 +414,8 @@ export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
     if (inst.opcode === 0x7f && inst.immediate && inst.immediate.length === 32) {
       const topic0 = bytesToHex(inst.immediate).toLowerCase()
       if (!eventSet.has(topic0)) {
-        for (let j = i + 1; j < Math.min(i + 20, instructions.length); j += 1) {
+        const scanWindow = KNOWN_EVENT_TOPICS.has(topic0) ? KNOWN_EVENT_LOG_WINDOW : EVENT_LOG_WINDOW
+        for (let j = i + 1; j < Math.min(i + scanWindow, instructions.length); j += 1) {
           const op = instructions[j]!.opcode
           if (op >= 0xa0 && op <= 0xa4) {
             eventSet.add(topic0)
@@ -364,11 +445,41 @@ export function extractWhatsAbi(bytecodeHex: HexString): WhatsAbiReport {
   }
 }
 
+interface AmountToken {
+  readonly symbol: string
+  readonly decimals: number
+}
+
+/** Base tokens whose decimals are known, used to label swap amounts. */
+const BASE_AMOUNT_TOKENS: ReadonlyMap<string, AmountToken> = new Map([
+  [BASE_WETH_ADDRESS.toLowerCase(), { symbol: "WETH", decimals: 18 }],
+  [BASE_USDC_ADDRESS.toLowerCase(), { symbol: "USDC", decimals: 6 }],
+])
+
+/**
+ * Finds the token an amount parameter is denominated in from the `tokenIn` or `tokenOut` parameter
+ * next to it. Returns undefined when the calldata does not name a token with known decimals.
+ */
+function resolveAmountToken(
+  params: ReadonlyArray<AbiParamSpec>,
+  values: ReadonlyArray<unknown>,
+  paramName: string | undefined,
+  chainId: number,
+): AmountToken | undefined {
+  if (chainId !== 8453) return undefined
+  const tokenParam =
+    paramName === "amountIn" ? "tokenIn" : paramName === "amountOutMinimum" ? "tokenOut" : undefined
+  if (tokenParam === undefined) return undefined
+  const token = values[params.findIndex((p) => p.type === "address" && p.name === tokenParam)]
+  return typeof token === "string" ? BASE_AMOUNT_TOKENS.get(token.toLowerCase()) : undefined
+}
+
 function formatParamValue(
   type: string,
   raw: unknown,
   chainId = 8453,
   paramName = "",
+  amountToken?: AmountToken,
 ): { value: string; display?: string } {
   if (typeof raw === "bigint") {
     const str = raw.toString(10)
@@ -381,11 +492,8 @@ function formatParamValue(
     if (paramName === "sqrtPriceLimitX96" && raw === 0n) {
       return { value: str, display: "0 (no limit)" }
     }
-    if (paramName === "amountOutMinimum" && raw > 0n && raw < 10_000_000_000_000n) {
-      return { value: str, display: `${formatTokenUnits(raw, 6, 6)} USDC` }
-    }
-    if (type === "uint256" && raw >= 10_000_000_000_000n) {
-      return { value: str, display: `${formatTokenUnits(raw, 18, 6)} WETH` }
+    if (amountToken && raw >= 10n ** BigInt(amountToken.decimals - 6)) {
+      return { value: str, display: `${formatTokenUnits(raw, amountToken.decimals, 6)} ${amountToken.symbol}` }
     }
     return { value: str }
   }
@@ -407,7 +515,9 @@ function formatParamValue(
   }
   if (Array.isArray(raw)) {
     return {
-      value: JSON.stringify(raw, (_k, v) => (typeof v === "bigint" ? v.toString(10) : v)),
+      value: JSON.stringify(raw, (_k, v) =>
+        typeof v === "bigint" ? v.toString(10) : v instanceof Uint8Array ? bytesToHex(v) : v,
+      ),
     }
   }
   return { value: String(raw) }
@@ -472,7 +582,7 @@ function parseParamSpec(raw: string): AbiParamSpec {
     const inner = trimmed.slice(1, closeIdx)
     const rest = trimmed.slice(closeIdx + 1).trim()
     const components = splitTopLevelCommas(inner).map(parseParamSpec)
-    const arrayMatch = rest.match(/^(\[\d*\])+(.*)$/)
+    const arrayMatch = rest.match(/^((?:\[\d*\])+)(.*)$/)
     const suffix = arrayMatch ? arrayMatch[1]! : ""
     const tailTokens = (arrayMatch ? arrayMatch[2]! : rest)
       .trim()
@@ -877,22 +987,27 @@ function decodeAbiParams(
 
 function coerceAbiArg(param: AbiParamSpec, raw: unknown): unknown {
   const t = param.type
+  if (raw === undefined || raw === null) throw new Error(`Missing value for ABI type ${t}`)
   if (t === "tuple" && param.components) {
     if (Array.isArray(raw)) {
+      if (raw.length !== param.components.length) {
+        throw new Error(`Tuple argument expects ${param.components.length} values, got ${raw.length}`)
+      }
       return param.components.map((comp, idx) => coerceAbiArg(comp, raw[idx]))
     }
-    if (typeof raw === "object" && raw !== null) {
+    if (typeof raw === "object") {
       const obj = raw as Record<string, unknown>
       return param.components.map((comp, idx) =>
-        coerceAbiArg(comp, comp.name && comp.name in obj ? obj[comp.name] : obj[String(idx)]),
+        coerceAbiArg(comp, comp.name && Object.hasOwn(obj, comp.name) ? obj[comp.name] : obj[String(idx)]),
       )
     }
     throw new Error("Tuple argument must be an array or JSON object")
   }
   if (t.endsWith("[]")) {
     const innerType = t.slice(0, -2)
-    const arr = Array.isArray(raw) ? raw : typeof raw === "string" ? JSON.parse(raw) : []
-    return (arr as ReadonlyArray<unknown>).map((item) =>
+    const arr: unknown = Array.isArray(raw) ? raw : typeof raw === "string" ? JSON.parse(raw) : undefined
+    if (!Array.isArray(arr)) throw new Error(`${t} argument must be an array`)
+    return arr.map((item: unknown) =>
       coerceAbiArg({ type: innerType, ...(param.components ? { components: param.components } : {}) }, item),
     )
   }
@@ -908,23 +1023,34 @@ function coerceAbiArg(param: AbiParamSpec, raw: unknown): unknown {
       coerceAbiArg({ type: innerType, ...(param.components ? { components: param.components } : {}) }, item),
     )
   }
+  const isBytesType = t === "bytes" || /^bytes\d+$/.test(t)
+  if (typeof raw === "object" && !(isBytesType && raw instanceof Uint8Array)) {
+    throw new Error(`${t} argument must be a scalar value`)
+  }
   if (t.startsWith("uint") || t.startsWith("int")) {
     if (typeof raw === "bigint") return raw
-    if (typeof raw === "number") return BigInt(Math.trunc(raw))
+    if (typeof raw === "number") {
+      if (!Number.isSafeInteger(raw)) throw new Error(`${t} expects a safe integer, bigint, or integer string`)
+      return BigInt(raw)
+    }
     const s = String(raw).trim()
+    if (!s) throw new Error(`${t} argument must not be empty`)
     if (s.toUpperCase() === "MAX_UINT256") return (1n << 256n) - 1n
     return BigInt(s)
   }
   if (t === "bool") {
     if (typeof raw === "boolean") return raw
-    return String(raw).trim().toLowerCase() === "true"
+    const s = String(raw).trim().toLowerCase()
+    if (s === "true" || s === "1") return true
+    if (s === "false" || s === "0") return false
+    throw new Error(`Invalid bool argument: ${String(raw)}`)
   }
   if (t === "address") {
     const s = String(raw).trim()
     if (!/^0x[0-9a-fA-F]{40}$/.test(s)) throw new Error(`Invalid address argument: ${s}`)
     return s
   }
-  if (t === "bytes" || /^bytes\d+$/.test(t)) {
+  if (isBytesType) {
     if (raw instanceof Uint8Array) return raw
     const s = String(raw).trim()
     return s.startsWith("0x") ? s : `0x${s}`
@@ -932,11 +1058,18 @@ function coerceAbiArg(param: AbiParamSpec, raw: unknown): unknown {
   return String(raw)
 }
 
+/**
+ * Encode exactly one argument per input. Use bigint or integer strings for
+ * large amounts. Booleans accept true, false, 1 and 0, including their strings.
+ */
 export function encodeCalldataAuto(
   signature: string,
   args: ReadonlyArray<unknown>,
 ): { readonly selector: HexString; readonly calldata: HexString; readonly functionName: string } {
   const fnItem = parseHumanFunctionSignature(signature)
+  if (args.length !== fnItem.inputs.length) {
+    throw new Error(`${fnItem.canonical} expects ${fnItem.inputs.length} argument(s), got ${args.length}`)
+  }
   const coerced = fnItem.inputs.map((input, idx) => coerceAbiArg(input, args[idx]))
   const selectorBytes = voltaireKeccakSelector(fnItem.canonical)
   const encodedParams = encodeAbiParams(fnItem.inputs, coerced)
@@ -1014,7 +1147,8 @@ export function decodeCalldataAuto(
         if (inp.type === "tuple" && inp.components && Array.isArray(val)) {
           for (let j = 0; j < inp.components.length; j += 1) {
             const comp = inp.components[j]!
-            const formatted = formatParamValue(comp.type, val[j], chainId, comp.name)
+            const amountToken = resolveAmountToken(inp.components, val, comp.name, chainId)
+            const formatted = formatParamValue(comp.type, val[j], chainId, comp.name, amountToken)
             params.push({
               name: comp.name ? `${inp.name ? `${inp.name}.` : ""}${comp.name}` : `arg${i}[${j}]`,
               type: comp.type,
@@ -1023,7 +1157,8 @@ export function decodeCalldataAuto(
             })
           }
         } else {
-          const formatted = formatParamValue(inp.type, val, chainId, inp.name)
+          const amountToken = resolveAmountToken(inputs, decodedArgs, inp.name, chainId)
+          const formatted = formatParamValue(inp.type, val, chainId, inp.name, amountToken)
           params.push({
             name: inp.name || `arg${i}`,
             type: inp.type,
