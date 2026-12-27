@@ -432,6 +432,50 @@ describe("@stax/integrity scanner bypasses (regression)", () => {
 })
 
 describe("@stax/integrity Vite build hooks", () => {
+  it("collects local imports across JavaScript expression boundaries", () => {
+    const cases = [
+      'const s = `${"{"}`; import "./ok.js"',
+      'function f() {}\n/abc/.test(s); import "./ok.js"',
+      'const r = o.if(a) / 2 + "/"; import "./ok.js"',
+      'const r = (a) / b / c; import "./ok.js"',
+      'if (x) /abc/.test(y); import "./ok.js"',
+      'import("./\\x6fk.js")',
+      'n++ / 2; import "./ok.js"',
+      'n-- / 2; import "./ok.js"',
+      'const x = `${await import("./ok.js")}`',
+      'const x = `${`nested ${await import("./ok.js")}`}`',
+      'import(`./ok.js`)',
+      'const ratio = { valueOf() { return 6 } } / 2; export * from "./ok.js"',
+    ]
+    for (const source of cases) expect(extractModuleSpecifiers(source)).toEqual(["./ok.js"])
+    expect(extractModuleSpecifiers('const x = `import("./text.js")`; import(`./${name}.js`)')).toEqual([])
+  })
+
+  it("preserves metadata and quoted text across generated HTML tags", () => {
+    const pin = "sha384-AAAA" as const
+    const meta = '<title>Using tags</title><meta name="description" content="How to use <script> tags">'
+    const html = meta + '<script data-note="A &amp; B" src="/app.js"></script>'
+    const output = sealHtml(html, { "/app.js": pin })
+    expect(output).toContain(meta)
+    expect(output).toContain('data-note="A &amp; B"')
+    expect(output).toContain('integrity="sha384-AAAA"')
+  })
+
+  it("preserves a bundler output error and resets for the next build", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "stax-render-error-"))
+    try {
+      const plugin = staxIntegrityVitePlugin({ appName: "t", appVersion: "1.0.0" })
+      plugin.configResolved({ command: "build", root: dir, build: { outDir: "." } })
+      plugin.buildEnd()
+      plugin.renderError(new Error("output failed"))
+      await plugin.closeBundle()
+      plugin.buildEnd()
+      await expect(plugin.closeBundle()).rejects.toThrow("no /index.html")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it("wasmBase64Plugin inlines exactly the bytes of a resolved .wasm file and refuses anything else", async () => {
     const dir = await mkdtemp(join(tmpdir(), "stax-wasm-base64-"))
     try {
