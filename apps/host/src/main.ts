@@ -995,6 +995,25 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       warmRuntime()
     }
 
+    // Handle the modal before any page shortcuts. Enter activates the focused button.
+    const networkSheet = rootElement.querySelector<HTMLElement>(".stax-network-sheet")
+    if (networkSheet) {
+      if (key === "Escape") {
+        event.preventDefault()
+        mounted.send(HostMsg.DismissOverlay())
+      } else if (key === "Tab") {
+        const buttons = networkSheet.querySelectorAll<HTMLButtonElement>("button:enabled")
+        const first = buttons[0]
+        const last = buttons[buttons.length - 1]
+        if (!networkSheet.contains(target) || target === (event.shiftKey ? first : last)) {
+          event.preventDefault()
+          const next = event.shiftKey ? last : first
+          next?.focus()
+        }
+      }
+      return
+    }
+
     // Cmd/Ctrl+K focuses the unified composer from anywhere
     if (mod && lower === "k") {
       event.preventDefault()
@@ -1037,21 +1056,6 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         mounted.send(HostMsg.DismissOverlay())
       }
       queueMicrotask(focusComposer)
-      return
-    }
-
-    // Keyboard handling inside Network / Local testnet sheet
-    const networkSheet = rootElement.querySelector<HTMLElement>(".stax-network-sheet")
-    if (networkSheet) {
-      if (key === "Enter" && !event.shiftKey && target?.tagName !== "BUTTON") {
-        event.preventDefault()
-        if (networkSheet.querySelector("[data-switch-to-testnet]")) {
-          mounted.send(HostMsg.SetNetwork({ network: "local-testnet" }))
-        } else {
-          mounted.send(HostMsg.DismissOverlay())
-        }
-        queueMicrotask(focusComposer)
-      }
       return
     }
 

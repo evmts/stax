@@ -308,6 +308,26 @@ try {
       // 1 ETH - 0.25 ETH swapped - the gas the real EVM execution charged.
       assert.equal(await page.locator("[data-eth-balance]").innerText(), "0.7499 available")
 
+      const chip = page.locator("[data-wallet-chip]")
+      await chip.focus()
+      await page.keyboard.press("Enter")
+      const network = page.locator(".stax-network-sheet")
+      await network.waitFor()
+      const buttons = network.locator("button:enabled")
+      const count = await buttons.count()
+      const focusedIndex = () => buttons.evaluateAll(nodes => nodes.indexOf(document.activeElement))
+      assert.equal(await focusedIndex(), 0)
+      assert.equal(await page.locator(".stax-topbar[inert], .stax-stream[inert]").count(), 2)
+      for (const direction of [1, -1]) {
+        for (let step = 1; step <= count; step++) {
+          await page.keyboard.press(direction === 1 ? "Tab" : "Shift+Tab")
+          assert.equal(await focusedIndex(), (count + direction * step) % count)
+        }
+      }
+      await page.keyboard.press("Escape")
+      await network.waitFor({ state: "detached" })
+      assert.ok(await chip.evaluate(node => node === document.activeElement))
+
       // Local testnet controls: open network sheet from top bar -> mint +1 test ETH -> switch to Base & back -> reset!
       await page.locator("[data-network-chip]").click()
       await page.locator('[data-composer-sheet="network"]').waitFor()
@@ -340,6 +360,8 @@ try {
       assert.equal(await page.locator("[data-usdc-balance]").innerText(), "250.00 available")
       await page.locator("[data-close-network-sheet]").click()
       await page.locator('[data-composer-sheet="network"]').waitFor({ state: "detached" })
+
+      assert.ok(await chip.evaluate(node => node === document.activeElement))
 
       // Beat 4: Save & name custom JIT app via composer-slot Save sheet
       await page.locator('[data-rec-action="save"]').click()

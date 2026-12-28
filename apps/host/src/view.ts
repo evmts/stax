@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import type { View } from "@effect/ui"
+import { Mount, type View } from "@effect/ui"
 import { Html, HtmlServer } from "@effect/ui/html"
 import { sanitizeAppSlug } from "./jit-helpers.ts"
 import {
@@ -588,6 +588,22 @@ interface SheetFrameOptions {
   readonly footerRight: ReadonlyArray<View.Input<HostMessage, never>>
 }
 
+// The mount survives network changes and ends when the sheet leaves the dock.
+const NetworkSheetFocus = Mount.make("NetworkSheetFocus", {}, (sheet: HTMLElement) =>
+  Effect.callback<never>(() => {
+    const shell = sheet.closest(".stax-shell")
+    sheet.querySelector<HTMLButtonElement>("button:enabled")?.focus()
+    return Effect.sync(() => {
+      // Let the closing render remove inert and replace any changed wallet chip.
+      queueMicrotask(() => {
+        if (!shell?.querySelector('[role="dialog"]')) {
+          shell?.querySelector<HTMLButtonElement>("[data-wallet-chip]")?.focus()
+        }
+      })
+    })
+  }),
+)
+
 function renderSheet(h: H, o: SheetFrameOptions) {
   const scrollBody = h.div.class("stax-sheet-scroll").children(
     h.div.class("stax-sheet-head").children(
@@ -612,7 +628,8 @@ function renderSheet(h: H, o: SheetFrameOptions) {
       .on("submit", o.asFormSubmit)
       .children(scrollBody, footer)
   }
-  return h.section
+  const section = o.composerSheetAttr === "network" ? h.section.onMount(NetworkSheetFocus()) : h.section
+  return section
     .class("stax-approval-sheet", ...o.classes)
     .attr("role", "dialog")
     .attr("aria-modal", "true")
@@ -1560,6 +1577,7 @@ export const StaxHostComponent = Html.component({
     const isOpening = model.mode === "normal" && stream.length === 0 && model.integrityStatus !== "blocked"
     const rec = deriveRecommendation(model)
     const frameById = new Map(model.frames.map((f) => [f.id, f]))
+    const networkOpen = model.composerSheet === "network"
     const streamInert = model.walletDrawerOpen || model.composerSheet !== "none"
 
     return h.div
@@ -1569,7 +1587,7 @@ export const StaxHostComponent = Html.component({
       .attr("data-integrity", model.integrityStatus)
       .children(
         // Architectural 48px top bar: ONLY `stax` at Second 0; truthful network state + post-opening controls
-        h.header.class("stax-topbar").attr("data-network", model.network).children(
+        h.header.class("stax-topbar").attr("data-network", model.network).attr("inert", networkOpen ? "" : undefined).children(
           h.button
             .class("stax-wordmark")
             .attr("type", "button")
@@ -1821,13 +1839,13 @@ export const StaxHostComponent = Html.component({
                           ]
                         : []),
                     ),
-                  ...(model.maximizedFrameId === null ? [renderComposerDock(h, model, true)] : []),
+                  ...(model.maximizedFrameId === null || networkOpen ? [renderComposerDock(h, model, true)] : []),
                 ],
         ),
 
         ...(model.toastMessage
           ? [
-              h.div.class("stax-toast").attr("role", "status").children(
+              h.div.class("stax-toast").attr("role", "status").attr("inert", networkOpen ? "" : undefined).children(
                 h.span.children(model.toastMessage),
                 h.button
                   .class("stax-text-btn")

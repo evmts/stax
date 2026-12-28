@@ -6,6 +6,19 @@ import { formatPreviewEth, formatWeiToEth, parseEthToWei, simulationAmounts } fr
 import { renderHostModelToHtml } from "./view.ts"
 
 describe("host controls", () => {
+  it("keeps the network sheet available above a maximized frame and makes the background inert", async () => {
+    const model = { ...initialHostModel(), mode: "creator" as const, toastMessage: "Saved", maximizedFrameId: "frame" }
+    const open = updateHostModel(model, HostMsg.OpenNetworkSheet())
+    const html = await renderHostModelToHtml(open)
+    expect(html).toContain('data-composer-sheet="network"')
+    for (const region of ["stax-topbar", "stax-stream", "stax-toast"]) {
+      expect(html).toMatch(new RegExp(`<[^>]*class="${region}"[^>]*\\binert\\b`))
+    }
+    const closed = await renderHostModelToHtml(updateHostModel(open, HostMsg.DismissOverlay()))
+    expect(closed).not.toContain("inert")
+    expect(closed).not.toContain('data-composer-sheet="network"')
+  })
+
   it("leaves Enter to a focused button or its child inside a sheet", () => {
     const button = { tagName: "BUTTON" }
     const target = { closest: (selector: string) => selector.includes("button") ? button : null } as Element
