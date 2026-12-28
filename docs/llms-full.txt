@@ -17,7 +17,7 @@ Generated from docs/*.md and wiki/Home.md for evmts/stax (stack.tevm.sh).
 
 # Stax Quickstart
 
-Connect any coding agent to Stax in 60 seconds, scaffold a stock VibeLang and Effect 4 app, run the full verification pyramid, seal Vite SRI integrity digests, and open the verified bundle in Stax Desktop.
+Connect a coding agent to the local Stax server, scaffold a stock VibeLang and Effect 4 app, run the full verification pyramid, seal Vite SRI integrity digests, and open the verified bundle in Stax Desktop.
 
 ```mermaid
 sequenceDiagram
@@ -115,7 +115,13 @@ Clone the workspace and install dependencies with `pnpm`:
 pnpm install
 ```
 
-Stax uses stock VibeLang (`0.0.15`) and Effect 4 (`4.1.6`) with zero custom compiler syntax. Wire your app against universal Effect service ports from `@stax/services` and `@stax/node` so Web (`apps/host`) and Desktop (`apps/desktop`) share 100% of frontend code through pure dependency injection:
+Use the VibeLang and Effect versions pinned in [package.json](../package.json).
+The [stdio integration tests](../packages/mcp/src/stdio.e2e.test.ts) show
+that the local server treats the client as an agent. It refuses operations
+marked `personOnly`. After a malformed message, the client can still send
+another request in the same session.
+
+Wire your app against universal Effect service ports from `@stax/services` and `@stax/node` so Web (`apps/host`) and Desktop (`apps/desktop`) share 100% of frontend code through pure dependency injection:
 
 ```ts
 import { Effect } from "effect"
@@ -571,7 +577,13 @@ For pre-sign inspection and debugging, `@stax/node` and `@stax/services` power *
 - Within the current generation, `event.cursor` must equal `state.cursor + 1`.
 - Advancing `generation` requires strictly monotonic cursor progress so chain reorgs or journal rewinds trigger explicit reconciliation instead of silent drift.
 
-On `stack.tevm.sh`, the `SyncRoom` Durable Object (`infra/src/worker.ts`) runs this exact `SyncService` and returns HTTP 409 on stale or out-of-order frames.
+The [concurrency tests](../packages/services/src/services.test.ts) submit
+two writes at the same cursor. Only one succeeds. The [checkpoint tests](../packages/services/src/sqlite-sync.test.ts)
+reject a block that bypasses an existing checkpoint. The [recovery tests](../packages/services/src/sqlite-sync-recovery.test.ts)
+also cover two open handles. After one rolls back to a fork, a write from
+the other handle using the previous generation fails.
+
+The `SyncRoom` Durable Object (`infra/src/worker.ts`) runs this exact `SyncService` and returns HTTP 409 on stale or out-of-order frames.
 
 ## 5. v1.1 State Channel Seams (`JournalStore` and `SettlementAdapter`)
 

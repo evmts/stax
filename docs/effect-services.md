@@ -190,7 +190,13 @@ For pre-sign inspection and debugging, `@stax/node` and `@stax/services` power *
 - Within the current generation, `event.cursor` must equal `state.cursor + 1`.
 - Advancing `generation` requires strictly monotonic cursor progress so chain reorgs or journal rewinds trigger explicit reconciliation instead of silent drift.
 
-On `stack.tevm.sh`, the `SyncRoom` Durable Object (`infra/src/worker.ts`) runs this exact `SyncService` and returns HTTP 409 on stale or out-of-order frames.
+The [concurrency tests](../packages/services/src/services.test.ts) submit
+two writes at the same cursor. Only one succeeds. The [checkpoint tests](../packages/services/src/sqlite-sync.test.ts)
+reject a block that bypasses an existing checkpoint. The [recovery tests](../packages/services/src/sqlite-sync-recovery.test.ts)
+also cover two open handles. After one rolls back to a fork, a write from
+the other handle using the previous generation fails.
+
+The `SyncRoom` Durable Object (`infra/src/worker.ts`) runs this exact `SyncService` and returns HTTP 409 on stale or out-of-order frames.
 
 ## 5. v1.1 State Channel Seams (`JournalStore` and `SettlementAdapter`)
 

@@ -121,6 +121,12 @@ args = ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"]
 
 The JSON form is for Cursor (`.cursor/mcp.json`), Antigravity (`mcp_config.json`) and other clients. For HTTP with the host UI and the two-way chat bridge, run `bun run dev:host` and use `http://127.0.0.1:4177/api/mcp`. The hosted endpoint at `stack.tevm.sh` is planned and not live. No Stax package is published to npm yet. Do not run `bunx stax`, because the npm package named `stax` is unrelated to this project.
 
+The [stdio tests](packages/mcp/src/stdio.e2e.test.ts) start the local server
+and check that it sends outstanding replies before closing. The [SQLite
+tests](packages/services/src/sqlite-sync.test.ts) check that replaying an
+operation cannot apply it twice. The [recovery tests](packages/services/src/sqlite-sync-recovery.test.ts)
+interrupt a write and reopen the database to check the result.
+
 ## Checking the edge Worker
 
 Use `GET /health` for liveness. Check for HTTP 200, `ok: true`, `service: "StaxEdge"` and the intended environment. The root banner only identifies the gateway. Neither route checks storage, the private sync service or the local MCP host. Both support bodyless HEAD and reject other methods with 405 and `Allow: GET, HEAD`. All responses disable caching.
