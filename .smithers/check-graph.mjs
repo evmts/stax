@@ -65,7 +65,10 @@ const declared = Object.fromEntries(
 const problems = []
 // Inspect the active lint target. Comments and inputs on other targets do not count.
 const { include } = JSON.parse(fs.readFileSync(path.join(root, "tsconfig.json"), "utf8"))
-const lintInputs = Package.targets.lint?.data ?? []
+// A glob with exclusions may cover nothing, so it does not count either.
+const lintData = Package.targets.lint?.data
+if (!Array.isArray(lintData)) problems.push("lint target has no input list")
+const lintInputs = (Array.isArray(lintData) ? lintData.flat() : []).filter(({ exclude }) => (exclude?.length ?? 0) === 0)
 for (const pattern of [...include, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
   const covered = lintInputs.some(({ kind, path: input }) =>
     kind === "glob"

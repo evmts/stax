@@ -3,7 +3,7 @@ import { Node } from "@smthrs/plan"
 import { Schema } from "effect"
 
 export const GreenfieldInput = Schema.Struct({
-  appName: Schema.String.check(Schema.isPattern(/\S/)),
+  appName: Schema.String.check(Schema.isPattern(/\S/u)),
   appVersion: Schema.NonEmptyString,
   creatorAddress: Schema.String,
   targetChainId: Schema.Number,

@@ -92,3 +92,27 @@ for (const [input, expected] of [
     assert.match(result.stderr, expected)
   })
 }
+
+for (const [name, editPackage, expected] of [
+  ["a lint target without an input list", (source) => source.replace("const lint = S.Shell.Test({", "const lint = S.Shell.Run({"), /lint target has no input list/],
+  ["an excluded lint glob", (source) => source.replace('S.glob("fuzz/**"),', 'S.glob("fuzz/**", { exclude: ["fuzz/**"] }),'), /missing lint input: fuzz\/\*\*\/\*\.ts/],
+  ["a lint glob list with an exclusion", (source) => source.replace('S.glob("fuzz/**"),', 'S.glob(["fuzz/**", "!fuzz/**"]),'), /missing lint input: fuzz\/\*\*\/\*\.ts/],
+]) {
+  test(`rejects ${name}`, () => {
+    const result = runCheck({ editPackage })
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stderr, expected)
+  })
+}
+
+for (const list of ['S.glob(["fuzz/**", "missing/**"]),', '...S.glob(["fuzz/**", "missing/**"]),']) {
+  test(`accepts lint globs declared as ${list}`, () => {
+    const result = runCheck({
+      editPackage: (source) => {
+        assert.ok(source.includes('S.glob("fuzz/**"),'))
+        return source.replace('S.glob("fuzz/**"),', list)
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+  })
+}

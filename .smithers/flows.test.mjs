@@ -67,3 +67,8 @@ test("greenfield normalizes names and preserves requested capabilities in the re
   assert.deepEqual(result.capabilities, app.capabilities)
   assert.deepEqual(plan(greenfield, { ...app, capabilities: [] }).capabilities, [])
 })
+
+test("the exported greenfield schema still tells callers that a blank name is invalid", () => {
+  const { schema } = Schema.toJsonSchemaDocument(GreenfieldInput)
+  assert.match(JSON.stringify(schema.properties.appName), /"pattern":"\\\\S"/)
+})
