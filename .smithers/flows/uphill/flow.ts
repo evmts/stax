@@ -40,7 +40,7 @@ export function buildUphillPlan(input: UphillInputType): UphillPlanType {
 
 export default Flow.make("uphill", {
   description:
-    "Run 6-category Uphill backpressure checks across Lean verification, correctness, testing, security, footprint, and read-only wiki link hygiene.",
+    "Plan Uphill checks, benchmarks and audit reporting. A separate runner must execute the selected commands.",
   capabilities: ["fs:read:**", "proc:spawn:bun *", "proc:spawn:node *"],
   modelInvocable: true,
   payload: {

@@ -44,7 +44,7 @@ export function buildGatePlan(input: GateInputType): GatePlanType {
 
 export default Flow.make("gate", {
   description:
-    "Run trusted merge gate (Lean 4 proofs with 0 sorrys, native stax-oracle differential fuzzing, Foundry invariants, and Uphill backpressure).",
+    "Plan required merge checks, including the zero-sorry rule and optional oracle test. This flow returns requirements only.",
   capabilities: [
     "fs:read:**",
     "proc:spawn:bun *",

@@ -3,7 +3,7 @@ import { Node } from "@smthrs/plan"
 import { Schema } from "effect"
 
 export const GreenfieldInput = Schema.Struct({
-  appName: Schema.NonEmptyString,
+  appName: Schema.String.check(Schema.isPattern(/\S/)),
   appVersion: Schema.NonEmptyString,
   creatorAddress: Schema.String,
   targetChainId: Schema.Number,
@@ -15,6 +15,8 @@ export type GreenfieldInputType = typeof GreenfieldInput.Type
 
 export const GreenfieldPlan = Schema.Struct({
   appId: Schema.String,
+  // Requested manifest entries only. Planning grants no permissions.
+  capabilities: Schema.Array(Schema.String),
   manifestPath: Schema.String,
   entrypointContract: Schema.String,
   verificationGates: Schema.Array(Schema.String),
@@ -32,6 +34,7 @@ export type GreenfieldPlanType = typeof GreenfieldPlan.Type
 
 export function buildGreenfieldPlan(input: GreenfieldInputType): GreenfieldPlanType {
   const normalizedName = input.appName.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-")
+  if (!normalizedName) throw new TypeError("appName must contain a non-whitespace character")
   const appId = `${input.creatorAddress.toLowerCase()}/${normalizedName}@${input.appVersion}`
   const steps = [
     {
@@ -72,6 +75,7 @@ export function buildGreenfieldPlan(input: GreenfieldInputType): GreenfieldPlanT
 
   return {
     appId,
+    capabilities: [...input.capabilities],
     manifestPath: "dist/stax.json",
     entrypointContract: "contracts/src/AppEntrypoint.sol",
     verificationGates: [
@@ -87,28 +91,10 @@ export function buildGreenfieldPlan(input: GreenfieldInputType): GreenfieldPlanT
 }
 
 export default Flow.make("greenfield-app", {
-  description: "Plan and verify a greenfield local-first Ethereum app on Stax with SRI sealing and Base AppEntrypoint registration.",
+  description: "Plan a Stax app scaffold, requested capabilities, verification and registration. This flow returns steps only.",
   capabilities: ["fs:read:**", "proc:spawn:bun *", "proc:spawn:forge *"],
   modelInvocable: true,
-  payload: {
-    appName: Schema.NonEmptyString,
-    appVersion: Schema.NonEmptyString,
-    creatorAddress: Schema.String,
-    targetChainId: Schema.Number,
-    capabilities: Schema.Array(Schema.String),
-    includeContracts: Schema.Boolean,
-  },
+  payload: GreenfieldInput.fields,
   success: GreenfieldPlan,
-  body: Node.capture({}, (payload) =>
-    Node.succeed(
-      buildGreenfieldPlan({
-        appName: payload.appName,
-        appVersion: payload.appVersion,
-        creatorAddress: payload.creatorAddress,
-        targetChainId: payload.targetChainId,
-        capabilities: payload.capabilities,
-        includeContracts: payload.includeContracts,
-      }),
-    ),
-  ),
+  body: Node.capture({}, (payload) => Node.succeed(buildGreenfieldPlan(payload))),
 })

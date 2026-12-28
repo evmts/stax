@@ -7,7 +7,7 @@
         {
           "type": "action",
           "flow": "greenfield-app",
-          "title": "Launch Greenfield Stax App",
+          "title": "Plan a Greenfield Stax App",
           "key": "g"
         },
         {

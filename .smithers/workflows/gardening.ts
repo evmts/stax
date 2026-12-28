@@ -40,7 +40,7 @@ const securityAndDocs = CiJob.make("security-and-docs", {
 
 export default Flow.make("gardening", {
   description:
-    "Daily repository gardening for evmts/stax: prompt integrity, build graph & factory parity, VibeLang typecheck, Bun workspace tests, and Uphill security/docs checks.",
+    "Check the gardening prompt, graph and Uphill metrics. Run typecheck and workspace tests when Bun is available.",
   capabilities: ["sandbox:job"],
   modelInvocable: true,
   payload: {

@@ -18,6 +18,7 @@ if (Module.registerHooks) {
 
 const { packages } = await import("../factory/smithers.ts")
 const { factory } = await import("./FACTORY.ts")
+const { Package } = await import("../PACKAGE.ts")
 
 const actual = {}
 const missingPackageTs = []
@@ -62,6 +63,18 @@ const declared = Object.fromEntries(
 )
 
 const problems = []
+// Inspect the active lint target. Comments and inputs on other targets do not count.
+const { include } = JSON.parse(fs.readFileSync(path.join(root, "tsconfig.json"), "utf8"))
+const lintInputs = Package.targets.lint?.data ?? []
+for (const pattern of [...include, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
+  const covered = lintInputs.some(({ kind, path: input }) =>
+    kind === "glob"
+      ? input === pattern || (input.endsWith("/**") && pattern.startsWith(input.slice(0, -2)))
+      : kind === "file" && input === pattern && !pattern.includes("*"),
+  )
+  if (!covered) problems.push(`missing lint input: ${pattern}`)
+}
+
 for (const name of new Set([...Object.keys(actual), ...Object.keys(declared)])) {
   const a = JSON.stringify(actual[name])
   const d = JSON.stringify(declared[name])

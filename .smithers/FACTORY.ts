@@ -8,37 +8,37 @@ import { Smithers as S } from "@smthrs/targets"
 export const ci = S.Flow({
   flow: "ci",
   featured: true,
-  summary: "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph & security checks).",
+  summary: "Plan Stax CI checks and optional builds.",
 })
 
 export const gate = S.Flow({
   flow: "gate",
   featured: true,
-  summary: "Run trusted merge gate (Lean 4 proofs with 0 sorrys, SRI verifier fuzzing, Foundry fuzzing, Uphill metrics).",
+  summary: "Plan the merge checks for a change.",
 })
 
 export const greenfieldApp = S.Flow({
   flow: "greenfield-app",
   featured: true,
-  summary: "Scaffold, verify, and seal a local-first Stax Ethereum app with stax.json SRI manifest and Base entrypoint.",
+  summary: "Plan a greenfield Stax app and its verification steps.",
 })
 
 export const uphill = S.Flow({
   flow: "uphill",
   featured: true,
-  summary: "Run Uphill backpressure checks across Lean verification, secret/path security, and wiki link hygiene.",
+  summary: "Plan Uphill checks and optional benchmarks and reporting.",
 })
 
 export const release = S.Flow({
   flow: "release",
   featured: false,
-  summary: "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
+  summary: "Plan a person-only release of stack.tevm.sh.",
 })
 
 export const gardening = S.Flow({
   flow: "gardening",
   featured: false,
-  summary: "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
+  summary: "Check the gardening prompt, graph and Uphill metrics. Run typecheck and workspace tests when Bun is available.",
 })
 
 export const formalVerify = S.Flow({
@@ -53,19 +53,19 @@ export const factory = S.Factory({
   on: {
     "change.opened": {
       flow: ["ci", "gate"],
-      description: "Run trusted CI and formal verification merge gate on every opened Change",
+      description: "Plan CI and merge checks when a change opens",
     },
     "change.updated": {
       flow: ["ci", "gate"],
-      description: "Re-run trusted CI and formal verification gate on every updated Change",
+      description: "Plan CI and merge checks when a change is updated",
     },
     "change.landed": {
       flow: ["uphill"],
-      description: "Refresh Uphill backpressure metrics after landing on main",
+      description: "Plan Uphill checks after landing on main",
     },
     "schedule:0 6 * * *": {
       flow: "uphill",
-      description: "Daily verification, security, and documentation backpressure check",
+      description: "Prepare the daily Uphill plan",
     },
   },
   github: S.Github.Policy({
