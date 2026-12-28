@@ -216,9 +216,6 @@ importers:
       '@smthrs/plan':
         specifier: 1.0.0-rc.28
         version: 1.0.0-rc.28(effect@4.2.1)
-      '@smthrs/targets':
-        specifier: 1.0.0-rc.28
-        version: 1.0.0-rc.28(@effect/sql-sqlite-node@4.1.1(effect@4.2.1))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
       '@tevm/effect':
         specifier: 2.0.1
         version: 2.0.1(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@tevm/voltaire@0.7.0)
@@ -238,6 +235,9 @@ importers:
       '@alchemy.run/cloudflare':
         specifier: 2.0.0-beta.88
         version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261216.1)(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(@types/node@26.6.12)(alchemy@2.0.0-beta.88(@effect/platform-bun@4.2.1(effect@4.2.1))(@effect/platform-node@4.2.1(effect@4.2.1)(redis@6.2.1(@opentelemetry/api@1.9.1)))(effect@4.2.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))(ws@8.23.3))(effect@4.2.1)(typescript@6.0.3)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(yaml@2.9.1))
+      '@smthrs/targets':
+        specifier: 1.0.0-rc.28
+        version: 1.0.0-rc.28(@effect/sql-sqlite-node@4.1.1(effect@4.2.1))(@opentelemetry/api-logs@0.222.0)(@opentelemetry/api@1.9.1)(@opentelemetry/resources@2.11.0(@opentelemetry/api@1.9.1))(@opentelemetry/semantic-conventions@1.45.0)(effect@4.2.1)
       '@types/bun':
         specifier: ^1.4.5
         version: 1.4.5
