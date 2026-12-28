@@ -230,6 +230,8 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     )
 
     expect(result.preview.receipt.succeeded).toBe(true)
+    expect(result.preview.gasUsedDisplay).toBe(result.preview.receipt.gasUsed.toLocaleString("en-US"))
+    expect(result.preview.blockNumberDisplay).toBe(BigInt(result.preview.trace.blockNumber).toLocaleString("en-US"))
     // The receipt comes from a real ZEVM execution on the local development chain.
     expect(result.preview.receipt.executionKind).toBe("local_evm")
     expect(result.preview.receipt.trustTier).toBe("T0")
@@ -289,6 +291,32 @@ describe("@stax/host calm chat-first Ethereum host", () => {
       expect(swap?.isTip).toBe(false)
       expect(swap?.preview.tx.to).toBe(PRACTICE_SWAP_CONTRACT)
       expect(swap?.preview.expectedOutUsdcMicro).toBeGreaterThan(0n)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("keeps background quotes read-only and takes a fresh preview after a swap", async () => {
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    try {
+      const amount = parseEthToWei("0.1")!
+      const quote = await runtime.quoteSwap(amount)
+      expect(quote).toBe(quoteEthForUsdcMicro(amount, INITIAL_PRACTICE_POOL))
+      expect(await runtime.readPool()).toEqual(INITIAL_PRACTICE_POOL)
+      expect(runtime.hasActivePreview()).toBe(false)
+      expect(await runtime.signActivePreview("user")).toBeNull()
+
+      const first = await runtime.previewSwap(amount, false)
+      // A failed quote must leave the selected preview untouched.
+      await expect(runtime.quoteSwap(parseEthToWei("2")!)).rejects.toBeDefined()
+      const settlement = await runtime.signActivePreview("user")
+      expect(settlement?.preview).toBe(first)
+      const next = await runtime.previewSwap(amount, false)
+      expect(next.expectedOutUsdcMicro).toBe(quoteEthForUsdcMicro(amount, settlement!.executed.nextPool))
+      expect(next.expectedOutUsdcMicro).toBeLessThan(quote)
+      expect(next.receipt.receiptId).not.toBe(first.receipt.receiptId)
     } finally {
       await runtime.dispose()
     }

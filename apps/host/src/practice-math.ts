@@ -77,7 +77,10 @@ export function formatMicroToUsdc(micro: bigint): string {
 }
 
 /** Constant-product AMM quote (0.05% fee = 9995/10000) in integer base units. */
-export function quoteEthForUsdcMicro(amountInWei: bigint, pool: PracticePoolState): bigint {
+export function quoteEthForUsdcMicro(
+  amountInWei: bigint,
+  pool: Pick<PracticePoolState, "ethReserveWei" | "usdcReserveMicro">,
+): bigint {
   if (amountInWei <= 0n || pool.ethReserveWei <= 0n || pool.usdcReserveMicro <= 0n) return 0n
   const amountInWithFee = amountInWei * 9995n
   const numerator = amountInWithFee * pool.usdcReserveMicro

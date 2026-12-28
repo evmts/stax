@@ -62,6 +62,16 @@ In the host, completing an approval clears only the preview you approved.
 If you open a new preview while execution is pending, it stays available for
 review and requires its own approval.
 
+The browser loads embedded frames, agent replies and composer sheets together
+after the first interaction or when idle. A cold command shows a loading
+message until those controls are ready. You can dismiss a pending sheet with
+Escape. If the browser cannot load the controls, reload the page before trying
+again. Server rendering includes the full controls on the first render.
+
+After the release check succeeds, background startup requests a read-only quote
+from the local swap router for the opening amount. It never signs or commits a
+swap. Each preview reads current reserves and runs a fresh simulation.
+
 ### Optional Chromium benchmarks
 
 The frontend benchmark and the scripts under `tests/e2e/` require Playwright and its Chromium browser. After building the host and site, install those tools separately or point `PLAYWRIGHT_MODULE` at an existing Playwright module. These commands use a temporary tool directory and leave the workspace dependencies unchanged.

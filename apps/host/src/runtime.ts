@@ -22,6 +22,7 @@ import {
   executePracticeSwap,
   mintLocalTestnetEth,
   readPracticePool,
+  readPracticeQuote,
   resetLocalTestnet,
   runArbitraryTxSimulation,
   runPracticeSwapPreview,
@@ -72,6 +73,8 @@ export interface LazyHostRuntime {
     readonly preview: RealSwapPreview
   } | null>
   readonly hasActivePreview: () => boolean
+  /** Read-only local router quote. Never replaces the preview awaiting approval. */
+  readonly quoteSwap: (amountWei: bigint) => Promise<bigint>
   /** Pool reserves, USDC balance, and nonce as the chain holds them now. */
   readonly readPool: () => Promise<PracticePoolState>
   readonly mintFaucet: () => Promise<LocalTestnetMutationResult>
@@ -217,6 +220,9 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
       return { executed, isTip: current.isTip, preview: current.preview }
     },
     hasActivePreview: () => activePreview !== null,
+    async quoteSwap(amountWei) {
+      return runHost(readPracticeQuote(amountWei))
+    },
     async readPool() {
       return runHost(readPracticePool())
     },

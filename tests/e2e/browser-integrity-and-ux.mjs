@@ -46,6 +46,8 @@ assert.ok(entryMatch?.[1], "sealed index.html must contain module entry script")
 assert.ok(cssMatch?.[1], "sealed index.html must contain stylesheet link")
 const entryPath = entryMatch[1]
 const cssPath = cssMatch[1]
+const viewsPath = /"(\/assets\/interactive-view-[^"]+\.js)":"sha384-/.exec(builtHtml)?.[1]
+assert.ok(viewsPath, "the deferred controls must be pinned by the integrity import map")
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -250,6 +252,69 @@ try {
     },
   )
 
+  await runScenario(
+    "Cold commands stay cancellable and Network retains focus while deferred controls load",
+    async () => {},
+    async ({ page, url }) => {
+      const chunk = Promise.withResolvers()
+      await page.route(url + viewsPath, async (route) => {
+        await chunk.promise
+        await route.continue()
+      })
+      try {
+        await page.goto(url, { waitUntil: "domcontentloaded" })
+        const composer = page.locator('input[name="composer"]')
+        await composer.fill("/refuse")
+        await page.keyboard.press("Enter")
+        await page.locator('[role="dialog"] [role="status"]').waitFor({ timeout: 5000 })
+        assert.equal(await page.locator(".stax-wallet-drawer, [data-approve-tx]").count(), 0)
+        await page.keyboard.press("Escape")
+        await page.getByText("Refused. Nothing changed.").waitFor()
+
+        await composer.fill("/testnet")
+        await page.keyboard.press("Enter")
+        const cancel = page.locator(".stax-network-sheet button")
+        await cancel.waitFor({ timeout: 5000 })
+        for (const key of ["Tab", "Shift+Tab"]) {
+          await page.keyboard.press(key)
+          assert.ok(await cancel.evaluate(node => node === document.activeElement))
+        }
+        await page.keyboard.press("Escape")
+        const chip = page.locator("[data-wallet-chip]")
+        assert.ok(await chip.evaluate(node => node === document.activeElement))
+        await page.keyboard.press("Enter")
+        await cancel.waitFor({ timeout: 5000 })
+      } finally {
+        chunk.resolve()
+      }
+      const testnet = page.locator('[data-select-network="local-testnet"]')
+      await testnet.waitFor({ timeout: 5000 })
+      assert.ok(await testnet.evaluate(node => node === document.activeElement))
+      await page.keyboard.press("Escape")
+      assert.equal(await page.locator('[role="dialog"]').count(), 0, "loading must not replay a dismissed preview")
+    },
+  )
+
+  await runScenario(
+    "A modified deferred chunk cannot render or authorize an approval",
+    async (file) => {
+      await appendFile(file(viewsPath), "\n;globalThis.__staxControlsTampered = true;\n")
+    },
+    async ({ page, url }) => {
+      await page.goto(url, { waitUntil: "domcontentloaded" })
+      await page.locator('input[name="composer"]').fill("/refuse")
+      await page.keyboard.press("Enter")
+      const failure = page.locator('[role="dialog"] [role="alert"]')
+      await failure.waitFor({ timeout: 5000 })
+      await page.keyboard.press("Control+Enter")
+      assert.equal(await page.evaluate(() => globalThis.__staxControlsTampered === true), false)
+      assert.equal(await page.locator(".stax-wallet-drawer, [data-approve-tx]").count(), 0)
+      assert.match(await failure.innerText(), /Reload the page/)
+      await page.getByRole("button", { name: "Cancel" }).click()
+      await page.getByText("Refused. Nothing changed.").waitFor()
+    },
+  )
+
   // 5. Full JIT Custom Swap Flow: Ask to Swap -> Install vs Build Custom -> Swap -> Save & Name -> Make Shareable -> Deep-Link Verify & Tamper Fail-Closed
   await runScenario(
     "Full JIT swap builder, real StaxNode swap, local save/name, SHA-384 share link verification, zero-remount Expand, risky refuse, and Creator BYOA",
@@ -397,8 +462,12 @@ try {
       assert.match(shareUrl, /#app=wills-swap&slippage=100&amount=0\.25&integrity=sha384-/)
       if (shotDir) await page.screenshot({ path: join(shotDir, "v4-jit-shareable.png") })
 
-      await page.locator("[data-copy-share-link]").click()
-      assert.equal(await page.locator("[data-copy-share-link]").innerText(), "Copied")
+      // The host acknowledges the click only after Chromium accepts the clipboard write.
+      await context.grantPermissions(["clipboard-write"], { origin: url })
+      const copyLink = page.locator("[data-copy-share-link]")
+      await copyLink.click()
+      await copyLink.filter({ hasText: "Copied" }).waitFor({ timeout: 5000 })
+      assert.equal(await copyLink.innerText(), "Copied")
 
       // True Zero-Remount Expand (verify EXACT DOM node identity elBefore === elAfter!)
       await page.evaluate(() => {

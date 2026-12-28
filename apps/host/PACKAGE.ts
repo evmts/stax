@@ -33,7 +33,7 @@ export const units = [
   unit({
     id: "@stax/host/view",
     owner: "app-shell",
-    owns: ["src/view.ts", "src/simulator-view.ts", "src/theme.css"],
+    owns: ["src/view.ts", "src/shell.ts", "src/sheet.ts", "src/browser-view.ts", "src/interactive-view.ts", "src/simulator-view.ts", "src/theme.css"],
     deps: ["@stax/host/model"],
     tier: "opus",
   }),

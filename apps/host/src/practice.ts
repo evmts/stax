@@ -107,6 +107,9 @@ function encodeTipCalldata(recipient: EthAddress, amountInWei: bigint): HexStrin
   ]).calldata
 }
 
+// The lazy runtime can initialize locale data once for every preview.
+const blockAndGasFormatter = new Intl.NumberFormat("en-US")
+
 function formatWallClock(ms: number): string {
   const d = new Date(ms)
   const hh = String(d.getHours()).padStart(2, "0")
@@ -121,6 +124,32 @@ function nodeError<A, R>(effect: Effect.Effect<A, { readonly reason: string }, R
   return effect.pipe(Effect.mapError((e) => ({ message: e.reason })))
 }
 
+/** Read the local router's output without creating a receipt or committing a transaction. */
+export function readPracticeQuote(amountWei: bigint): Effect.Effect<bigint, PracticeError, HostServices> {
+  return Effect.gen(function* () {
+    const node = yield* StaxNode
+    if (node.mode !== "trusted_local" || amountWei <= 0n) {
+      return yield* Effect.fail({ message: "A practice quote requires a positive amount on the local testnet." })
+    }
+    const wallet = yield* WalletService
+    const account = yield* wallet.getAccount()
+    const result = yield* nodeError(
+      node.call({
+        from: account,
+        to: PRACTICE_SWAP_CONTRACT,
+        valueWei: amountWei,
+        gasLimit: 185_000n,
+        // This eth_call asks for a quote. Preview calculates the actual slippage floor.
+        data: encodeSwapCalldata(account, amountWei, 0n),
+      }),
+    )
+    if (result.status !== "success" || result.output.length !== 66) {
+      return yield* Effect.fail({ message: "Could not quote the local swap." })
+    }
+    return BigInt(result.output)
+  })
+}
+
 /** Reads the pool reserves, the account's USDC balance, and its nonce from real chain state. */
 export function readPracticePool(): Effect.Effect<PracticePoolState, PracticeError, HostServices> {
   return Effect.gen(function* () {
@@ -131,7 +160,7 @@ export function readPracticePool(): Effect.Effect<PracticePoolState, PracticeErr
   })
 }
 
-function readPoolState(node: StaxNodeShape, account: EthAddress): Effect.Effect<PracticePoolState, PracticeError> {
+function readPoolReserves(node: StaxNodeShape) {
   return Effect.gen(function* () {
     const reserveWeth = yield* nodeError(
       node.getStorageAt(BASE_ETH_USDC_POOL, padUint256Hex(DEV_POOL_RESERVE_WETH_SLOT)),
@@ -139,6 +168,13 @@ function readPoolState(node: StaxNodeShape, account: EthAddress): Effect.Effect<
     const reserveUsdc = yield* nodeError(
       node.getStorageAt(BASE_ETH_USDC_POOL, padUint256Hex(DEV_POOL_RESERVE_USDC_SLOT)),
     )
+    return { ethReserveWei: BigInt(reserveWeth), usdcReserveMicro: BigInt(reserveUsdc) }
+  })
+}
+
+function readPoolState(node: StaxNodeShape, account: EthAddress): Effect.Effect<PracticePoolState, PracticeError> {
+  return Effect.gen(function* () {
+    const reserves = yield* readPoolReserves(node)
     const balanceCall = yield* nodeError(
       node.call({
         to: BASE_USDC_ADDRESS,
@@ -150,8 +186,7 @@ function readPoolState(node: StaxNodeShape, account: EthAddress): Effect.Effect<
     }
     const snapshot = yield* nodeError(node.getAccount(account))
     return {
-      ethReserveWei: BigInt(reserveWeth),
-      usdcReserveMicro: BigInt(reserveUsdc),
+      ...reserves,
       userUsdcMicro: BigInt(balanceCall.output),
       nonce: snapshot.nonce,
     }
@@ -242,7 +277,6 @@ export function runPracticeSwapPreview(
     const wallet = yield* WalletService
     const account = yield* wallet.getAccount()
     const snapshot = yield* nodeError(node.getAccount(account))
-    const pool = yield* readPoolState(node, account)
     const effectiveBalance = options?.overrides?.fromBalanceWei ?? snapshot.balanceWei
     const effectiveValue = options?.overrides?.valueWei ?? amountInWei
     if (effectiveValue > effectiveBalance && !options?.overrides) {
@@ -252,7 +286,9 @@ export function runPracticeSwapPreview(
     }
 
     const isSwap = targetContract.toLowerCase() === PRACTICE_SWAP_CONTRACT.toLowerCase()
-    const quotedOutUsdcMicro = isSwap ? quoteEthForUsdcMicro(effectiveValue, pool) : 0n
+    const quotedOutUsdcMicro = isSwap
+      ? quoteEthForUsdcMicro(effectiveValue, yield* readPoolReserves(node))
+      : 0n
     const slippageBps = BigInt(options?.slippageBps ?? 50)
     const minOutMicro = (quotedOutUsdcMicro * (10_000n - slippageBps)) / 10_000n
     const now = Date.now()
@@ -312,8 +348,8 @@ export function runPracticeSwapPreview(
       expectedOutUsdcMicro,
       ethDisplay: formatPreviewEth(effectiveValue),
       usdcDisplay: formatMicroToUsdc(expectedOutUsdcMicro),
-      gasUsedDisplay: receipt.gasUsed.toLocaleString("en-US"),
-      blockNumberDisplay: outcome.executionBlockNumber.toLocaleString("en-US"),
+      gasUsedDisplay: blockAndGasFormatter.format(receipt.gasUsed),
+      blockNumberDisplay: blockAndGasFormatter.format(outcome.executionBlockNumber),
       simulatedAtTime: formatWallClock(receipt.simulatedAtMs),
     }
   })
@@ -351,7 +387,7 @@ export function runArbitraryTxSimulation(input: {
       const byName = (k: string) => dec.params.find((p) => p.name.endsWith(k))?.value
       const curAmt = byName("amountIn")
       if (curAmt && BigInt(curAmt) !== input.valueWei) {
-        const pool = yield* readPoolState(node, account)
+        const pool = yield* readPoolReserves(node)
         const quotedOut = quoteEthForUsdcMicro(input.valueWei, pool)
         const minOut = (quotedOut * 9950n) / 10_000n
         effectiveCalldata = encodeUniswapV3ExactInputSingle({

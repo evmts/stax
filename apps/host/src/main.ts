@@ -12,7 +12,8 @@ import {
 } from "./model.ts"
 import { PRACTICE_ACCOUNT, parseEthToWei } from "./practice-math.ts"
 import type { LazyHostRuntime } from "./runtime.ts"
-import { StaxHostComponent, registerSimulatorViews } from "./view.ts"
+import { makeBrowserViews } from "./browser-view.ts"
+import { makeHostComponent } from "./shell.ts"
 
 const SAVED_APPS_STORAGE_KEY = "stax.savedApps.v1"
 const QUICK_PRESETS = ["0.05", "0.1", "0.25"] as const
@@ -215,27 +216,10 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   let runtimeModulePromise: Promise<typeof import("./runtime.ts")> | null = null
   let runtimePromise: Promise<LazyHostRuntime> | null = null
   let resolvedRuntime: LazyHostRuntime | null = null
-  let simViewPromise: Promise<void> | null = null
-
-  const ensureSimulatorView = (): Promise<void> => {
-    if (!simViewPromise) {
-      simViewPromise = import("./simulator-view.ts")
-        .then((mod) => {
-          registerSimulatorViews({
-            renderTraceInspectorPro: mod.renderTraceInspectorPro,
-            renderSimulatorFramePro: mod.renderSimulatorFramePro,
-          })
-          mountedSend?.(HostMsg.SimulatorViewLoaded())
-        })
-        .catch(() => {
-          simViewPromise = null
-        })
-    }
-    return simViewPromise
-  }
+  const views = makeBrowserViews()
 
   const prefetchRuntimeChunk = (): Promise<typeof import("./runtime.ts")> => {
-    void ensureSimulatorView()
+    void views.prefetch()
     if (!runtimeModulePromise) {
       runtimeModulePromise = import("./runtime.ts")
       void runtimeModulePromise.catch(() => {
@@ -247,21 +231,28 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   const getRuntime = (): Promise<LazyHostRuntime> => {
     if (!runtimePromise) {
-      runtimePromise = Promise.all([prefetchRuntimeChunk(), ensureSimulatorView()]).then(
-        async ([mod]) => {
-          const rt = await mod.createLazyHostRuntime(origin)
-          resolvedRuntime = rt
-          return rt
-        },
-      )
+      runtimePromise = prefetchRuntimeChunk().then(async (mod) => {
+        const rt = await mod.createLazyHostRuntime(origin)
+        resolvedRuntime = rt
+        return rt
+      })
       void runtimePromise.catch(() => {
         runtimePromise = null
       })
     } else {
       // A previously failed view import can retry even if the runtime is ready.
-      void ensureSimulatorView()
+      void views.prefetch()
     }
     return runtimePromise
+  }
+
+  // Exercise the local swap route with a read-only quote after release verification.
+  // A cold user command takes priority. Never reuse the quote for an approval.
+  let releaseVerified = false
+  const warmLocalChain = () => {
+    if (!releaseVerified || runtimePromise) return
+    const amount = parseEthToWei(seed.swapAmountEth)
+    if (amount) void getRuntime().then((rt) => rt.quoteSwap(amount)).catch(() => {})
   }
 
   const warmRuntime = () => {
@@ -269,11 +260,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       .then(() => {
         if (runtimePromise) return
         if (typeof window !== "undefined") {
-          requestAnimationFrame(() => {
-            setTimeout(() => void getRuntime().catch(() => {}), 0)
-          })
+          requestAnimationFrame(() => setTimeout(warmLocalChain, 0))
         } else {
-          void getRuntime().catch(() => {})
+          warmLocalChain()
         }
       })
       .catch(() => {})
@@ -865,7 +854,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   const mounted = await Effect.runPromise(
     Scope.provide(uiScope)(
-      BrowserHost.mountEffect(StaxHostComponent, seed, rootElement, { onEmit: handleEvent }),
+      BrowserHost.mountEffect(makeHostComponent(views), seed, rootElement, { onEmit: handleEvent }),
     ),
   )
   mountedSend = (msg) => mounted.send(msg)
@@ -976,9 +965,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     if (window.location.hash.includes("app=")) {
       void getRuntime().catch(() => {})
     } else {
-      idleTimer = setTimeout(() => {
-        void getRuntime().catch(() => {})
-      }, 1050)
+      idleTimer = setTimeout(warmLocalChain, 1050)
     }
   }
 
@@ -1340,6 +1327,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   // Verify sealed host release FIRST, then connect live 2-way agent bridge (if present) and verify any share link
   void verifyHostBundleRelease((msg) => mounted.send(msg), seed.addressBar).then(({ ok, bridgeHeader }) => {
     if (ok) {
+      releaseVerified = true
       openFromShareHash()
       if (bridgeHeader) {
         void connectLiveAgentBridge()

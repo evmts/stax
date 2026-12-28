@@ -1,11 +1,33 @@
 import { describe, expect, it } from "bun:test"
+import { HtmlServer } from "@effect/ui/html"
+import { Effect } from "effect"
+import { makeBrowserViews } from "./browser-view.ts"
 import { sanitizeAppSlug } from "./jit-helpers.ts"
 import { checkAgentResponse, copyText, isNativeEnterTarget, singlePendingAction } from "./main.ts"
 import { HostMsg, initialHostModel, updateHostModel } from "./model.ts"
 import { formatPreviewEth, formatWeiToEth, parseEthToWei, simulationAmounts } from "./practice-math.ts"
+import { makeHostComponent } from "./shell.ts"
 import { renderHostModelToHtml } from "./view.ts"
 
 describe("host controls", () => {
+  it("renders full server views while a cold browser shell waits for its own controls", async () => {
+    const model = updateHostModel(initialHostModel(), HostMsg.ExecuteSlashCommand({ command: "/connect" }))
+    const views = makeBrowserViews()
+    const browser = makeHostComponent(views)
+    const render = async () => (await Effect.runPromise(HtmlServer.renderToHtml(browser, model))).html
+    const cold = await render()
+    expect(cold).toContain("Loading Connect your agent")
+    expect(cold).not.toContain("data-mcp-command")
+
+    const server = await renderHostModelToHtml(model)
+    expect(server).toContain("data-mcp-command")
+    expect(await render()).toBe(cold)
+    const prefetch = views.prefetch()
+    expect(views.prefetch()).toBe(prefetch)
+    await prefetch
+    expect(await render()).toBe(server)
+  })
+
   it("keeps the network sheet available above a maximized frame and makes the background inert", async () => {
     const model = { ...initialHostModel(), mode: "creator" as const, toastMessage: "Saved", maximizedFrameId: "frame" }
     const open = updateHostModel(model, HostMsg.OpenNetworkSheet())
