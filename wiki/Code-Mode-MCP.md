@@ -14,7 +14,7 @@ The MCP server is the primary way any coding agent (Claude Code, Codex, Antigrav
 ## 1. Transport & Zero-Friction UX
 
 - **Hosted:** `https://stack.tevm.sh/mcp` (Streamable HTTP JSON-RPC 2.0, MCP protocol `2025-11-25`, single-use `smotc_` -> 8-hour scoped Bearer token redemption; paid prepaid via Base `StaxBillingVault` for active sandbox compute).
-- **Local:** `bunx stax mcp` (stdio JSON-RPC 2.0) or `http://127.0.0.1:47474/mcp` (Electrobun local host, free forever).
+- **Local:** `bun --cwd /path/to/stax packages/mcp/src/stdio.ts` (stdio JSON-RPC 2.0, from a checkout) or `http://127.0.0.1:47474/mcp` (Electrobun local host, free forever).
 - **Bring Your Own Agent (BYOA):** Zero built-in browser agent lock-in. Connect any MCP-capable agent with one URL or command.
 
 ## 2. Single-Tool Code-Mode Architecture (`run`)

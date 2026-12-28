@@ -623,7 +623,7 @@ Five cards. Each embeds at column width and maximizes by 3.3.
 ┌───────────────────────────────────────────────────────────────┐
 │ Connect your agent                                  Maximize  │
 │ https://stack.tevm.sh/mcp                              [Copy] │
-│ stax mcp                                                Copy  │
+│ bun --cwd /path/to/stax packages/mcp/src/stdio.ts       Copy  │
 └───────────────────────────────────────────────────────────────┘
 ```
 
