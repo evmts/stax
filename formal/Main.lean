@@ -11,6 +11,10 @@ open StaxFormal.McpAuth
     Reads newline-delimited, tab-separated commands from stdin and emits
     one deterministic output line per input line.
 
+    A wallet command whose numeric field is malformed, or whose record has the wrong number
+    of fields, emits `err:malformedInput` and leaves the state unchanged. A field that its own
+    validity flag marks invalid is not checked, because no verdict depends on its value.
+
     Invocation:
       stax-oracle [batch | integrity | capability | vault | router | sync | auth | wallet]
 -/
@@ -274,6 +278,51 @@ private def parseWalletTx (s : String) : StaxFormal.Wallet.TxRequest :=
     simBlockHash := optNatAt xs 7
     digest := natAt xs 8
     txDigest := natAt xs 9 }
+
+/-- The field does not parse as a natural number. -/
+private def malformedNat (s : String) : Bool :=
+  s.toNat?.isNone
+
+/-- The field is neither an omitted value (`none` or empty) nor a natural number. -/
+private def malformedOptNat (s : String) : Bool :=
+  s != "none" && !s.isEmpty && malformedNat s
+
+/-- A record is malformed when it does not have exactly `size` fields, when a `required` index is
+    not numeric, or when a `gated` pair `(flag, index)` has its flag set and is not numeric. -/
+private def malformedRecord (size : Nat) (required : List Nat) (gated : List (Nat × Nat))
+    (s : String) : Bool :=
+  let xs := s.splitOn ","
+  xs.length != size || required.any (fun i => malformedNat (strAt xs i)) ||
+    gated.any (fun (flag, i) => boolAt xs flag && malformedNat (strAt xs i))
+
+private def malformedWalletEnvelope (s : String) : Bool :=
+  malformedRecord 10 [0, 7, 8, 9] [(4, 1), (3, 6)] s
+
+private def malformedWalletReceipt (s : String) : Bool :=
+  s != "none" && malformedRecord 17 [0, 9, 16] [(6, 7), (6, 8), (6, 14), (11, 13)] s
+
+private def malformedWalletClaim (s : String) : Bool :=
+  malformedRecord 5 [0, 1, 2] [(3, 4)] s
+
+private def malformedWalletTx (s : String) : Bool :=
+  let xs := s.splitOn ","
+  malformedRecord 10 [0, 8, 9] [(3, 1)] s ||
+    (boolAt xs 4 && malformedOptNat (strAt xs 6)) || malformedOptNat (strAt xs 7)
+
+/-- `raw` is not checked because it is refused for every payload. -/
+private def malformedWallet (args : List String) : Bool :=
+  match args with
+  | ["reset", acctS, _] => malformedNat acctS
+  | ["approve", _, nowValidS, nowS, envS, rcptS] =>
+    (nowValidS == "1" && malformedNat nowS) || malformedWalletEnvelope envS ||
+      malformedWalletReceipt rcptS
+  | ["sign", _, nowValidS, nowS, envS, claimS, rcptS] =>
+    (nowValidS == "1" && malformedNat nowS) || malformedWalletEnvelope envS ||
+      malformedWalletClaim claimS || malformedWalletReceipt rcptS
+  | ["direct", _, nowValidS, nowS, txS, rcptS] =>
+    (nowValidS == "1" && malformedNat nowS) || malformedWalletTx txS ||
+      malformedWalletReceipt rcptS
+  | _ => false
 
 -- ---------------------------------------------------------------------------
 -- Unified Batch Execution State
@@ -543,6 +592,7 @@ private def stepBatch (st : BatchState) (parts : List String) : BatchState × St
     let (a', out) := handleAuth st.auth rest
     ({ st with auth := a' }, out)
   | "wallet" :: rest =>
+    if malformedWallet rest then (st, "err:malformedInput") else
     let (w', out) := handleWallet st.wallet rest
     ({ st with wallet := w' }, out)
   | _ => (st, "err:unknownDomain")
@@ -560,6 +610,27 @@ private def runLines (defaultDomain : Option String) (lines : List String) : Lis
       let (st', out) := stepBatch st parts
       go st' rest (out :: acc)
   go initialBatchState lines []
+
+-- Wallet oracle regression checks, evaluated at build time.
+private def guardReceipt : String := "7,1,local_fork_lazy,T1,0,1,1,500,400,9,1,1,1,11,8453,1,13"
+
+-- Malformed digests are rejected instead of both becoming 0, and no approval is recorded.
+#guard runLines (some "wallet")
+    ["approve\tuser\t1\t100\t1,8453,1,1,1,1,300,9,x,13\t7,1,local_fork_lazy,T1,0,1,1,500,400,9,1,1,1,y,8453,1,13",
+     s!"approve\tuser\t1\t100\t1,8453,1,1,1,1,300,9,11,13\t{guardReceipt}"]
+  == ["err:malformedInput", "ok\t1\t300\t1"]
+
+-- A malformed optional expiry is rejected, and an omitted one is still accepted.
+#guard runLines (some "wallet")
+    [s!"direct\tuser\t1\t100\t1,8453,1,1,1,1,x,9,11,13\t{guardReceipt}",
+     s!"direct\tuser\t1\t100\t1,8453,1,1,1,1,none,9,11,13\t{guardReceipt}"]
+  == ["err:malformedInput", "ok"]
+
+-- A truncated record is rejected. A value flagged invalid keeps its typed refusal.
+#guard runLines (some "wallet")
+    [s!"approve\tuser\t1\t100\t1,8453,1,1,1,1,300,9,11\t{guardReceipt}",
+     s!"approve\tuser\t1\t100\t1,8453,1,0,1,1,x,9,11,13\t{guardReceipt}"]
+  == ["err:malformedInput", "err:approvalExpired"]
 
 def main (args : List String) : IO Unit := do
   let stdin ← IO.getStdin
