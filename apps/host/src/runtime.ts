@@ -213,7 +213,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
       const current = activePreview
       if (!current) return null
       const executed = await runHost(executePracticeSwap(current.preview, trigger))
-      activePreview = null
+      if (activePreview === current) activePreview = null
       return { executed, isTip: current.isTip, preview: current.preview }
     },
     hasActivePreview: () => activePreview !== null,

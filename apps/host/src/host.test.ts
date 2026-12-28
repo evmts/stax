@@ -1,4 +1,4 @@
-import { describe, expect, it, mock } from "bun:test"
+import { describe, expect, it, mock, spyOn } from "bun:test"
 import { Effect } from "effect"
 import type { IntegrityHash } from "@stax/core"
 import { ExecutionEngineLocal } from "@stax/node/engine-local"
@@ -290,6 +290,43 @@ describe("@stax/host calm chat-first Ethereum host", () => {
       expect(swap?.preview.tx.to).toBe(PRACTICE_SWAP_CONTRACT)
       expect(swap?.preview.expectedOutUsdcMicro).toBeGreaterThan(0n)
     } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("keeps a newer preview active when an earlier approval finishes", async () => {
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const practice = await import("./practice.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    const execute = practice.executePracticeSwap
+    const committed = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    // Hold the real execution result until the user has opened another preview.
+    const pending = spyOn(practice, "executePracticeSwap").mockImplementationOnce((preview, trigger) =>
+      execute(preview, trigger).pipe(
+        Effect.tap(() => Effect.promise(() => {
+          committed.resolve()
+          return release.promise
+        })),
+      ),
+    )
+    try {
+      const first = await runtime.previewSwap(parseEthToWei("0.01")!, false)
+      const signing = runtime.signActivePreview("user")
+      await Promise.race([committed.promise, signing])
+      await runtime.previewSwap(parseEthToWei("0.02")!, true)
+      release.resolve()
+      expect((await signing)?.preview).toBe(first)
+      expect(runtime.hasActivePreview()).toBe(true)
+      const next = await runtime.resimulateActivePreview()
+      expect(next?.isTip).toBe(true)
+      expect(next?.preview.ethDisplay).toBe("0.02")
+      expect((await runtime.signActivePreview("user"))?.preview).toBe(next?.preview)
+      expect(runtime.hasActivePreview()).toBe(false)
+    } finally {
+      release.resolve()
+      pending.mockRestore()
       await runtime.dispose()
     }
   })
