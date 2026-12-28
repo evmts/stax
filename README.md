@@ -121,6 +121,20 @@ args = ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"]
 
 The JSON form is for Cursor (`.cursor/mcp.json`), Antigravity (`mcp_config.json`) and other clients. For HTTP with the host UI and the two-way chat bridge, run `bun run dev:host` and use `http://127.0.0.1:4177/api/mcp`. The hosted endpoint at `stack.tevm.sh` is planned and not live. No Stax package is published to npm yet. Do not run `bunx stax`, because the npm package named `stax` is unrelated to this project.
 
+## Checking the edge Worker
+
+Use `GET /health` for liveness. Check for HTTP 200, `ok: true`, `service: "StaxEdge"` and the intended environment. The root banner only identifies the gateway. Neither route checks storage, the private sync service or the local MCP host. Both support bodyless HEAD and reject other methods with 405 and `Allow: GET, HEAD`. All responses disable caching.
+
+| Signal | What to check |
+| --- | --- |
+| 404 | Check the probe path and routing. For example, `/healthz` is unknown. |
+| 501 on `/mcp` or `/api/mcp` | Hosted MCP is unimplemented. Use the local transport above. When hosting launches, verify a real MCP initialize exchange before advertising readiness. |
+| 500 or a missing response | Check Worker exceptions and platform error counts. For a received response, find its `X-Request-Id` in the Worker logs. |
+
+The Worker emits a structured `stax.edge.request` event with `request_id`, `method`, `route`, `status` and `duration_ms`. Group counts by route, method and status. Keep IDs out of metric labels. Unknown paths share `unmatched` and uncommon methods share `OTHER`. Handler time can be zero on Workers and excludes transit time. Measure external latency separately. Log delivery depends on the deployment. Missing logs do not establish zero traffic.
+
+Run `bun test infra/src/infra.test.ts` to check the contract offline.
+
 ## Verification, Testing, Safety Audit & Benchmarks
 
 Every number below was measured by one run of the listed command in a 4 vCPU Linux container

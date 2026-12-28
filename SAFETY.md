@@ -14,12 +14,12 @@ The counts in this table are measured by the linter. A wrong count fails CI.
 | --- | --- | ---: |
 | Production files scanned | `files_scanned` | **55** |
 | Files that contain a security boundary operation | `files_with_boundaries` | **32** |
-| Audited `(file, scope)` entries | `entries` | **206** |
-| Boundary operations tracked | `operations` | **859** |
+| Audited `(file, scope)` entries | `entries` | **207** |
+| Boundary operations tracked | `operations` | **860** |
 | Entries with a formal proof `[FV]` | `fv` | **47** |
 | Entries with a fuzzer `[FUZZ]` | `fuzz` | **148** |
-| Entries with a deterministic test `[TEST]` | `test` | **203** |
-| Entries with a written safety argument `[ARG]` | `arg` | **206** |
+| Entries with a deterministic test `[TEST]` | `test` | **204** |
+| Entries with a written safety argument `[ARG]` | `arg` | **207** |
 <!-- SAFETY_AUDIT_STATS_END -->
 
 ## 1. What the linter enforces
@@ -198,6 +198,7 @@ production caller that makes it exploitable today, and each one is a decision fo
 | `contracts/src/StaxDevContracts.sol` | `DevWETH9.deposit` | `entrypoint:1, guard.payable:1` | [FUZZ] `contracts/test/StaxDevContracts.t.sol`; [TEST] `packages/node/src/execution.test.ts`; [TEST] `apps/host/src/host.test.ts` | [ARG] This contract exists only in the genesis of the local development chain and never holds real funds. deposit is payable and only calls _deposit, which credits exactly msg.value to the caller. |
 | `contracts/src/StaxDevContracts.sol` | `DevWETH9.receive` | `entrypoint:1, guard.payable:1` | [FUZZ] `contracts/test/StaxDevContracts.t.sol`; [TEST] `packages/node/src/execution.test.ts`; [TEST] `apps/host/src/host.test.ts` | [ARG] This contract exists only in the genesis of the local development chain and never holds real funds. A plain ETH transfer wraps the value for the sender through _deposit, the same path as deposit, so ETH sent to the contract is never left unaccounted. |
 | `contracts/src/StaxDevContracts.sol` | `DevWETH9.withdraw` | `emit:1, entrypoint:1, ext-call:1, sstore:2` | [FUZZ] `contracts/test/StaxDevContracts.t.sol`; [TEST] `packages/node/src/execution.test.ts`; [TEST] `apps/host/src/host.test.ts` | [ARG] This contract exists only in the genesis of the local development chain and never holds real funds. Paying out before reducing the balance would allow reentrant double withdrawal. withdraw reverts when the caller holds less than wad, writes the reduced balance and supply and emits Withdrawal first, and only then sends the ETH and requires the call to succeed. A reentrant call sees the reduced balance. |
+| `infra/src/worker.ts` | `handleStaxEdgeRequest` | `csprng:1` | [TEST] `infra/src/infra.test.ts` | [ARG] A fresh UUID correlates one response with its completion log. The handler ignores caller-provided IDs. The UUID grants no access and is never used for routing, authentication or authorization. |
 | `infra/src/worker.ts` | `SyncRoom.fetch` | `fetch:1` | [TEST] `infra/src/infra.test.ts` | [ARG] The fetch hit is the Durable Object request handler itself. Appends go through makeInMemorySyncService.append, whose applyFencedEvent rejects stale generations and non-consecutive cursors with HTTP 409, but the handler performs no caller authentication, so any request routed to the object can call /advance-generation or append events. The StaxEdge worker in this file never forwards requests to SYNC_ROOM, so the object is unreachable from the public edge today. |
 | `packages/integrity/src/verifier.ts` | `computeSri` | `digest:1` | [FUZZ] `fuzz/boundary-parsers.fuzz.test.ts`; [TEST] `packages/integrity/src/integrity.test.ts`; [TEST] `scripts/diff-oracle.test.ts` | [ARG] A digest over different bytes than the browser hashes would make every SRI pin meaningless. computeSri UTF-8 encodes strings, hashes a private copy of the exact bytes with WebCrypto SHA-256, SHA-384 or SHA-512 and returns the algorithm-prefixed base64 form, and the tests seal and verify bundles under all three algorithms. |
 | `packages/integrity/src/verifier.ts` | `normalizeCanonicalResourcePath` | `refuse.InvalidResourcePathError:8, throw:8` | [FUZZ] `fuzz/boundary-parsers.fuzz.test.ts`; [TEST] `packages/integrity/src/integrity.test.ts`; [TEST] `scripts/diff-oracle.test.ts` | [ARG] Non-canonical paths could let two manifest keys alias one file or escape the bundle root. The eight InvalidResourcePathError refusals reject empty input, control and null bytes, backslashes, percent-encoded slash, backslash or null, query and fragment characters, double slashes, root or trailing-slash paths, and dot segments. Each segment has its percent-encoded dots decoded before the comparison, so every mix of literal and encoded dots that a URL parser treats as a dot segment is refused, all before any lookup, and the only output is the leading-slash form. |

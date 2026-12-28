@@ -71,11 +71,17 @@ describe("@stax/site Archival Instrument Folio marketing site", () => {
     }
   })
 
-  it("ships valid BYOA MCP commands across all 4 supported clients", () => {
+  it("registers the local stdio server from the Stax checkout for each agent", () => {
     expect(MCP_CLIENTS.map((c) => c.id)).toEqual(["claude", "codex", "antigravity", "cli"])
-    for (const client of MCP_CLIENTS) {
-      expect(client.command.length).toBeGreaterThan(10)
+    for (const id of ["claude", "codex"]) {
+      expect(MCP_CLIENTS.find((c) => c.id === id)?.command).toBe(
+        `${id} mcp add stax -- bun --cwd /path/to/stax packages/mcp/src/stdio.ts`,
+      )
     }
+    const config = MCP_CLIENTS.find((c) => c.id === "antigravity")!.command
+    expect(JSON.parse(config)).toEqual({
+      mcpServers: { stax: { command: "bun", args: ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"] } },
+    })
   })
 
   it("starts the local MCP server from a checkout, never through a package runner", () => {
