@@ -104,7 +104,7 @@ if (!fs.existsSync(factoryJsonPath)) {
   const flowRows = Array.isArray(factoryJson.flows) ? factoryJson.flows : []
   const flowIds = new Set()
   for (const row of flowRows) {
-    if (!row?.id || !row?.path) {
+    if (typeof row?.id !== "string" || !row.id.trim() || typeof row.path !== "string" || !row.path.trim()) {
       problems.push(`invalid flow catalog entry in .smithers/factory.json: ${JSON.stringify(row)}`)
       continue
     }

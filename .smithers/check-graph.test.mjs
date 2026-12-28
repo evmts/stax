@@ -58,6 +58,8 @@ test("loads TypeScript inputs when Node does not strip types by default", () => 
 })
 
 for (const [name, edit, expected] of [
+  ["non-string flow path", (json) => { json.flows[0].path = 123 }, /invalid flow catalog entry/],
+  ["whitespace flow id", (json) => { json.flows[0].id = " " }, /invalid flow catalog entry/],
   ["dispatcher rule", (json) => { json.on[0].description += " changed" }, /on rule .* differs/],
   ["issue transition", (json) => { json.issueTransitions[0].title += " changed" }, /issue transition .* differs/],
   ["flow summary", (json) => { json.flows[0].summary += " changed" }, /flow .* differs/],
