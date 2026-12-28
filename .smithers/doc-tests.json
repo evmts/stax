@@ -1,0 +1,16 @@
+{
+  "README.md": [
+    "packages/mcp/src/stdio.e2e.test.ts",
+    "packages/services/src/sqlite-sync.test.ts",
+    "packages/services/src/sqlite-sync-recovery.test.ts",
+    "infra/src/infra.test.ts"
+  ],
+  "docs/quickstart.md": [
+    "packages/mcp/src/stdio.e2e.test.ts"
+  ],
+  "docs/effect-services.md": [
+    "packages/services/src/services.test.ts",
+    "packages/services/src/sqlite-sync.test.ts",
+    "packages/services/src/sqlite-sync-recovery.test.ts"
+  ]
+}

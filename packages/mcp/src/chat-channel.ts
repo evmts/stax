@@ -82,11 +82,20 @@ export function sanitizeSafeAgentAction(raw: unknown): SafeAgentUiAction | undef
     }
   }
   if (obj.kind === "open_simulator") {
+    // A shortened field describes a different call. Keep the message but omit the whole action.
+    const { to, calldata, valueEth } = obj
+    if (
+      (typeof to === "string" && to.length > 64) ||
+      (typeof calldata === "string" && calldata.length > 16_384) ||
+      (typeof valueEth === "string" && valueEth.length > 32)
+    ) {
+      return undefined
+    }
     return {
       kind: "open_simulator",
-      ...(typeof obj.to === "string" ? { to: obj.to.slice(0, 64) } : {}),
-      ...(typeof obj.calldata === "string" ? { calldata: obj.calldata.slice(0, 16_384) } : {}),
-      ...(typeof obj.valueEth === "string" ? { valueEth: obj.valueEth.slice(0, 32) } : {}),
+      ...(typeof to === "string" ? { to } : {}),
+      ...(typeof calldata === "string" ? { calldata } : {}),
+      ...(typeof valueEth === "string" ? { valueEth } : {}),
     }
   }
   if (obj.kind === "open_testnet") {

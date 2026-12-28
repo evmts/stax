@@ -240,6 +240,8 @@ contract AppEntrypoint {
     ///      - `sha256-`: exact length 51 (`7 + 44`), payload chars 0..42 base64 alphabet (no `=`), char 43 must be `=`.
     ///      - `sha384-`: exact length 71 (`7 + 64`), payload chars 0..63 base64 alphabet, zero `=` padding.
     ///      - `sha512-`: exact length 95 (`7 + 88`), payload chars 0..85 base64 alphabet (no `=`), chars 86..87 must be `==`.
+    ///      The unused low bits of the last data character must be zero (2 bits for `sha256-`, 4 bits for `sha512-`),
+    ///      so each digest has exactly one accepted spelling.
     function _isValidSri(string calldata sri) private pure returns (bool) {
         bytes memory b = bytes(sri);
         uint256 len = b.length;
@@ -275,10 +277,21 @@ contract AppEntrypoint {
         for (uint256 i = 7; i < dataEnd; ++i) {
             if (!_isBase64Char(b[i])) return false;
         }
+        // The loop has checked the alphabet, so the last data character can be decoded.
+        if (len == 51) return _base64Value(b[49]) % 4 == 0;
+        if (len == 95) return _base64Value(b[92]) % 16 == 0;
         return true;
     }
 
     function _isBase64Char(bytes1 c) private pure returns (bool) {
         return (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c == "+" || c == "/";
+    }
+
+    /// @dev Six-bit value of `c`, which must already satisfy `_isBase64Char`.
+    function _base64Value(bytes1 c) private pure returns (uint8) {
+        if (c >= "A" && c <= "Z") return uint8(c) - 65;
+        if (c >= "a" && c <= "z") return uint8(c) - 71;
+        if (c >= "0" && c <= "9") return uint8(c) + 4;
+        return c == "+" ? 62 : 63;
     }
 }

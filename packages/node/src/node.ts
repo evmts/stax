@@ -640,7 +640,9 @@ export function makeStaxNode(config: StaxNodeConfig, engine: ExecutionEngineShap
     })
 
   const simulate: StaxNodeShape["simulate"] = (tx, options) =>
-    Effect.map(runSimulation("simulateTransaction", tx, options), (r) => r.outcome)
+    // Holds the write lock: a write landing mid-simulation would change the state it reads
+    // while its receipt still said `stateOverridden: false`.
+    Effect.map(runSimulation("simulateTransaction", tx, options), (r) => r.outcome).pipe(serialized)
   const simulateReceipt = (tx: TransactionRequest, nowMs?: number) =>
     Effect.map(simulate(tx, nowMs !== undefined ? { nowMs } : undefined), (o) => o.receipt)
 

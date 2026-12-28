@@ -93,6 +93,26 @@ def narrowTier : TrustTier → TrustTier → TrustTier
   | TrustTier.trusted_sandbox, t => t
   | TrustTier.trusted_maintainer, t => t
 
+def trustRank : TrustTier → Nat
+  | .untrusted_contributor => 0
+  | .trusted_sandbox => 1
+  | .trusted_maintainer => 2
+
+/-- Narrowing takes the less privileged of the two tiers, including equal tiers. -/
+theorem narrowTier_rank (parent requested : TrustTier) :
+    trustRank (narrowTier parent requested) = min (trustRank parent) (trustRank requested) := by
+  cases parent <;> cases requested <;> decide
+
+/-- A chain retains a given rank exactly when the original parent and every
+    requested tier meet it. Later requests cannot undo an earlier downgrade. -/
+theorem narrowTier_chain (parent : TrustTier) (requests : List TrustTier) (rank : Nat) :
+    rank ≤ trustRank (requests.foldl narrowTier parent) ↔
+      rank ≤ trustRank parent ∧ ∀ t ∈ requests, rank ≤ trustRank t := by
+  induction requests generalizing parent with
+  | nil => simp
+  | cons head tail ih =>
+    simp only [List.foldl_cons, ih, narrowTier_rank, Nat.le_min, List.forall_mem_cons, and_assoc]
+
 /-- Mint a digest-only single-use OTC record. Trusted tiers require maintainer authority. -/
 def mintOtc
     (s : AuthState)
@@ -508,6 +528,26 @@ theorem delegateToken_bounds_expiry_tenant_and_person_only
         · cases hok
           refine ⟨Nat.le_of_not_gt hnotGt, rfl, ?_⟩
           exact sanitizeScopes_never_contains_person_only _ _
+
+/-- Successful delegation implements the same minimum as the pure tier policy. -/
+theorem delegateToken_child_rank
+    (s s' : AuthState) (parentId childId : String) (reqScopes : List Scope)
+    (reqTier : TrustTier) (reqExp now : Nat) (parent child : SessionToken)
+    (hfind : s.tokens.find? (fun t => t.tokenId == parentId) = some parent)
+    (hok : delegateToken s parentId childId reqScopes reqTier reqExp now = Except.ok (s', child)) :
+    trustRank child.tier = min (trustRank parent.tier) (trustRank reqTier) := by
+  unfold delegateToken at hok
+  simp only [hfind] at hok
+  split at hok
+  · cases hok
+  · split at hok
+    · cases hok
+    · split at hok
+      · cases hok
+      · split at hok
+        · cases hok
+        · cases hok
+          exact narrowTier_rank _ _
 
 /-- Delegating from an `untrusted_contributor` parent NEVER escalates trust tier and NEVER
     grants `cache_write`, `artifact_write`, or `person_only`. -/

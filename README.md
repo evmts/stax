@@ -32,7 +32,7 @@ Stax sits at the **application and framework layer of the Tevm Ethereum stack**:
 - **`apps/site/`** (`@stax/site`) — Archival Instrument Folio marketing site with live Chromium AVIF/WebM specimens, 2x contact sheet, and interactive WebCrypto SHA-384 Tamper Lab.
 - **`apps/desktop/`** (`@stax/desktop`) — Electrobun native host wrapper with loopback-only server, single-instance token auth, OS Keychain wallet isolation, and `stax://` custom scheme integrity verifier.
 - **`infra/`** (`@stax/infra`) — Alchemy-Effect IaC for `stack.tevm.sh` (`StaxEdge` Worker, `SyncRoom` Durable Object, `AppArtifacts` R2 bucket) with private `DeploymentConfig` Effect service isolation.
-- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth`, `Wallet`, `NonVacuity` — 178 theorems with zero `sorry`s, axiom-audited by `formal/AuditAxioms.lean`) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`, `fuzz/lean-oracle.fuzz.test.ts`).
+- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth`, `Wallet`, `ReservationBacking`, `PracticeMath`, `NonVacuity` — 241 theorems with zero `sorry`s, axiom-audited by `formal/AuditAxioms.lean`) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`, `fuzz/lean-oracle.fuzz.test.ts`).
 - **`verify/smt/`** — Fail-closed Z3 SMT-LIB2 suite. Every theorem models production functions whose exact source text is hash-pinned in `model_pins.json`, so source drift fails CI until the model is reviewed.
 - **`fuzz/`** — Seeded model-based and adversarial fuzzers for the wallet, MCP auth, capabilities and broker grants, sync journal, simulator and untrusted-input parsers.
 - **[`SAFETY.md`](./SAFETY.md)** — Zero-drift audit of every security boundary operation, enforced by `scripts/check-safety-audit.py`.
@@ -54,10 +54,37 @@ bun run build:host
 bun run build:site
 bun run dev:host              # Serve sealed host + Simulator Studio v2 + local SSE/MCP bridge on 127.0.0.1:4177
 bun run bench                 # Package latency/throughput/footprint benchmarks
-bun run bench:frontend        # Chromium frontend performance benchmarks
 bun run check:graph
 bun run check:uphill
 ```
+
+In the host, completing an approval clears only the preview you approved.
+If you open a new preview while execution is pending, it stays available for
+review and requires its own approval.
+
+The browser loads embedded frames, agent replies and composer sheets together
+after the first interaction or when idle. A cold command shows a loading
+message until those controls are ready. You can dismiss a pending sheet with
+Escape. If the browser cannot load the controls, reload the page before trying
+again. Server rendering includes the full controls on the first render.
+
+After the release check succeeds, background startup requests a read-only quote
+from the local swap router for the opening amount. It never signs or commits a
+swap. Each preview reads current reserves and runs a fresh simulation.
+
+### Optional Chromium benchmarks
+
+The frontend benchmark and the scripts under `tests/e2e/` require Playwright and its Chromium browser. After building the host and site, install those tools separately or point `PLAYWRIGHT_MODULE` at an existing Playwright module. These commands use a temporary tool directory and leave the workspace dependencies unchanged.
+
+```bash
+tools="$(mktemp -d)"
+npm install --prefix "$tools" playwright
+"$tools/node_modules/.bin/playwright" install chromium
+export PLAYWRIGHT_MODULE="$tools/node_modules/playwright/index.mjs"
+bun run bench:frontend
+```
+
+The interaction budget measures synthetic clicks through a task after the next animation frame. The existing INP fields record this lab estimate. Field INP requires real user interaction data.
 
 ## Use Stax from a Coding Agent
 
@@ -94,6 +121,26 @@ args = ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"]
 
 The JSON form is for Cursor (`.cursor/mcp.json`), Antigravity (`mcp_config.json`) and other clients. For HTTP with the host UI and the two-way chat bridge, run `bun run dev:host` and use `http://127.0.0.1:4177/api/mcp`. The hosted endpoint at `stack.tevm.sh` is planned and not live. No Stax package is published to npm yet. Do not run `bunx stax`, because the npm package named `stax` is unrelated to this project.
 
+The [stdio tests](packages/mcp/src/stdio.e2e.test.ts) start the local server
+and check that it sends outstanding replies before closing. The [SQLite
+tests](packages/services/src/sqlite-sync.test.ts) check that replaying an
+operation cannot apply it twice. The [recovery tests](packages/services/src/sqlite-sync-recovery.test.ts)
+interrupt a write and reopen the database to check the result.
+
+## Checking the edge Worker
+
+Use `GET /health` for liveness. Check for HTTP 200, `ok: true`, `service: "StaxEdge"` and the intended environment. The root banner only identifies the gateway. Neither route checks storage, the private sync service or the local MCP host. Both support bodyless HEAD and reject other methods with 405 and `Allow: GET, HEAD`. All responses disable caching.
+
+| Signal | What to check |
+| --- | --- |
+| 404 | Check the probe path and routing. For example, `/healthz` is unknown. |
+| 501 on `/mcp` or `/api/mcp` | Hosted MCP is unimplemented. Use the local transport above. When hosting launches, verify a real MCP initialize exchange before advertising readiness. |
+| 500 or a missing response | Check Worker exceptions and platform error counts. For a received response, find its `X-Request-Id` in the Worker logs. |
+
+The Worker emits a structured `stax.edge.request` event with `request_id`, `method`, `route`, `status` and `duration_ms`. Group counts by route, method and status. Keep IDs out of metric labels. Unknown paths share `unmatched` and uncommon methods share `OTHER`. Handler time can be zero on Workers and excludes transit time. Measure external latency separately. Log delivery depends on the deployment. Missing logs do not establish zero traffic.
+
+Run `bun test infra/src/infra.test.ts` to check the contract offline.
+
 ## Verification, Testing, Safety Audit & Benchmarks
 
 Every number below was measured by one run of the listed command in a 4 vCPU Linux container
@@ -104,10 +151,10 @@ Every number below was measured by one run of the listed command in a 4 vCPU Lin
 | --- | --- | --- |
 | Unit, integration and regression tests | `bun run test` | 86 tests pass, 0 fail |
 | Foundry unit, fuzz and invariant suites | `bun run test:contracts` | 31 tests pass, 0 fail |
-| Lean 4 proofs | `bun run test:formal` | 8 modules, 178 named theorems, 0 `sorry`, warnings are errors |
-| Lean axiom audit | `lake env lean AuditAxioms.lean` | 483 theorem constants, 0 disallowed axioms |
+| Lean 4 proofs | `bun run test:formal` | 10 modules, 241 named theorems, 0 `sorry`, warnings are errors |
+| Lean axiom audit | `lake env lean AuditAxioms.lean` | 625 theorem constants, 0 disallowed axioms |
 | Lean differential oracle | `bun run test:oracle` | 16,305 randomized wallet, capability and sync transitions plus 3,094 vectors across 6 domains, 0 discrepancies |
-| Z3 SMT suite | `bun run test:smt` | 15 theorems `unsat`, 15 vacuity checks `sat`, 14 production source pins |
+| Z3 SMT suite | `bun run test:smt` | 16 theorems `unsat`, 16 vacuity checks `sat`, 18 production source pins |
 | Safety audit | `bun run check:safety` | 199 audited scopes, 850 boundary operations, 0 drift |
 | Seeded fuzzers | `bun run fuzz` | 121,585 vectors across 7 suites, 0 failures |
 | Parity benchmark | `bun run bench:parity` | 8 targets, 288,072 parity checks, 0 mismatches |

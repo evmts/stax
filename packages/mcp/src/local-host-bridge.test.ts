@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -8,7 +8,7 @@ const ROOT = resolve(import.meta.dir, "../../..")
 // Stands in for the `claude` and `codex` CLIs. The prompt argument selects the behavior, and every start is
 // logged so tests can assert on real process lifetimes. No model provider is contacted.
 const FAKE_CLI = `#!${process.execPath}
-import { appendFileSync, existsSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync } from "node:fs"
 const args = process.argv.slice(2)
 const codex = args[0] === "exec"
 const text = args.at(-1).split("User: ").at(-1)
@@ -16,6 +16,15 @@ const idFlag = codex ? (args[1] === "resume" ? "resume" : "exec") : args.include
 appendFileSync(process.env.FAKE_LOG, JSON.stringify({ pid: process.pid, text, idFlag, id: args[args.indexOf(idFlag) + 1] }) + "\\n")
 const print = (value) => console.log(JSON.stringify(value))
 const delta = (value) => print(codex ? { type: "item.updated", item: { type: "agent_message", text: value } } : { type: "stream_event", event: { type: "content_block_delta", delta: { text: value } } })
+const used = process.env.FAKE_LOG + ".sessions"
+if (idFlag === "--session-id") {
+  const id = args[args.indexOf(idFlag) + 1]
+  if (existsSync(used) && readFileSync(used, "utf8").includes(id)) {
+    console.error("Error: Session ID " + id + " is already in use.")
+    process.exit(1)
+  }
+  appendFileSync(used, id + "\\n")
+}
 if (codex) print({ type: "thread.started", thread_id: "thread-1" })
 if (text.startsWith("stubborn")) process.on("SIGTERM", () => {})
 if (text.startsWith("partial")) delta("half an answer")
@@ -89,18 +98,18 @@ async function startHost(client: "claude" | "codex" = "claude") {
   const status = async () => (await (await fetch(`${base}/status`)).json()) as Snapshot
   await until("host", () => fetch(`${base}/status`).then((r) => r.ok, () => false))
   const { sessionToken } = await status()
-  const post = async (path: string, body: object = {}) => {
+  const post = async (path: string, body: object = {}, expectedStatus = 200) => {
     const res = await fetch(`${base}/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-stax-session": sessionToken },
       body: JSON.stringify(body),
     })
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(expectedStatus)
   }
   const send = (text: string) => post("message", { text })
   const transcript = async () => (await status()).messages.map((m) => `${m.role}: ${m.text}`)
   await post("connect", { client })
-  return { host, temp, starts, post, send, status, transcript, release: () => writeFileSync(latch, "") }
+  return { host, bin, temp, starts, post, send, status, transcript, release: () => writeFileSync(latch, "") }
 }
 
 describe("local host CLI bridge lifecycle", () => {
@@ -192,6 +201,40 @@ describe("local host CLI bridge lifecycle", () => {
       "system: Stopped. 1 queued message was not sent to Claude Code.",
     ])
   }, 15_000)
+
+  it("a rejected connect leaves the running turn and its queue alone", async () => {
+    const h = await startHost()
+    await h.send("hold")
+    await h.send("quick")
+    await until("start", () => h.starts().length === 1)
+    await h.post("connect", { client: "codex" }, 400)
+    h.release()
+    await until("both replies", async () => (await h.transcript()).length === 4)
+    expect((await h.transcript()).slice(2)).toEqual(["agent: reply to hold", "agent: reply to quick"])
+  }, 15_000)
+
+  for (const client of ["cli", "antigravity"]) {
+    it(`refuses the ${client} client when the claude CLI it needs is missing`, async () => {
+      const h = await startHost("codex")
+      await h.post("connect", { client }, 400)
+      await h.send("quick")
+      await until("reply", async () => (await h.transcript()).includes("agent: reply to quick"))
+    }, 15_000)
+  }
+
+  for (const client of ["claude", "codex"] as const) {
+    it(`reports a ${client} CLI that cannot start and keeps serving`, async () => {
+      const h = await startHost(client)
+      rmSync(join(h.bin, client))
+      await h.send("one")
+      await h.send("two")
+      await until("both failures", async () => (await h.transcript()).length === 4)
+      const failures = (await h.transcript()).filter((line) => line.startsWith("system: "))
+      expect(failures).toHaveLength(2)
+      for (const line of failures) expect(line).toContain("bridge interrupted")
+      expect((await h.status()).typing).toBe(false)
+    }, 15_000)
+  }
 
   it("leaves no child and no late reply after Disconnect, even when the CLI ignores SIGTERM", async () => {
     const h = await startHost()

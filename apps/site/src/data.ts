@@ -138,7 +138,7 @@ export const SPECIMENS: ReadonlyArray<SpecimenChapter> = [
     beats: [
       "Expand promotes the exact live DOM frame to full stage with zero remount and restores on Esc.",
       "Run /build to switch into Creator Mode inside the same calm host shell.",
-      "Copy one Code-Mode MCP command for Claude Code, Codex, Antigravity, or local CLI.",
+      "Copy the local MCP setup for Claude Code, Codex, Antigravity, or the CLI.",
     ],
   },
   {
@@ -406,21 +406,24 @@ export const SPEC_LEDGER: ReadonlyArray<SpecLedgerRow> = [
   },
 ]
 
+const staxStdio = { command: "bun", args: ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"] }
+const staxCommand = [staxStdio.command, ...staxStdio.args].join(" ")
+
 export const MCP_CLIENTS: ReadonlyArray<McpClientEntry> = [
   {
     id: "claude",
     label: "Claude Code",
-    command: "claude mcp add stax --transport http https://stack.tevm.sh/api/mcp",
+    command: `claude mcp add stax -- ${staxCommand}`,
   },
   {
     id: "codex",
     label: "Codex",
-    command: "codex mcp add stax --url https://stack.tevm.sh/api/mcp",
+    command: `codex mcp add stax -- ${staxCommand}`,
   },
   {
     id: "antigravity",
     label: "Antigravity",
-    command: "agy mcp add stax https://stack.tevm.sh/api/mcp",
+    command: JSON.stringify({ mcpServers: { stax: staxStdio } }),
   },
   {
     id: "cli",

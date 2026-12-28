@@ -203,6 +203,9 @@ async function runClaudeTurn(turn) {
     buildSystemPrompt(context),
   ]
   if (session.turnCount === 0) {
+    // Claude refuses a session ID that an earlier attempt already used, even one that never replied.
+    if (session.cliSessionStarted) session.cliSessionId = randomUUID()
+    session.cliSessionStarted = true
     args.push("--session-id", session.cliSessionId)
   } else {
     args.push("--resume", session.cliSessionId)
@@ -213,27 +216,27 @@ async function runClaudeTurn(turn) {
   delete env.CLAUDECODE
   delete env.CLAUDE_CODE_ENTRYPOINT
 
-  const proc = Bun.spawn([claudeBin, ...args], {
-    cwd: ROOT,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    env,
-  })
-  turn.proc = proc
-
-  let streamedText = ""
-  let finalResultText = ""
-  let stderrText = ""
-
-  const readStderr = (async () => {
-    const dec = new TextDecoder()
-    for await (const chunk of proc.stderr) {
-      stderrText += dec.decode(chunk, { stream: true })
-    }
-  })()
-
   try {
+    const proc = Bun.spawn([claudeBin, ...args], {
+      cwd: ROOT,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env,
+    })
+    turn.proc = proc
+
+    let streamedText = ""
+    let finalResultText = ""
+    let stderrText = ""
+
+    const readStderr = (async () => {
+      const dec = new TextDecoder()
+      for await (const chunk of proc.stderr) {
+        stderrText += dec.decode(chunk, { stream: true })
+      }
+    })()
+
     const reader = proc.stdout.getReader()
     const dec = new TextDecoder()
     let buffer = ""
@@ -322,24 +325,24 @@ async function runCodexTurn(turn) {
       ? ["exec", "--json", "--skip-git-repo-check", prompt]
       : ["exec", "resume", session.threadId, "--json", prompt]
 
-  const proc = Bun.spawn([codexBin, ...args], {
-    cwd: ROOT,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  })
-  turn.proc = proc
-
-  let fullText = ""
-  let stderrText = ""
-  const readStderr = (async () => {
-    const dec = new TextDecoder()
-    for await (const chunk of proc.stderr) {
-      stderrText += dec.decode(chunk, { stream: true })
-    }
-  })()
-
   try {
+    const proc = Bun.spawn([codexBin, ...args], {
+      cwd: ROOT,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    turn.proc = proc
+
+    let fullText = ""
+    let stderrText = ""
+    const readStderr = (async () => {
+      const dec = new TextDecoder()
+      for await (const chunk of proc.stderr) {
+        stderrText += dec.decode(chunk, { stream: true })
+      }
+    })()
+
     const reader = proc.stdout.getReader()
     const dec = new TextDecoder()
     let buffer = ""
@@ -554,21 +557,26 @@ const server = Bun.serve({
       const client = body.client === "codex" ? "codex" : body.client === "antigravity" ? "antigravity" : body.client === "cli" ? "cli" : "claude"
       const mode = body.mode === "mcp" ? "mcp" : "local-cli"
 
-      cancelTurns()
-
       if (mode === "local-cli") {
-        if (client === "claude" && !claudeBin) {
-          return Response.json({ error: "Claude Code CLI (`claude`) not found on PATH." }, { status: 400 })
-        }
         if (client === "codex" && !codexBin) {
           return Response.json({ error: "Codex CLI (`codex`) not found on PATH." }, { status: 400 })
         }
+        // Every other local client runs through the `claude` CLI.
+        if (client !== "codex" && !claudeBin) {
+          return Response.json({ error: "Claude Code CLI (`claude`) not found on PATH." }, { status: 400 })
+        }
+      }
+      // A rejected connect leaves the running turn and its queue alone.
+      cancelTurns()
+
+      if (mode === "local-cli") {
         const label = client === "codex" ? "Codex" : "Claude Code"
         const cliSessionId = randomUUID()
         activeCliSession = {
           client,
           name: label,
           cliSessionId,
+          cliSessionStarted: false,
           threadId: null,
           turnCount: 0,
         }

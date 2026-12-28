@@ -28,7 +28,9 @@ structure VaultState where
 inductive VaultError where
   | unsupportedAsset
   | zeroAmount
+  | claimWindowTooShort
   | invalidExpiry
+  | claimWindowOverflow
   | reservationAlreadyExists
   | reservationNotFound
   | reservationAlreadyClosed
@@ -106,6 +108,13 @@ def claimFees (s : VaultState) (asset amount : Nat) : Except VaultError VaultSta
       claimable := update1 s.claimable asset (s.claimable asset - amount)
     }
 
+/-- Match the contract's two minimum durations and its checked uint64 window end. -/
+def reservationTimingError (expiry window now : Nat) : Option VaultError :=
+  if window < 300 then some .claimWindowTooShort
+  else if expiry < now + 300 then some .invalidExpiry
+  else if expiry + window ≥ 2^64 then some .claimWindowOverflow
+  else none
+
 /-- Open a bounded per-job reservation moving `maxAmount` from `free` -> `reserved`. -/
 def openReservation
     (s : VaultState)
@@ -115,8 +124,8 @@ def openReservation
     Except.error VaultError.unsupportedAsset
   else if maxAmount == 0 then
     Except.error VaultError.zeroAmount
-  else if expiry ≤ now then
-    Except.error VaultError.invalidExpiry
+  else if let some err := reservationTimingError expiry claimWindowSeconds now then
+    Except.error err
   else
     match s.reservations resId with
     | some _ => Except.error VaultError.reservationAlreadyExists
@@ -314,6 +323,28 @@ theorem claimFees_conserves_three_buckets (s s' : VaultState) (asset amount : Na
         omega
       · intro otherAsset hne
         simp only [totalVaultBalance, update1_other _ _ _ _ hne]
+
+/-- Every accepted reservation meets both minimum durations and fits the contract clock. -/
+theorem openReservation_timing
+    (s s' : VaultState) (resId acct asset maxAmount expiry window now : Nat)
+    (hok : openReservation s resId acct asset maxAmount expiry window now = Except.ok s') :
+    300 ≤ window ∧ now + 300 ≤ expiry ∧ expiry + window < 2^64 := by
+  unfold openReservation at hok
+  split at hok
+  · cases hok
+  split at hok
+  · cases hok
+  split at hok
+  · cases hok
+  rename_i h
+  unfold reservationTimingError at h
+  split at h
+  · exact False.elim (h _ rfl)
+  split at h
+  · exact False.elim (h _ rfl)
+  split at h
+  · exact False.elim (h _ rfl)
+  omega
 
 /-- Opening a bounded reservation strictly conserves all 3 buckets across every asset
     (`free -> reserved`, `claimable` untouched). -/

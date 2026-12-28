@@ -68,13 +68,4 @@ describe("developer guide examples run as written", () => {
     expect(reply.result.isError).toBeUndefined()
     expect(reply.result.content[0]?.text).toContain('"ok":true')
   })
-
-  it("quickstart: names the pinned VibeLang and Effect versions", () => {
-    const manifest = JSON.parse(read("package.json")) as {
-      dependencies: Record<string, string>
-      devDependencies: Record<string, string>
-    }
-    const named = read("docs/quickstart.md").match(/VibeLang \(`([^`]+)`\) and Effect 4 \(`([^`]+)`\)/)
-    expect([named?.[1], named?.[2]]).toEqual([manifest.devDependencies.vibelang, manifest.dependencies.effect])
-  })
 })

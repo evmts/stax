@@ -71,7 +71,10 @@ const server = createServer(async (req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r))
 const url = `http://127.0.0.1:${server.address().port}`
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+})
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" })
   const page = await ctx.newPage()
@@ -159,7 +162,38 @@ try {
   // 8. Full-Bleed Obsidian Darkroom BYOA MCP
   await page.locator("#creator-mcp").scrollIntoViewIfNeeded()
   await page.locator('[data-mcp-idx="1"]').click()
-  assert.match(await page.locator("[data-mcp-cmd]").innerText(), /codex mcp add stax/)
+  const command = page.locator("[data-mcp-cmd]")
+  const copy = page.locator("[data-copy-mcp]")
+  const label = page.locator("[data-copy-mcp-label]")
+  assert.match(await command.innerText(), /codex mcp add stax -- bun --cwd/)
+  // Exercise denial, a delayed write and success without touching the system clipboard.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new DOMException("Denied", "NotAllowedError") } },
+    })
+  })
+  await copy.click()
+  assert.match(await label.innerText(), /Copy failed/)
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise((resolve) => {
+      document.addEventListener("finish-copy", () => resolve(), { once: true })
+    })
+  })
+  await copy.click()
+  assert.match(await label.innerText(), /Copying/)
+  await page.locator('[data-mcp-idx="2"]').click()
+  await page.evaluate(() => document.dispatchEvent(new Event("finish-copy")))
+  assert.equal(await label.innerText(), "Copy MCP config JSON")
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (value) => { document.body.dataset.copied = value }
+  })
+  await copy.click()
+  assert.equal(await label.innerText(), "Copied")
+  const copied = await page.locator("body").getAttribute("data-copied")
+  assert.equal(copied, await command.textContent())
+  assert.deepEqual(JSON.parse(copied).mcpServers.stax.args, ["--cwd", "/path/to/stax", "packages/mcp/src/stdio.ts"])
+  await page.locator('[data-mcp-idx="1"]').click()
   if (shotDir) await page.screenshot({ path: join(shotDir, "site-06-darkroom.png") })
 
   // 9. Contact Sheet (15 plates) + O(1) Filter + Lightbox Loupe

@@ -1,6 +1,6 @@
 # Stax Quickstart
 
-Connect any coding agent to Stax in 60 seconds, scaffold a stock VibeLang and Effect 4 app, run the full verification pyramid, seal Vite SRI integrity digests, and open the verified bundle in Stax Desktop.
+Connect a coding agent to the local Stax server, scaffold a stock VibeLang and Effect 4 app, run the full verification pyramid, seal Vite SRI integrity digests, and open the verified bundle in Stax Desktop.
 
 ```mermaid
 sequenceDiagram
@@ -98,7 +98,13 @@ Clone the workspace and install dependencies with `pnpm`:
 pnpm install
 ```
 
-Stax uses stock VibeLang (`0.0.16`) and Effect 4 (`4.2.1`) with zero custom compiler syntax. Wire your app against universal Effect service ports from `@stax/services` and `@stax/node` so Web (`apps/host`) and Desktop (`apps/desktop`) share 100% of frontend code through pure dependency injection:
+Use the VibeLang and Effect versions pinned in [package.json](../package.json).
+The [stdio integration tests](../packages/mcp/src/stdio.e2e.test.ts) show
+that the local server treats the client as an agent. It refuses operations
+marked `personOnly`. After a malformed message, the client can still send
+another request in the same session.
+
+Wire your app against universal Effect service ports from `@stax/services` and `@stax/node` so Web (`apps/host`) and Desktop (`apps/desktop`) share 100% of frontend code through pure dependency injection:
 
 ```ts
 import { Effect } from "effect"

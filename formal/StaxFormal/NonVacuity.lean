@@ -231,7 +231,7 @@ def vaultEarlyReclaim : Except BillingVault.VaultError Nat := do
   let (_, refunded) ← BillingVault.closeReservation s2 7 false 1300
   pure refunded
 
-theorem vault_early_reclaim_refused : vaultEarlyReclaim.toOption = none := by decide
+theorem vault_early_reclaim_refused : vaultEarlyReclaim = .error .claimWindowStillOpen := by rfl
 
 def vaultLateReclaim : Except BillingVault.VaultError Nat := do
   let s1 ← BillingVault.deposit emptyVault 1 0 100
@@ -241,8 +241,22 @@ def vaultLateReclaim : Except BillingVault.VaultError Nat := do
 
 theorem vault_late_reclaim_refunds_everything : vaultLateReclaim.toOption = some 60 := by decide
 
+/-- Use a funded account so an unrelated balance check cannot mask the result. -/
+def vaultOpening (expiry window : Nat) : Except BillingVault.VaultError Nat := do
+  let funded ← BillingVault.deposit emptyVault 1 0 100
+  let opened ← BillingVault.openReservation funded 7 1 0 60 expiry window 100
+  pure (opened.reserved 1 0)
+
+theorem vault_opening_time_boundaries :
+    vaultOpening 400 299 = .error .claimWindowTooShort ∧
+    vaultOpening 399 300 = .error .invalidExpiry ∧
+    vaultOpening 400 300 = .ok 60 ∧
+    vaultOpening (2^64 - 301) 300 = .ok 60 ∧
+    vaultOpening (2^64 - 300) 300 = .error .claimWindowOverflow := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 theorem vault_unsupported_asset_refused :
-    (BillingVault.deposit emptyVault 1 5 100).toOption.isNone = true := by decide
+    BillingVault.deposit emptyVault 1 5 100 = .error .unsupportedAsset := by rfl
 
 -- ---------------------------------------------------------------------------
 -- Capabilities: personOnly
@@ -255,8 +269,8 @@ theorem capabilities_person_passes :
   decide
 
 theorem capabilities_agent_refused :
-    (Capabilities.authorize walletApproveFlow Capabilities.Trigger.agent).toOption = none := by
-  decide
+    Capabilities.authorize walletApproveFlow Capabilities.Trigger.agent
+      = .error (.personOnlyRejected "wallet/approve") := by rfl
 
 -- ---------------------------------------------------------------------------
 -- SyncJournal: fenced append
@@ -270,12 +284,12 @@ theorem sync_first_append_reachable :
       (fun s => (s.cursor, s.generation, s.events.length))) = some (1, 1, 1) := by decide
 
 theorem sync_cursor_gap_refused :
-    (SyncJournal.appendFrame (SyncJournal.initial "genesis")
-      { firstFrame with cursor := 2 }).toOption.isNone = true := by decide
+    SyncJournal.appendFrame (SyncJournal.initial "genesis") { firstFrame with cursor := 2 }
+      = .error (.nonMonotonicCursor 1 2) := by rfl
 
 theorem sync_stale_generation_refused :
-    (SyncJournal.appendFrame (SyncJournal.initial "genesis")
-      { firstFrame with generation := 0 }).toOption.isNone = true := by decide
+    SyncJournal.appendFrame (SyncJournal.initial "genesis") { firstFrame with generation := 0 }
+      = .error (.staleGeneration 1 0) := by rfl
 
 -- ---------------------------------------------------------------------------
 -- McpAuth: scope sanitization and person:only
@@ -297,20 +311,20 @@ theorem auth_mint_reachable :
       (fun s => s.otcStore.length)) = some 1 := by decide
 
 theorem auth_contributor_cannot_mint_trusted :
-    (McpAuth.mintOtc McpAuth.initial false "digest-1" "issuer" "tenant"
-      McpAuth.TrustTier.trusted_maintainer [McpAuth.Scope.wiki_read] 500).toOption.isNone
-      = true := by decide
+    McpAuth.mintOtc McpAuth.initial false "digest-1" "issuer" "tenant"
+      McpAuth.TrustTier.trusted_maintainer [McpAuth.Scope.wiki_read] 500
+      = .error .notMaintainer := by rfl
 
 theorem auth_person_only_never_authorized :
-    (McpAuth.authorize McpAuth.initial "any-token" McpAuth.Scope.person_only 0).toOption.isNone
-      = true := by decide
+    McpAuth.authorize McpAuth.initial "any-token" McpAuth.Scope.person_only 0
+      = .error .personOnlyDenied := by rfl
 
 -- ---------------------------------------------------------------------------
 -- Integrity: hard-fail resource verification
 -- ---------------------------------------------------------------------------
 
 theorem integrity_unlisted_resource_refused :
-    (Integrity.verifyResource id { appName := "app", manifestDigest := "d", resources := [] }
-      "index.html" "bytes").toOption.isNone = true := by decide
+    ∃ path, Integrity.verifyResource id { appName := "app", manifestDigest := "d", resources := [] }
+      "index.html" "bytes" = .error (.unlistedResource path) := ⟨_, rfl⟩
 
 end StaxFormal.NonVacuity

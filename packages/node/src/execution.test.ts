@@ -603,6 +603,39 @@ describe("@stax/node concurrent state writes", () => {
     expect(chainIdRequests).toBe(2)
     expect(alice.balanceWei).toBe(100n * ONE_ETH)
   })
+
+  it("a write made during a slow simulation does not leak into its receipt", async () => {
+    const { config } = forkConfig()
+    const upstream: UpstreamRpc = {
+      request: (method, params) =>
+        // The sender is read after the simulation has decided whether the fork was edited.
+        method === "eth_getBalance"
+          ? Effect.andThen(Effect.sleep(50), config.upstream!.request(method, params))
+          : config.upstream!.request(method, params),
+    }
+    const { outcome, after } = await runNode(
+      { ...config, upstream },
+      Effect.gen(function* () {
+        const node = yield* StaxNode
+        const [outcome] = yield* Effect.all(
+          [
+            node.simulate(tx({ to: DEV_COUNTER, data: INCREMENT, nonce: 7 }), { nowMs: NOW }),
+            Effect.andThen(
+              Effect.sleep(10),
+              node.setStorageAt(DEV_COUNTER, padUint256Hex(0n), padUint256Hex(900n)),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        )
+        const after = yield* node.simulate(tx({ to: DEV_COUNTER, data: INCREMENT, nonce: 7 }), { nowMs: NOW })
+        return { outcome, after }
+      }),
+    )
+    expect(BigInt(outcome.execution.output)).toBe(42n)
+    expect(outcome.receipt.stateOverridden).toBe(false)
+    expect(BigInt(after.execution.output)).toBe(901n)
+    expect(after.receipt.stateOverridden).toBe(true)
+  })
 })
 
 describe("@stax/node pinned fork execution", () => {

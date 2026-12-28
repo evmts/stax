@@ -378,6 +378,18 @@ def immutableCacheKey (chainId : Nat) (blockHash address : String) : Option Stri
     some (toString chainId ++ ":" ++ blockHash.toLower ++ ":" ++ address.toLower)
   else none
 
+/-- Normalizing the block hash and address preserves the entire lookup decision,
+    including rejection of an invalid block identity. -/
+theorem immutableCacheKey_case_normalized (chainId : Nat) {h₁ h₂ a₁ a₂ : String}
+    (hh : h₁.toLower = h₂.toLower) (ha : a₁.toLower = a₂.toLower) :
+    immutableCacheKey chainId h₁ a₁ = immutableCacheKey chainId h₂ a₂ := by
+  have chars := congrArg String.toList hh
+  simp only [String.toLower, String.toList_map] at chars
+  have valid : validBlockHash h₁ = validBlockHash h₂ := by
+    unfold validBlockHash
+    rw [chars]
+  simp only [immutableCacheKey, valid, hh, ha]
+
 theorem immutableCacheKey_some {chainId : Nat} {blockHash address key : String}
     (h : immutableCacheKey chainId blockHash address = some key) :
     validBlockHash blockHash = true ∧

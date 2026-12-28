@@ -599,7 +599,7 @@ export const HostMsg = UiSchema.TaggedEnum({
   UseWhatsAbiSelectorInEncoder: { signature: Schema.String, selector: Schema.String },
   RequestCopySimText: { value: Schema.String, tag: Schema.String },
   MarkSimCopied: { tag: Schema.String },
-  SimulatorViewLoaded: {},
+  InteractiveViewsChanged: {},
   RequestRunSimulator: {},
   SimulatorTraceReceived: { trace: FullSimulationTraceSchema },
   RequestEncodeAbi: {},
@@ -789,8 +789,6 @@ export function computeLiveSwapQuoteDisplay(model: HostModel): string {
   const out = quoteEthForUsdcMicro(wei, {
     ethReserveWei: BigInt(model.poolEthReserveWeiStr),
     usdcReserveMicro: BigInt(model.poolUsdcReserveMicroStr),
-    userUsdcMicro: BigInt(model.usdcBalanceMicroStr),
-    nonce: model.activity.length,
   })
   return formatMicroToUsdc(out)
 }
@@ -801,8 +799,6 @@ export function computeMinReceivedUsdcDisplay(model: HostModel): string {
   const out = quoteEthForUsdcMicro(wei, {
     ethReserveWei: BigInt(model.poolEthReserveWeiStr),
     usdcReserveMicro: BigInt(model.poolUsdcReserveMicroStr),
-    userUsdcMicro: BigInt(model.usdcBalanceMicroStr),
-    nonce: model.activity.length,
   })
   const minOut = (out * BigInt(10_000 - model.customSlippageBps)) / 10_000n
   return formatMicroToUsdc(minOut)
@@ -1596,7 +1592,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
     }
 
     case "RequestCopyShareLink":
-      return { ...model, customAppShareCopied: true }
+      return { ...model, customAppShareCopied: false }
 
     case "MarkShareCopied":
       return { ...model, customAppShareCopied: true }
@@ -1621,8 +1617,10 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
 
     case "RequestSwapPreview":
     case "RequestSignActivePreview":
-    case "RequestCopyMcp":
       return { ...model, lastPolicyError: "" }
+
+    case "RequestCopyMcp":
+      return { ...model, mcpCopied: false }
 
     case "RequestHostReverify":
       return {
@@ -1996,7 +1994,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
       }
 
     case "RequestCopySimText":
-      return model
+      return { ...model, simulator: { ...model.simulator, copiedTag: "" } }
 
     case "MarkSimCopied":
       return {
@@ -2007,7 +2005,7 @@ export function updateHostModel(model: HostModel, msg: HostMessage): HostModel {
         },
       }
 
-    case "SimulatorViewLoaded":
+    case "InteractiveViewsChanged":
       return { ...model }
 
     case "RequestRunSimulator":

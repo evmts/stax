@@ -22,7 +22,7 @@ flowchart TB
 
 ## 1. Lean 4 Formal Proof Architecture (`formal/StaxFormal/`)
 
-All formal proofs compile under Lean 4.35.0 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (178 named theorems across 8 modules). `formal/AuditAxioms.lean` then walks all 483 theorem constants and fails if any proof depends on an axiom other than `propext`, `Classical.choice` or `Quot.sound`, which also rejects `sorry` and `native_decide`. Run the full formal check with:
+All formal proofs compile under Lean 4.35.0 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (241 named theorems across 10 modules). `formal/AuditAxioms.lean` then walks all 625 theorem constants and fails if any proof depends on an axiom other than `propext`, `Classical.choice` or `Quot.sound`, which also rejects `sorry` and `native_decide`. Run the full formal check with:
 
 ```bash
 bun run test:formal
@@ -37,6 +37,8 @@ bun run test:formal
 | `StaxFormal.SyncJournal` | `@stax/services` (`SyncService`, `JournalStore`) | Monotonic `(cursor, generation)` fencing rejects stale generations and hash-chain tampering |
 | `StaxFormal.McpAuth` | `@stax/mcp` (`McpAuthService`) | Single-use `smotc_` replay rejection, strict scope attenuation on `delegateToken`, `person:only` exclusion |
 | `StaxFormal.Wallet` | `@stax/services` (`WalletService`) | `approve_ok_requires_verified_simulation`, `approve_agent_never_ok`, `sign_agent_never_ok`, `sign_ok_requires_recorded_approval`, `approve_then_sign_bounded_by_receipt`, `opaqueRawSign_always_refused` |
+| `StaxFormal.ReservationBacking` | `StaxBillingVault.sol` | Every reachable vault state keeps both reserved balances equal to the open reservations' unsettled remainders (`trace_backed`), so an expired reservation can always be reclaimed (`reachable_reclaim_succeeds`) |
+| `StaxFormal.PracticeMath` | `@stax/host` (`practice-math.ts`) | `empty_pool`, `positive_denominator`, `exact_rounding`, `reserve_never_drained` |
 | `StaxFormal.NonVacuity` | All modules | Concrete witnesses closed by `decide`: every success path the safety theorems mention is reachable, and each refusal path refuses a concrete hostile input |
 
 ## 2. Native `stax-oracle` Differential Fuzzing
@@ -68,7 +70,7 @@ bun run test:smt
 | `sync_fencing_*` (2) | `applyFencedEvent` | Accepted events strictly advance the cursor, and a redelivered or stale event is refused |
 | `wallet_signature_bounded_by_simulation_expiry` | `makeMemoryWalletService` | No signature after the envelope or its simulation receipt expires, whatever expiry the caller claims |
 
-`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 16 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
+`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 18 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
 
 ## 4. Zero-Drift Safety Audit (`SAFETY.md`)
 

@@ -292,6 +292,32 @@ contract AppEntrypointTest is Harness {
         entrypoint.registerApp("dup", "1.0.0", VALID_SRI_384, VALID_SRI_256, dup, bytes(""), bytes(""));
     }
 
+    /// @dev Only 16 final characters are canonical for SHA-256, and only 4 for SHA-512.
+    function testRejectsNonCanonicalSriTrailingBits() public {
+        _checkFinalSriCharacters(VALID_SRI_256, 49, 4, "sha256-final");
+        _checkFinalSriCharacters(VALID_SRI_512, 92, 16, "sha512-final");
+    }
+
+    function _checkFinalSriCharacters(string memory base, uint256 pos, uint256 step, string memory appName) internal {
+        bytes memory alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for (uint256 i = 0; i < 64; ++i) {
+            bytes memory raw = bytes(string.concat(base));
+            raw[pos] = alphabet[i];
+            vm.prank(alice);
+            if (i % step != 0) vm.expectRevert(AppEntrypoint.InvalidIntegrity.selector);
+            entrypoint.registerApp(
+                appName,
+                string(abi.encodePacked(alphabet[i])),
+                string(raw),
+                VALID_SRI_384,
+                _singleSource("https://example.com"),
+                bytes(""),
+                bytes("")
+            );
+        }
+        eq(entrypoint.releaseCount(alice, appName), 64 / step, "only canonical final characters accepted");
+    }
+
     function testFieldTooLargeCapsEnforced() public {
         string memory maxName = _repeatChar("a", entrypoint.MAX_NAME_BYTES());
         string memory overName = _repeatChar("a", entrypoint.MAX_NAME_BYTES() + 1);

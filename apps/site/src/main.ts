@@ -145,6 +145,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
   let activeSpecimenIdx = 0
   let activeStoryIdx = 0
   let activeMcpIdx = 0
+  let copyAttempt = 0
   let darkroomMode: "still" | "video" = "still"
   let tamperPreviewTab: "integrity" | "risk" = "integrity"
   let contactFilter: "all" | ContactFigure["category"] = "all"
@@ -637,7 +638,7 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                 </div>
                 <h2 class="folio-h2">Bring your own coding agent.</h2>
                 <p class="folio-sub">
-                  Connect Claude Code, Codex, or Antigravity to one Code-Mode MCP endpoint. Your agent reads the project wiki, edits Mythical History commits, runs local sandboxes, and ships Base apps. Only you can approve transactions or publish.
+                  Stax runs a local MCP server with Bun and pnpm. For an agent, <a href="${repoUrl}" style="text-decoration: underline;">clone Stax</a>, run <code>pnpm install</code> in the checkout and replace <code>/path/to/stax</code> with its absolute path. The Local CLI command includes setup.
                 </p>
 
                 <div class="mcp-installer">
@@ -656,9 +657,9 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
                   </div>
                   <div class="mcp-cmd-box" data-mcp-cmd>${escapeHtml(MCP_CLIENTS[0]!.command)}</div>
                   <div class="mcp-installer-foot">
-                    <span style="font-size: 12.5px; color: var(--muted);">Isolated worker sandbox · personOnly enforced</span>
+                    <span style="font-size: 12.5px; color: var(--muted);">Local stdio · Only you can approve or publish</span>
                     <button type="button" class="folio-btn-primary sm" data-copy-mcp>
-                      <span data-copy-mcp-label>Copy command</span>
+                      <span aria-live="polite" data-copy-mcp-label>Copy command</span>
                       <span class="folio-kbd">\u21b5</span>
                     </button>
                   </div>
@@ -1111,21 +1112,26 @@ export async function mountMarketingSite(rootElement: HTMLElement | null): Promi
 
   root.querySelectorAll<HTMLButtonElement>("[data-mcp-idx]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      copyAttempt++
       activeMcpIdx = Number(btn.dataset.mcpIdx)
       root.querySelectorAll<HTMLButtonElement>("[data-mcp-idx]").forEach((b) => {
         b.setAttribute("aria-pressed", Number(b.dataset.mcpIdx) === activeMcpIdx ? "true" : "false")
       })
-      mcpCmdEl.textContent = MCP_CLIENTS[activeMcpIdx]!.command
-      copyMcpLabel.textContent = "Copy command"
+      const client = MCP_CLIENTS[activeMcpIdx]!
+      mcpCmdEl.textContent = client.command
+      copyMcpLabel.textContent = client.id === "antigravity" ? "Copy MCP config JSON" : "Copy command"
     })
   })
 
-  copyMcpBtn.addEventListener("click", () => {
-    const cmd = MCP_CLIENTS[activeMcpIdx]!.command
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(cmd).catch(() => {})
+  copyMcpBtn.addEventListener("click", async () => {
+    const attempt = ++copyAttempt
+    copyMcpLabel.textContent = "Copying…"
+    try {
+      await navigator.clipboard.writeText(MCP_CLIENTS[activeMcpIdx]!.command)
+      if (attempt === copyAttempt) copyMcpLabel.textContent = "Copied"
+    } catch {
+      if (attempt === copyAttempt) copyMcpLabel.textContent = "Copy failed. Select the text above."
     }
-    copyMcpLabel.textContent = "Copied"
   })
 
   // -------------------------------------------------------------------------
