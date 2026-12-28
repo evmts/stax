@@ -3,7 +3,7 @@ import { Smithers as S } from "@smthrs/targets"
 export const Package = S.Package({
   targets: {
     test: S.Shell.Test({
-      summary: "Run Foundry unit and fuzz suites for AppEntrypoint and StaxBillingVault.",
+      summary: "Run Foundry unit, fuzz and invariant suites for AppEntrypoint, StaxBillingVault and StaxDevContracts.",
       shell: "forge test --root contracts",
       data: [
         S.file("//contracts/foundry.toml"),

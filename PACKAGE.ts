@@ -72,7 +72,7 @@ const test = S.Shell.Test({
 })
 
 const contracts = S.Shell.Test({
-  summary: "Run Foundry unit and fuzz test suites for AppEntrypoint and StaxBillingVault.",
+  summary: "Run Foundry unit, fuzz and invariant test suites for AppEntrypoint, StaxBillingVault and StaxDevContracts.",
   shell: "forge test --root contracts",
   data: [
     S.file("contracts/foundry.toml"),

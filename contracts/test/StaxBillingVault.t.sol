@@ -219,8 +219,8 @@ contract ReentrantErc20Token is IERC20 {
             armed = false;
             try vault.withdraw(address(this), 1) {
                 reenteredAndFailed = false;
-            } catch {
-                reenteredAndFailed = true;
+            } catch (bytes memory reason) {
+                reenteredAndFailed = bytes4(reason) == StaxBillingVault.ReentrancyGuard.selector;
             }
         }
         return true;
