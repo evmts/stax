@@ -10,8 +10,9 @@ export function sanitizeAppSlug(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
+    .replace(/^-+/, "")
     .slice(0, 40)
+    .replace(/-+$/, "")
   return cleaned || "my-swap"
 }
 

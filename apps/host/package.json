@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node --experimental-vm-modules ../../bench/frontend.mjs",
     "typecheck": "vibelang -p tsconfig.json --noEmit",
     "test": "bun test"
   },

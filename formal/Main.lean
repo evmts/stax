@@ -49,7 +49,9 @@ private def parseTrigger (s : String) : Trigger :=
 private def showVaultError : VaultError → String
   | VaultError.unsupportedAsset => "unsupportedAsset"
   | VaultError.zeroAmount => "zeroAmount"
+  | VaultError.claimWindowTooShort => "claimWindowTooShort"
   | VaultError.invalidExpiry => "invalidExpiry"
+  | VaultError.claimWindowOverflow => "claimWindowOverflow"
   | VaultError.reservationAlreadyExists => "reservationAlreadyExists"
   | VaultError.reservationNotFound => "reservationNotFound"
   | VaultError.reservationAlreadyClosed => "reservationAlreadyClosed"

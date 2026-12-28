@@ -67,9 +67,18 @@ export function makeInMemoryServiceRegistry(): ServiceRegistryShape {
   const services = new Map<string, RegisteredEntry>()
   const listeners = new Set<RegistryListener>()
 
+  // A listener that throws must not stop other listeners or the operation that notified it.
+  const deliver = (listener: RegistryListener, event: RegistryEvent) => {
+    try {
+      listener(event)
+    } catch (cause) {
+      console.error("ServiceRegistry listener threw", cause)
+    }
+  }
+
   const notify = (event: RegistryEvent) => {
     for (const listener of [...listeners]) {
-      listener(event)
+      deliver(listener, event)
     }
   }
 
@@ -114,7 +123,7 @@ export function makeInMemoryServiceRegistry(): ServiceRegistryShape {
         listeners.add(listener)
         // Replay existing announcements deterministically on subscribe (EIP-6963 pattern)
         for (const record of services.values()) {
-          listener({ _tag: "Announced", service: record.service })
+          deliver(listener, { _tag: "Announced", service: record.service })
         }
         let unsubscribed = false
         return () => {

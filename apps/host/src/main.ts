@@ -12,10 +12,46 @@ import {
 } from "./model.ts"
 import { PRACTICE_ACCOUNT, parseEthToWei } from "./practice-math.ts"
 import type { LazyHostRuntime } from "./runtime.ts"
-import { StaxHostComponent, registerSimulatorViews } from "./view.ts"
+import { makeBrowserViews } from "./browser-view.ts"
+import { makeHostComponent } from "./shell.ts"
 
 const SAVED_APPS_STORAGE_KEY = "stax.savedApps.v1"
 const QUICK_PRESETS = ["0.05", "0.1", "0.25"] as const
+
+/** Let the focused control handle Enter instead of invoking a page shortcut. */
+export function isNativeEnterTarget(target: Element | null, within?: Element): boolean {
+  const control = target?.closest?.("button, a[href], summary, select")
+  return Boolean(control && (!within || within.contains(control)))
+}
+
+/** Ignore repeated UI actions while the first one is pending. */
+export function singlePendingAction<Input, Result>(run: (input: Input) => Promise<Result>) {
+  let pending = false
+  return async (input: Input): Promise<Result | undefined> => {
+    if (pending) return undefined
+    pending = true
+    try {
+      return await run(input)
+    } finally {
+      pending = false
+    }
+  }
+}
+
+/** A resolved fetch can still be a failed command. */
+export function checkAgentResponse(response: Pick<Response, "ok" | "status">): Promise<void> {
+  return response.ok ? Promise.resolve() : Promise.reject(new Error(`HTTP ${response.status}`))
+}
+
+export async function copyText(text: string, browser: { readonly clipboard?: Pick<Clipboard, "writeText"> } | undefined): Promise<boolean> {
+  try {
+    if (!browser?.clipboard?.writeText) return false
+    await browser.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
 
 function loadSavedAppsFromStorage(): ReadonlyArray<SavedCustomApp> {
   if (typeof window === "undefined" || !window.localStorage) return []
@@ -180,42 +216,43 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   let runtimeModulePromise: Promise<typeof import("./runtime.ts")> | null = null
   let runtimePromise: Promise<LazyHostRuntime> | null = null
   let resolvedRuntime: LazyHostRuntime | null = null
-  let simViewPromise: Promise<void> | null = null
-
-  const ensureSimulatorView = (): Promise<void> => {
-    if (!simViewPromise) {
-      simViewPromise = import("./simulator-view.ts")
-        .then((mod) => {
-          registerSimulatorViews({
-            renderTraceInspectorPro: mod.renderTraceInspectorPro,
-            renderSimulatorFramePro: mod.renderSimulatorFramePro,
-          })
-          mountedSend?.(HostMsg.SimulatorViewLoaded())
-        })
-        .catch(() => {})
-    }
-    return simViewPromise
-  }
+  const views = makeBrowserViews()
 
   const prefetchRuntimeChunk = (): Promise<typeof import("./runtime.ts")> => {
-    void ensureSimulatorView()
+    void views.prefetch()
     if (!runtimeModulePromise) {
       runtimeModulePromise = import("./runtime.ts")
+      void runtimeModulePromise.catch(() => {
+        runtimeModulePromise = null
+      })
     }
     return runtimeModulePromise
   }
 
   const getRuntime = (): Promise<LazyHostRuntime> => {
     if (!runtimePromise) {
-      runtimePromise = Promise.all([prefetchRuntimeChunk(), ensureSimulatorView()]).then(
-        async ([mod]) => {
-          const rt = await mod.createLazyHostRuntime(origin)
-          resolvedRuntime = rt
-          return rt
-        },
-      )
+      runtimePromise = prefetchRuntimeChunk().then(async (mod) => {
+        const rt = await mod.createLazyHostRuntime(origin)
+        resolvedRuntime = rt
+        return rt
+      })
+      void runtimePromise.catch(() => {
+        runtimePromise = null
+      })
+    } else {
+      // A previously failed view import can retry even if the runtime is ready.
+      void views.prefetch()
     }
     return runtimePromise
+  }
+
+  // Exercise the local swap route with a read-only quote after release verification.
+  // A cold user command takes priority. Never reuse the quote for an approval.
+  let releaseVerified = false
+  const warmLocalChain = () => {
+    if (!releaseVerified || runtimePromise) return
+    const amount = parseEthToWei(seed.swapAmountEth)
+    if (amount) void getRuntime().then((rt) => rt.quoteSwap(amount)).catch(() => {})
   }
 
   const warmRuntime = () => {
@@ -223,11 +260,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       .then(() => {
         if (runtimePromise) return
         if (typeof window !== "undefined") {
-          requestAnimationFrame(() => {
-            setTimeout(() => void getRuntime().catch(() => {}), 0)
-          })
+          requestAnimationFrame(() => setTimeout(warmLocalChain, 0))
         } else {
-          void getRuntime().catch(() => {})
+          warmLocalChain()
         }
       })
       .catch(() => {})
@@ -268,6 +303,11 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     input?.focus()
   }
 
+  const requestApproval = singlePendingAction((trigger: "user" | "agent") =>
+    getRuntime().then((rt) => rt.signActivePreview(trigger)),
+  )
+  let simCopyTimer: ReturnType<typeof setTimeout> | undefined
+
   const handleEvent = (event: HostEventMessage) => {
     const send = mountedSend
     if (!send) return
@@ -278,18 +318,26 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     }
 
     if (event._tag === "RequestedCopyText") {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(event.text).catch(() => {})
-      }
-      if (event.kind === "share") {
-        send(HostMsg.MarkShareCopied())
-      } else if (event.kind === "sim" && event.tag) {
-        const tag = event.tag
-        setTimeout(() => {
-          send(HostMsg.MarkSimCopied({ tag: "" }))
-        }, 1600)
-        void tag
-      }
+      void copyText(event.text, typeof navigator === "undefined" ? undefined : navigator).then((copied) => {
+        if (!copied) {
+          send(HostMsg.AppendChat({
+            entry: {
+              id: `copy-err-${Date.now()}`,
+              role: "system",
+              text: "Couldn’t copy to the clipboard. Select the text and copy it manually.",
+              tone: "danger",
+            },
+          }))
+          return
+        }
+        if (event.kind === "share") send(HostMsg.MarkShareCopied())
+        if (event.kind === "mcp") send(HostMsg.MarkMcpCopied())
+        if (event.kind === "sim" && event.tag) {
+          send(HostMsg.MarkSimCopied({ tag: event.tag }))
+          clearTimeout(simCopyTimer)
+          simCopyTimer = setTimeout(() => send(HostMsg.MarkSimCopied({ tag: "" })), 1600)
+        }
+      })
       return
     }
 
@@ -514,9 +562,9 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             calldata: event.calldata,
           }),
         )
-        .then((preview) => {
-          if (!preview) return
-          const isTip = preview.tx.to.toLowerCase() === "0x8a3e000000000000000000000000000000004f91"
+        .then((res) => {
+          if (!res) return
+          const { preview, isTip } = res
           send(
             HostMsg.OpenWalletDrawer({
               simulation: {
@@ -701,14 +749,27 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
+    const agentFailure = (action: string, err: unknown) => {
+      send(HostMsg.AppendChat({
+        entry: {
+          id: `agent-err-${Date.now()}`,
+          role: "system",
+          text: `Couldn't ${action}: ${err instanceof Error ? err.message : String(err)}`,
+          tone: "danger",
+        },
+      }))
+      scrollStreamToBottom()
+    }
+
     if (event._tag === "RequestedDisconnectAgent") {
       if (!bridgeSessionToken) return
       void fetch("/api/agent/disconnect", {
         method: "POST",
         headers: { "x-stax-session": bridgeSessionToken },
-      }).then(() => {
-        send(HostMsg.AgentStatusUpdated({ connected: false, agentName: "", mode: "none" }))
       })
+        .then(checkAgentResponse)
+        .then(() => send(HostMsg.AgentStatusUpdated({ connected: false, agentName: "", mode: "none" })))
+        .catch((err) => agentFailure("disconnect agent", err))
       return
     }
 
@@ -717,9 +778,10 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       void fetch("/api/agent/stop", {
         method: "POST",
         headers: { "x-stax-session": bridgeSessionToken },
-      }).then(() => {
-        send(HostMsg.AgentTypingUpdated({ typing: false }))
       })
+        .then(checkAgentResponse)
+        .then(() => send(HostMsg.AgentTypingUpdated({ typing: false })))
+        .catch((err) => agentFailure("stop agent", err))
       return
     }
 
@@ -738,26 +800,18 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
             savedApps: loadSavedAppsFromStorage().map((a) => a.slug),
           },
         }),
-      }).catch((err) => {
-        send(HostMsg.AgentTypingUpdated({ typing: false }))
-        send(
-          HostMsg.AppendChat({
-            entry: {
-              id: `agent-send-err-${Date.now()}`,
-              role: "system",
-              text: `Couldn't send message to agent: ${err instanceof Error ? err.message : String(err)}`,
-              tone: "danger",
-            },
-          }),
-        )
       })
+        .then(checkAgentResponse)
+        .catch((err) => {
+          send(HostMsg.AgentTypingUpdated({ typing: false }))
+          agentFailure("send message to agent", err)
+        })
       scrollStreamToBottom()
       return
     }
 
     if (event._tag === "RequestedSignActivePreview") {
-      void getRuntime()
-        .then((rt) => rt.signActivePreview(event.trigger))
+      void requestApproval(event.trigger)
         .then((res) => {
           if (!res) return
           const { executed, isTip, preview } = res
@@ -800,7 +854,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   const mounted = await Effect.runPromise(
     Scope.provide(uiScope)(
-      BrowserHost.mountEffect(StaxHostComponent, seed, rootElement, { onEmit: handleEvent }),
+      BrowserHost.mountEffect(makeHostComponent(views), seed, rootElement, { onEmit: handleEvent }),
     ),
   )
   mountedSend = (msg) => mounted.send(msg)
@@ -911,9 +965,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
     if (window.location.hash.includes("app=")) {
       void getRuntime().catch(() => {})
     } else {
-      idleTimer = setTimeout(() => {
-        void getRuntime().catch(() => {})
-      }, 1050)
+      idleTimer = setTimeout(warmLocalChain, 1050)
     }
   }
 
@@ -928,6 +980,25 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
     if (key === "Enter" && !event.shiftKey) {
       warmRuntime()
+    }
+
+    // Handle the modal before any page shortcuts. Enter activates the focused button.
+    const networkSheet = rootElement.querySelector<HTMLElement>(".stax-network-sheet")
+    if (networkSheet) {
+      if (key === "Escape") {
+        event.preventDefault()
+        mounted.send(HostMsg.DismissOverlay())
+      } else if (key === "Tab") {
+        const buttons = networkSheet.querySelectorAll<HTMLButtonElement>("button:enabled")
+        const first = buttons[0]
+        const last = buttons[buttons.length - 1]
+        if (!networkSheet.contains(target) || target === (event.shiftKey ? first : last)) {
+          event.preventDefault()
+          const next = event.shiftKey ? last : first
+          next?.focus()
+        }
+      }
+      return
     }
 
     // Cmd/Ctrl+K focuses the unified composer from anywhere
@@ -975,21 +1046,6 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
       return
     }
 
-    // Keyboard handling inside Network / Local testnet sheet
-    const networkSheet = rootElement.querySelector<HTMLElement>(".stax-network-sheet")
-    if (networkSheet) {
-      if (key === "Enter" && !event.shiftKey && target?.tagName !== "BUTTON") {
-        event.preventDefault()
-        if (networkSheet.querySelector("[data-switch-to-testnet]")) {
-          mounted.send(HostMsg.SetNetwork({ network: "local-testnet" }))
-        } else {
-          mounted.send(HostMsg.DismissOverlay())
-        }
-        queueMicrotask(focusComposer)
-      }
-      return
-    }
-
     // Keyboard handling inside Save / Share composer sheet
     const saveSheet = rootElement.querySelector<HTMLElement>(".stax-save-sheet")
     if (saveSheet) {
@@ -1027,7 +1083,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
         }
         return
       }
-      if (key === "Enter" && !event.shiftKey) {
+      if (key === "Enter" && !event.shiftKey && (isRisky || !isNativeEnterTarget(target, sheet))) {
         event.preventDefault()
         if (isRisky) {
           mounted.send(HostMsg.CancelWalletTx())
@@ -1088,7 +1144,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
           mounted.send(HostMsg.SimUi({ op: "step", arg: "-1" }))
           return
         }
-        if (key === "Enter" || lower === "l") {
+        if ((key === "Enter" && !isNativeEnterTarget(target)) || lower === "l") {
           event.preventDefault()
           mounted.send(HostMsg.SimUi({ op: "expand" }))
           return
@@ -1271,6 +1327,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
   // Verify sealed host release FIRST, then connect live 2-way agent bridge (if present) and verify any share link
   void verifyHostBundleRelease((msg) => mounted.send(msg), seed.addressBar).then(({ ok, bridgeHeader }) => {
     if (ok) {
+      releaseVerified = true
       openFromShareHash()
       if (bridgeHeader) {
         void connectLiveAgentBridge()
@@ -1280,6 +1337,7 @@ export async function mountWebHost(rootElement: HTMLElement | null): Promise<() 
 
   return () => {
     if (idleTimer !== null) clearTimeout(idleTimer)
+    clearTimeout(simCopyTimer)
     agentEventSource?.close()
     agentEventSource = null
     rootElement.removeEventListener("pointerenter", onRootInteract, { capture: true })

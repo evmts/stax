@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test"
+import { describe, expect, it, mock, spyOn } from "bun:test"
 import { Effect } from "effect"
 import type { IntegrityHash } from "@stax/core"
 import { ExecutionEngineLocal } from "@stax/node/engine-local"
@@ -9,6 +9,8 @@ import {
   INITIAL_PRACTICE_POOL,
   MCP_TOOLS_LIST_REQUEST,
   PRACTICE_ACCOUNT,
+  PRACTICE_SWAP_CONTRACT,
+  PRACTICE_TIP_CONTRACT,
   PaperThemeTokens,
   RISK_ARM_DELAY_MS,
   TOAST_THRESHOLD_MS,
@@ -32,6 +34,7 @@ import {
   sealAndVerifyAppBundle,
   updateHostModel,
 } from "./index.ts"
+import { generateCustomSwapSource } from "./jit-helpers.ts"
 
 const ALICE = PRACTICE_ACCOUNT
 
@@ -54,6 +57,24 @@ const SECOND_ZERO_BANNED_WORDS = [
   "verified",
   "Base",
 ]
+
+describe("JIT swap helpers", () => {
+  it("collapses punctuation runs before applying the 40-character slug limit", () => {
+    // Truncating the raw name first would drop the trailing "b".
+    expect(sanitizeAppSlug(`a${"!".repeat(50)}b`)).toBe("a-b")
+    // A separator left at the 40-character boundary is trimmed.
+    expect(sanitizeAppSlug(`${"a".repeat(39)}!!!b`)).toBe("a".repeat(39))
+  })
+
+  it("preserves fractional-percent slippage in generated custom swap source", () => {
+    const source = generateCustomSwapSource("precise-swap", {
+      slippageBps: 105,
+      quickPresets: ["0.05", "0.1"],
+      defaultAmountEth: "0.1",
+    })
+    expect(source.split("\n")).toContain("  maxSlippageBps: 105, // 1.05%")
+  })
+})
 
 describe("@stax/host calm chat-first Ethereum host", () => {
   it("opens calm at Second 0 with zero banned protocol jargon, fail-closed integrity, and 300ms toast threshold", async () => {
@@ -209,6 +230,8 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     )
 
     expect(result.preview.receipt.succeeded).toBe(true)
+    expect(result.preview.gasUsedDisplay).toBe(result.preview.receipt.gasUsed.toLocaleString("en-US"))
+    expect(result.preview.blockNumberDisplay).toBe(BigInt(result.preview.trace.blockNumber).toLocaleString("en-US"))
     // The receipt comes from a real ZEVM execution on the local development chain.
     expect(result.preview.receipt.executionKind).toBe("local_evm")
     expect(result.preview.receipt.trustTier).toBe("T0")
@@ -245,6 +268,95 @@ describe("@stax/host calm chat-first Ethereum host", () => {
     // Reset calls StaxNode.resetFork() and restores the genesis 1 ETH state
     expect(result.reset.nextEthWei).toBe(1_000_000_000_000_000_000n)
     expect(result.reset.blockNumber).toBe(25_000_003n)
+  })
+
+  it("reports a resimulated tip as a tip and a resimulated swap as a swap", async () => {
+    // The web engine inlines its wasm through a Vite-only import suffix, so Bun runs the
+    // runtime on the local engine instead.
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    try {
+      expect(await runtime.resimulateActivePreview()).toBeNull()
+
+      await runtime.previewSwap(parseEthToWei("0.01")!, true)
+      const tip = await runtime.resimulateActivePreview({ amountEth: "0.02" })
+      expect(tip?.isTip).toBe(true)
+      expect(tip?.preview.tx.to).toBe(PRACTICE_TIP_CONTRACT)
+      expect(tip?.preview.ethDisplay).toBe("0.02")
+      expect(tip?.preview.trace.runNumber).toBe(2)
+
+      await runtime.previewSwap(parseEthToWei("0.01")!, false)
+      const swap = await runtime.resimulateActivePreview({ amountEth: "0.02" })
+      expect(swap?.isTip).toBe(false)
+      expect(swap?.preview.tx.to).toBe(PRACTICE_SWAP_CONTRACT)
+      expect(swap?.preview.expectedOutUsdcMicro).toBeGreaterThan(0n)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("keeps background quotes read-only and takes a fresh preview after a swap", async () => {
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    try {
+      const amount = parseEthToWei("0.1")!
+      const quote = await runtime.quoteSwap(amount)
+      expect(quote).toBe(quoteEthForUsdcMicro(amount, INITIAL_PRACTICE_POOL))
+      expect(await runtime.readPool()).toEqual(INITIAL_PRACTICE_POOL)
+      expect(runtime.hasActivePreview()).toBe(false)
+      expect(await runtime.signActivePreview("user")).toBeNull()
+
+      const first = await runtime.previewSwap(amount, false)
+      // A failed quote must leave the selected preview untouched.
+      await expect(runtime.quoteSwap(parseEthToWei("2")!)).rejects.toBeDefined()
+      const settlement = await runtime.signActivePreview("user")
+      expect(settlement?.preview).toBe(first)
+      const next = await runtime.previewSwap(amount, false)
+      expect(next.expectedOutUsdcMicro).toBe(quoteEthForUsdcMicro(amount, settlement!.executed.nextPool))
+      expect(next.expectedOutUsdcMicro).toBeLessThan(quote)
+      expect(next.receipt.receiptId).not.toBe(first.receipt.receiptId)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("keeps a newer preview active when an earlier approval finishes", async () => {
+    mock.module("@stax/node/engine-web", () => ({ ExecutionEngineWeb: ExecutionEngineLocal }))
+    const { createLazyHostRuntime } = await import("./runtime.ts")
+    const practice = await import("./practice.ts")
+    const runtime = await createLazyHostRuntime("https://stack.tevm.sh")
+    const execute = practice.executePracticeSwap
+    const committed = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    // Hold the real execution result until the user has opened another preview.
+    const pending = spyOn(practice, "executePracticeSwap").mockImplementationOnce((preview, trigger) =>
+      execute(preview, trigger).pipe(
+        Effect.tap(() => Effect.promise(() => {
+          committed.resolve()
+          return release.promise
+        })),
+      ),
+    )
+    try {
+      const first = await runtime.previewSwap(parseEthToWei("0.01")!, false)
+      const signing = runtime.signActivePreview("user")
+      await Promise.race([committed.promise, signing])
+      await runtime.previewSwap(parseEthToWei("0.02")!, true)
+      release.resolve()
+      expect((await signing)?.preview).toBe(first)
+      expect(runtime.hasActivePreview()).toBe(true)
+      const next = await runtime.resimulateActivePreview()
+      expect(next?.isTip).toBe(true)
+      expect(next?.preview.ethDisplay).toBe("0.02")
+      expect((await runtime.signActivePreview("user"))?.preview).toBe(next?.preview)
+      expect(runtime.hasActivePreview()).toBe(false)
+    } finally {
+      release.resolve()
+      pending.mockRestore()
+      await runtime.dispose()
+    }
   })
 
   it("enforces personOnly maximize/minimize (zero remount), 600ms risky-approval arm delay, and single-live-view collapse", async () => {

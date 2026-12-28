@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@stax/core": "workspace:*",
+    "acorn": "8.19.2",
     "effect": "4.2.1"
   }
 }

@@ -33,14 +33,14 @@ export const units = [
   unit({
     id: "@stax/host/view",
     owner: "app-shell",
-    owns: ["src/view.ts", "src/simulator-view.ts", "src/theme.css"],
+    owns: ["src/view.ts", "src/shell.ts", "src/sheet.ts", "src/browser-view.ts", "src/interactive-view.ts", "src/simulator-view.ts", "src/theme.css"],
     deps: ["@stax/host/model"],
     tier: "opus",
   }),
   unit({
     id: "@stax/host/main",
     owner: "app-shell",
-    owns: ["src/main.ts", "src/index.ts", "src/host.test.ts", "index.html", "vite.config.ts"],
+    owns: ["src/main.ts", "src/host-ui.test.ts", "src/index.ts", "src/host.test.ts", "index.html", "vite.config.ts"],
     deps: ["@stax/host/layers", "@stax/host/runtime", "@stax/host/model", "@stax/host/view"],
     tier: "sol",
   }),

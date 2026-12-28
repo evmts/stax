@@ -55,45 +55,72 @@ export class SyncRoom {
   }
 }
 
+function edgeRoute(path: string) {
+  switch (path) {
+    case "/":
+    case "/health":
+    case "/mcp":
+    case "/api/mcp":
+      return path
+    default:
+      return "unmatched"
+  }
+}
+
+function edgeResponse(route: ReturnType<typeof edgeRoute>, method: string, env: StaxEdgeEnv) {
+  if (route === "unmatched") return { status: 404, body: { error: "not_found" } }
+  if (route === "/mcp" || route === "/api/mcp") {
+    return { status: 501, body: { error: "mcp_not_implemented" } }
+  }
+  if (method !== "GET" && method !== "HEAD") {
+    return { status: 405, body: { error: "method_not_allowed" } }
+  }
+
+  const hostname = env.PUBLIC_HOSTNAME ?? "stack.tevm.sh"
+  const body = route === "/health"
+    ? { ok: true, service: "StaxEdge", hostname, environment: env.STAX_ENV ?? "dev" }
+    : { service: "StaxEdge", hostname, message: "Stax local-first Ethereum edge gateway" }
+  return { status: 200, body }
+}
+
 export async function handleStaxEdgeRequest(
   request: Request,
   env: StaxEdgeEnv = {},
 ): Promise<Response> {
-  const url = new URL(request.url)
-  const hostname = env.PUBLIC_HOSTNAME ?? "stack.tevm.sh"
+  const start = performance.now()
+  const route = edgeRoute(new URL(request.url).pathname)
+  const method = request.method
+  const requestId = crypto.randomUUID()
+  let status = 500
+  try {
+    const result = edgeResponse(route, method, env)
+    const headers = new Headers(STAX_SECURITY_HEADERS)
+    headers.set("content-type", "application/json")
+    headers.set("cache-control", "no-store")
+    headers.set("x-request-id", requestId)
+    if (result.status === 405) headers.set("allow", "GET, HEAD")
 
-  if (url.pathname === "/health") {
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        service: "StaxEdge",
-        hostname,
-        environment: env.STAX_ENV ?? "dev",
-      }),
-      {
-        status: 200,
-        headers: {
-          "content-type": "application/json",
-          ...STAX_SECURITY_HEADERS,
-        },
-      },
-    )
+    const response = new Response(method === "HEAD" ? null : JSON.stringify(result.body), {
+      status: result.status,
+      headers,
+    })
+    status = response.status
+    return response
+  } finally {
+    // Keep identifiers for log correlation only. Never record the supplied URL or headers.
+    try {
+      console.info({
+        event: "stax.edge.request",
+        request_id: requestId,
+        method: ["GET", "HEAD", "POST", "OPTIONS"].includes(method) ? method : "OTHER",
+        route,
+        status,
+        duration_ms: performance.now() - start,
+      })
+    } catch {
+      // Logging must never replace a response or obscure the original exception.
+    }
   }
-
-  return new Response(
-    JSON.stringify({
-      service: "StaxEdge",
-      hostname,
-      message: "Stax local-first Ethereum edge gateway",
-    }),
-    {
-      status: 200,
-      headers: {
-        "content-type": "application/json",
-        ...STAX_SECURITY_HEADERS,
-      },
-    },
-  )
 }
 
 export default {

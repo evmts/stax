@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test"
+import { readdirSync, readFileSync } from "node:fs"
+import path from "node:path"
 import { Effect } from "effect"
 import * as VoltaireAbiRef from "@tevm/voltaire/Abi"
 import * as VoltaireBytecodeRef from "@tevm/voltaire/Bytecode"
@@ -145,6 +147,9 @@ describe("@stax/node unified Tevm + Voltaire node layer", () => {
     const decodedMulticall = decodeCalldataAuto(encodedMulticall.calldata)
     expect(decodedMulticall.functionName).toBe("multicall")
     expect(decodedMulticall.params).toHaveLength(2)
+    expect(decodeCalldataAuto(refMulticallHex).params[1]!.value).toBe(
+      JSON.stringify([encodedApprove.calldata, swapCalldata]),
+    )
 
     // 2. WhatsABI extraction + differential equivalence vs @tevm/voltaire/Bytecode.toAbi
     const usdcBytecode = DEV_CONTRACT_BYTECODE.DevUSDC
@@ -236,4 +241,120 @@ describe("@stax/node ABI decoder work bounds (regression)", () => {
     expect(performance.now() - started).toBeLessThan(1_000)
     expect(JSON.stringify(decoded, bigintSafe).length).toBeLessThan(10_000)
   })
+})
+
+describe("@stax/node ABI inspector correctness (regression)", () => {
+  const word = (n: bigint) => n.toString(16).padStart(64, "0")
+  const BOB = "0x2222222222222222222222222222222222222222"
+  const WETH = "0x4200000000000000000000000000000000000006"
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+  const UNLISTED = "0xdead00000000000000000000000000000000babe"
+
+  it("keeps every dimension of a tuple array in the selector and the encoding", () => {
+    const signature = "f((uint256 a)[2][1] x)"
+    const { calldata } = encodeCalldataAuto(signature, [[[[1], [2]]]])
+    expect(calldata).toBe(`${computeSelector("f((uint256)[2][1])")}${word(1n)}${word(2n)}`)
+    expect(decodeCalldataAuto(calldata, { signature }).params).toEqual([
+      { name: "x", type: "tuple[2][1]", value: '[[["1"],["2"]]]' },
+    ])
+  })
+
+  it("labels an amount only with the token its calldata names", () => {
+    const transfer = encodeCalldataAuto("transfer(address to, uint256 amount)", [BOB, 10n ** 18n])
+    const amount = decodeCalldataAuto(transfer.calldata).params[1]!
+    expect(amount.value).toBe("1000000000000000000")
+    expect(amount.display).toBeUndefined()
+    const nft = encodeCalldataAuto("safeTransferFrom(address,address,uint256)", [ALICE, BOB, 10n ** 18n])
+    expect(decodeCalldataAuto(nft.calldata).params[2]!.display).toBeUndefined()
+
+    const swapDisplays = (tokenIn: string, tokenOut: string, amountIn: bigint, amountOutMinimum: bigint, chainId = 8453) => {
+      const { params } = decodeCalldataAuto(
+        encodeUniswapV3ExactInputSingle({ tokenIn, tokenOut, fee: 500, recipient: ALICE, amountIn, amountOutMinimum }),
+        { chainId },
+      )
+      const display = (name: string) => params.find((p) => p.name === `params.${name}`)!.display
+      return { amountIn: display("amountIn"), amountOut: display("amountOutMinimum") }
+    }
+    const wethToUsdc = swapDisplays(WETH, USDC, 10n ** 17n, 247_500_000n)
+    expect(wethToUsdc.amountIn).toMatch(/ WETH$/)
+    expect(wethToUsdc.amountOut).toMatch(/ USDC$/)
+    expect(swapDisplays(WETH, USDC, 10n ** 17n, 247_500_000n, 1)).toEqual({
+      amountIn: undefined,
+      amountOut: undefined,
+    })
+    const usdcToWeth = swapDisplays(USDC, WETH, 247_500_000n, 10n ** 17n)
+    expect(usdcToWeth.amountIn).toMatch(/ USDC$/)
+    expect(usdcToWeth.amountOut).toMatch(/ WETH$/)
+    expect(swapDisplays(UNLISTED, UNLISTED, 10n ** 18n, 247_500_000n)).toEqual({
+      amountIn: undefined,
+      amountOut: undefined,
+    })
+  })
+
+  it("rejects arguments that do not fit the signature instead of encoding a different value", () => {
+    const rejected: ReadonlyArray<readonly [string, ReadonlyArray<unknown>]> = [
+      ["f(bool a)", []],
+      ["f(bool a)", [2]],
+      ["f(string a)", []],
+      ["f(string a)", [undefined]],
+      ["f(uint256 a)", [1.9]],
+      ["f(uint256 a)", ["  "]],
+      ["f(uint256 a)", [Number.MAX_SAFE_INTEGER + 1]],
+      ["f(uint256 a)", [[1]]],
+      ["f(uint256 a)", [1, 2]],
+      ["f(uint256[] a)", [5]],
+      ["f((uint256 a, bool b) x)", [[1]]],
+      ["f((uint256 a, bool b) x)", [[1, true, 3]]],
+      ["f((uint256 a, bool b) x)", [{ a: 1 }]],
+    ]
+    for (const [signature, args] of rejected) {
+      expect(() => encodeCalldataAuto(signature, args)).toThrow()
+    }
+    for (const [arg, encoded] of [[1, 1n], [true, 1n], ["true", 1n], [0, 0n], ["false", 0n]] as const) {
+      expect(encodeCalldataAuto("f(bool a)", [arg]).calldata.slice(10)).toBe(word(encoded))
+    }
+  })
+
+  it("renders bytes inside arrays as hex", () => {
+    // Independently laid out multicall(1, [0x095ea7b3, 0x04e45aaf00]).
+    // Offsets are relative to the first element head after the length word.
+    const calldata = "0x5ae401dc" + word(1n) + word(64n) + word(2n) + word(64n) + word(128n) +
+      word(4n) + "095ea7b3".padEnd(64, "0") + word(5n) + "04e45aaf00".padEnd(64, "0")
+    const data = decodeCalldataAuto(calldata).params[1]!.value
+    expect(data).toBe('["0x095ea7b3","0x04e45aaf00"]')
+    expect(encodeCalldataAuto("multicall(uint256,bytes[])", [1n, data]).calldata).toBe(calldata)
+    const signature = "batch((bytes2 code, uint256 n)[] rows)"
+    const nested = encodeCalldataAuto(signature, [[["0xabcd", 42n]]])
+    expect(decodeCalldataAuto(nested.calldata, { signature }).params[0]!.value).toBe('[["0xabcd","42"]]')
+  })
+
+  it("reports every DevWETH9 function and event, and payability per function", () => {
+    const weth = extractWhatsAbi(DEV_CONTRACT_BYTECODE.DevWETH9)
+    expect(weth.selectorCount).toBe(11)
+    expect(weth.selectors.some((s) => s.selector === "0xdd62ed3e")).toBe(true)
+    expect(weth.events.map((e) => e.eventName).sort()).toEqual(["Approval", "Deposit", "Transfer", "Withdrawal"])
+    expect(weth.selectors.filter((s) => s.payable).map((s) => s.functionName)).toEqual(["deposit"])
+
+    const usdc = extractWhatsAbi(DEV_CONTRACT_BYTECODE.DevUSDC)
+    expect(usdc.selectors.filter((s) => s.payable)).toEqual([])
+    expect(usdc.selectors.every((s) => s.stateMutability === "nonpayable")).toBe(true)
+    // Solidity's older global CALLVALUE guard uses a zero pushed by PUSH1.
+    const guarded = extractWhatsAbi("0x348015600a57600080fd5b5063095ea7b314")
+    expect(guarded.selectors[0]!.payable).toBe(false)
+    // The comparison has no jump, so the function body cannot be located.
+    expect(extractWhatsAbi("0x63095ea7b314").selectors[0]!.stateMutability).toBe("unknown")
+  })
+
+  it("gives every source file an owner in PACKAGE.ts", () => {
+    const manifest = readFileSync(path.join(import.meta.dir, "../PACKAGE.ts"), "utf8")
+    const unowned = readdirSync(import.meta.dir).filter((f) => f.endsWith(".ts") && !manifest.includes(`"src/${f}"`))
+    expect(unowned).toEqual([])
+  })
+})
+
+it("preserves the maximum uint256 allowance in approve calldata", () => {
+  const maxAllowance = ((1n << 256n) - 1n).toString()
+  const encoded = encodeCalldataAuto("approve(address spender, uint256 amount)", [ALICE, maxAllowance])
+
+  expect(encoded.calldata).toBe(`0x095ea7b3${ALICE.slice(2).padStart(64, "0")}${"ff".repeat(32)}`)
 })

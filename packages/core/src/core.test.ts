@@ -92,6 +92,46 @@ describe("@stax/core schemas & ontologies", () => {
     expect(parseStaxUri(`https://${raw}`)).toBeUndefined()
   })
 
+  it("round-trips manifest versions with build metadata through AppId and stax://", () => {
+    const manifest = decodeAppManifest({
+      schemaVersion: 1,
+      creator: VALID_CREATOR,
+      appName: "wallet-browser",
+      appVersion: "1.2.3-rc.1+build.42",
+      entrypoint: "/index.html",
+      resources: { "/index.html": VALID_SHA384 },
+      capabilities: [],
+      sources: [],
+    })
+    const id = formatAppId({ ...manifest, creator: VALID_CREATOR })
+    expect(Schema.decodeUnknownSync(AppId)(id)).toBe(id)
+    expect(parseAppId(id)?.appVersion).toBe(manifest.appVersion)
+    expect(parseStaxUri(`stax://${id}`)?.appId).toBe(id)
+    expect(parseAppId(id + "+extra")).toBeUndefined()
+  })
+
+  it("preserves literal and encoded plus signs in integrity values", () => {
+    const uri = `stax://${VALID_CREATOR}/wallet-browser@0.4.0?integrity=`
+    for (const hash of [VALID_SHA256, VALID_SHA384]) {
+      expect(parseStaxUri(uri + hash)?.expectedIntegrity).toBe(hash)
+      expect(parseStaxUri(uri + encodeURIComponent(hash))?.expectedIntegrity).toBe(hash)
+      expect(parseStaxUri(uri + hash.replace("+", "%20"))).toBeUndefined()
+    }
+  })
+
+  it("excludes fragments from resource paths and queries", () => {
+    const uri = `stax://${VALID_CREATOR}/wallet-browser@0.4.0`
+    expect(parseStaxUri(uri + "#welcome")?.path).toBe("/index.html")
+    expect(parseStaxUri(uri + "/app.js#tab?key=1")?.path).toBe("/app.js")
+    expect(parseStaxUri(uri + "/app%23main.js")?.path).toBe("/app%23main.js")
+    const withQuery = uri + "?integrity=" + encodeURIComponent(VALID_SHA384) + "#main"
+    expect(parseStaxUri(withQuery)?.expectedIntegrity).toBe(VALID_SHA384)
+  })
+
+  it("rejects resource paths outside the manifest path grammar", () => {
+    expect(parseStaxUri(`stax://${VALID_CREATOR}/wallet-browser@0.4.0/bad path`)).toBeUndefined()
+  })
+
   it("validates AppManifest (stax.json) and ServiceDescriptor (EIP-6963 RDNS)", () => {
     const manifest = decodeAppManifest({
       schemaVersion: 1,

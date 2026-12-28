@@ -241,6 +241,20 @@ def vaultLateReclaim : Except BillingVault.VaultError Nat := do
 
 theorem vault_late_reclaim_refunds_everything : vaultLateReclaim.toOption = some 60 := by decide
 
+/-- Use a funded account so an unrelated balance check cannot mask the result. -/
+def vaultOpening (expiry window : Nat) : Except BillingVault.VaultError Nat := do
+  let funded ← BillingVault.deposit emptyVault 1 0 100
+  let opened ← BillingVault.openReservation funded 7 1 0 60 expiry window 100
+  pure (opened.reserved 1 0)
+
+theorem vault_opening_time_boundaries :
+    vaultOpening 400 299 = .error .claimWindowTooShort ∧
+    vaultOpening 399 300 = .error .invalidExpiry ∧
+    vaultOpening 400 300 = .ok 60 ∧
+    vaultOpening (2^64 - 301) 300 = .ok 60 ∧
+    vaultOpening (2^64 - 300) 300 = .error .claimWindowOverflow := by
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
 theorem vault_unsupported_asset_refused :
     (BillingVault.deposit emptyVault 1 5 100).toOption.isNone = true := by decide
 

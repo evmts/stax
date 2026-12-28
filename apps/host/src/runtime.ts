@@ -1,4 +1,5 @@
 import { Effect, Exit, Layer, Scope } from "effect"
+import { simulationAmounts } from "./practice-math.ts"
 import type { EthAddress, HexString, IntegrityHash } from "@stax/core"
 import {
   decodeCalldataAuto,
@@ -20,8 +21,8 @@ import {
   PRACTICE_TIP_CONTRACT,
   executePracticeSwap,
   mintLocalTestnetEth,
-  parseEthToWei,
   readPracticePool,
+  readPracticeQuote,
   resetLocalTestnet,
   runArbitraryTxSimulation,
   runPracticeSwapPreview,
@@ -46,7 +47,7 @@ export interface LazyHostRuntime {
     readonly fromBalanceEth?: string
     readonly blockNumber?: string
     readonly signatureHint?: string
-  }) => Promise<RealSwapPreview | null>
+  }) => Promise<{ readonly preview: RealSwapPreview; readonly isTip: boolean } | null>
   readonly simulateCustomTx: (input: {
     readonly to: EthAddress
     readonly calldata: HexString
@@ -72,6 +73,8 @@ export interface LazyHostRuntime {
     readonly preview: RealSwapPreview
   } | null>
   readonly hasActivePreview: () => boolean
+  /** Read-only local router quote. Never replaces the preview awaiting approval. */
+  readonly quoteSwap: (amountWei: bigint) => Promise<bigint>
   /** Pool reserves, USDC balance, and nonce as the chain holds them now. */
   readonly readPool: () => Promise<PracticePoolState>
   readonly mintFaucet: () => Promise<LocalTestnetMutationResult>
@@ -136,10 +139,14 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
     },
     async resimulateActivePreview(options) {
       if (!activePreview) return null
-      const nextRun = activePreview.runNumber + 1
-      const target: EthAddress = activePreview.isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
-      const nextWei = options?.amountEth ? parseEthToWei(options.amountEth) ?? activePreview.preview.amountInWei : activePreview.preview.amountInWei
-      const slippageBps = options?.slippageBps ?? activePreview.slippageBps
+      const previous = activePreview
+      const nextRun = previous.runNumber + 1
+      const { isTip } = previous
+      const target: EthAddress = isTip ? PRACTICE_TIP_CONTRACT : PRACTICE_SWAP_CONTRACT
+      const amounts = simulationAmounts(options?.amountEth, options?.fromBalanceEth, previous.preview.amountInWei)
+      if ("error" in amounts) return Promise.reject(new Error(amounts.error))
+      const nextWei = amounts.valueWei
+      const slippageBps = options?.slippageBps ?? previous.slippageBps
       const overrides: SimulationOverrides = {
         valueWei: nextWei,
         ...(options?.calldata && options.calldata.trim().startsWith("0x")
@@ -148,9 +155,7 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
         ...(options?.gasLimit && /^\d+$/.test(options.gasLimit.trim())
           ? { gasLimit: BigInt(options.gasLimit.trim()) }
           : {}),
-        ...(options?.fromBalanceEth && parseEthToWei(options.fromBalanceEth) !== null
-          ? { fromBalanceWei: parseEthToWei(options.fromBalanceEth)! }
-          : {}),
+        ...(amounts.fromBalanceWei !== undefined ? { fromBalanceWei: amounts.fromBalanceWei } : {}),
         ...(options?.blockNumber && /^\d+$/.test(options.blockNumber.trim())
           ? { blockNumber: BigInt(options.blockNumber.trim()) }
           : {}),
@@ -163,15 +168,15 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
           overrides,
         }),
       )
-      activePreview = { preview, isTip: activePreview.isTip, slippageBps, runNumber: nextRun }
-      return preview
+      if (activePreview !== previous) return null
+      activePreview = { preview, isTip, slippageBps, runNumber: nextRun }
+      return { preview, isTip }
     },
     async simulateCustomTx(input) {
+      const amounts = simulationAmounts(input.valueEth, input.fromBalanceEth)
+      if ("error" in amounts) return Promise.reject(new Error(amounts.error))
+      const { valueWei, fromBalanceWei: fromBal } = amounts
       customSimRunCount += 1
-      const valueWei = input.valueEth.trim() === "" || input.valueEth.trim() === "0"
-        ? 0n
-        : (parseEthToWei(input.valueEth) ?? 0n)
-      const fromBal = input.fromBalanceEth ? parseEthToWei(input.fromBalanceEth) ?? undefined : undefined
       const gasLimit = input.gasLimit && /^\d+$/.test(input.gasLimit.trim()) ? BigInt(input.gasLimit.trim()) : undefined
       const blockNum = input.blockNumber && /^\d+$/.test(input.blockNumber.trim()) ? BigInt(input.blockNumber.trim()) : undefined
       const res = await runHost(
@@ -211,10 +216,13 @@ export async function createLazyHostRuntime(origin: string): Promise<LazyHostRun
       const current = activePreview
       if (!current) return null
       const executed = await runHost(executePracticeSwap(current.preview, trigger))
-      activePreview = null
+      if (activePreview === current) activePreview = null
       return { executed, isTip: current.isTip, preview: current.preview }
     },
     hasActivePreview: () => activePreview !== null,
+    async quoteSwap(amountWei) {
+      return runHost(readPracticeQuote(amountWei))
+    },
     async readPool() {
       return runHost(readPracticePool())
     },
