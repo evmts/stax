@@ -4,7 +4,9 @@ import Module, { createRequire } from "node:module"
 
 const stub = new URL("./smithers-stub.mjs", import.meta.url).href
 const declarations = new Set(
-  ["../smithers.ts", "../unit.ts", "../../.smithers/FACTORY.ts"].map((file) => new URL(file, import.meta.url).href),
+  ["../smithers.ts", "../unit.ts", "../../.smithers/FACTORY.ts", "../../PACKAGE.ts"].map(
+    (file) => new URL(file, import.meta.url).href,
+  ),
 )
 
 export function resolve(specifier, context, next) {

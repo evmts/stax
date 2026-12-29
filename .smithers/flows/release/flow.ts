@@ -40,7 +40,7 @@ export function buildReleasePlan(input: ReleaseInputType): ReleasePlanType {
 
 export default Flow.make("release", {
   description:
-    "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
+    "Plan a person-only release of stack.tevm.sh. Even with dryRun set to false, this flow only returns steps.",
   capabilities: ["fs:read:**", "proc:spawn:bun *", "proc:spawn:pnpm *"],
   modelInvocable: false,
   payload: {

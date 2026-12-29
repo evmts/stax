@@ -15,6 +15,8 @@ const workspaceDirs = [
 ]
 const inputs = [
   "package.json",
+  "PACKAGE.ts",
+  "tsconfig.json",
   ".smithers/check-graph.mjs",
   ".smithers/FACTORY.ts",
   ".smithers/factory.json",
@@ -26,7 +28,7 @@ const inputs = [
   ...workspaceDirs.flatMap((dir) => [`${dir}/package.json`, `${dir}/PACKAGE.ts`]),
 ]
 
-function runCheck({ edit, flags = [] } = {}) {
+function runCheck({ edit, editPackage, flags = [] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "stax-graph-"))
   try {
     for (const input of inputs) {
@@ -39,6 +41,10 @@ function runCheck({ edit, flags = [] } = {}) {
       const projection = JSON.parse(readFileSync(target, "utf8"))
       edit(projection)
       writeFileSync(target, JSON.stringify(projection))
+    }
+    if (editPackage) {
+      const target = join(dir, "PACKAGE.ts")
+      writeFileSync(target, editPackage(readFileSync(target, "utf8")))
     }
     return spawnSync(process.execPath, [...flags, join(dir, ".smithers/check-graph.mjs")], {
       encoding: "utf8",
@@ -76,13 +82,37 @@ for (const [name, edit, expected] of [
   })
 }
 
-test("lint inputs cover every tsconfig include and the installed toolchain", () => {
-  const source = readFileSync(join(root, "PACKAGE.ts"), "utf8")
-  const lint = source.slice(source.indexOf("const lint ="), source.indexOf("const graph ="))
-  const data = [...lint.matchAll(/S\.(?:file|glob)\("([^"]+)"\)/g)].map((match) => match[1])
-  const { include } = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8"))
-  const covered = (pattern) =>
-    data.some((entry) => entry === pattern || (entry.endsWith("/**") && pattern.startsWith(entry.slice(0, -2))))
-  const required = [...include, "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]
-  assert.deepEqual(required.filter((pattern) => !covered(pattern)), [])
-})
+for (const [input, expected] of [
+  ['S.file("pnpm-lock.yaml"),', /missing lint input: pnpm-lock\.yaml/],
+  ['S.glob("fuzz/**"),', /missing lint input: fuzz\/\*\*\/\*\.ts/],
+]) {
+  test(`rejects commented-out lint input ${input}`, () => {
+    const result = runCheck({ editPackage: (source) => source.replace(input, `// ${input}`) })
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stderr, expected)
+  })
+}
+
+for (const [name, editPackage, expected] of [
+  ["a lint target without an input list", (source) => source.replace("const lint = S.Shell.Test({", "const lint = S.Shell.Run({"), /lint target has no input list/],
+  ["an excluded lint glob", (source) => source.replace('S.glob("fuzz/**"),', 'S.glob("fuzz/**", { exclude: ["fuzz/**"] }),'), /missing lint input: fuzz\/\*\*\/\*\.ts/],
+  ["a lint glob list with an exclusion", (source) => source.replace('S.glob("fuzz/**"),', 'S.glob(["fuzz/**", "!fuzz/**"]),'), /missing lint input: fuzz\/\*\*\/\*\.ts/],
+]) {
+  test(`rejects ${name}`, () => {
+    const result = runCheck({ editPackage })
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stderr, expected)
+  })
+}
+
+for (const list of ['S.glob(["fuzz/**", "missing/**"]),', '...S.glob(["fuzz/**", "missing/**"]),']) {
+  test(`accepts lint globs declared as ${list}`, () => {
+    const result = runCheck({
+      editPackage: (source) => {
+        assert.ok(source.includes('S.glob("fuzz/**"),'))
+        return source.replace('S.glob("fuzz/**"),', list)
+      },
+    })
+    assert.equal(result.status, 0, result.stderr)
+  })
+}

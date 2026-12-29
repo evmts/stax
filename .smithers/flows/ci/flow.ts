@@ -41,7 +41,7 @@ export function buildCiPlan(input: CiInputType): CiPlanType {
 
 export default Flow.make("ci", {
   description:
-    "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph parity, and security checks).",
+    "Plan Stax CI checks and optional builds. A separate runner must execute the commands and targets.",
   capabilities: ["fs:read:**", "proc:spawn:bun *", "proc:spawn:node *", "proc:spawn:forge *"],
   modelInvocable: true,
   payload: {

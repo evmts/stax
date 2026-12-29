@@ -4,8 +4,8 @@
   "flows": [
     {
       "id": "ci",
-      "description": "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph parity, and security checks).",
-      "summary": "Run full Stax trusted CI (typecheck, Bun unit/fuzz suites, Foundry contracts, graph & security checks).",
+      "description": "Plan Stax CI checks and optional builds. A separate runner must execute the commands and targets.",
+      "summary": "Plan Stax CI checks and optional builds.",
       "featured": true,
       "kind": "ts",
       "path": ".smithers/flows/ci/flow.ts",
@@ -16,8 +16,8 @@
     },
     {
       "id": "gate",
-      "description": "Run trusted merge gate (Lean 4 proofs with 0 sorrys, native stax-oracle differential fuzzing, Foundry invariants, and Uphill backpressure).",
-      "summary": "Run trusted merge gate (Lean 4 proofs with 0 sorrys, SRI verifier fuzzing, Foundry fuzzing, Uphill metrics).",
+      "description": "Plan required merge checks, including the zero-sorry rule and optional oracle test. This flow returns requirements only.",
+      "summary": "Plan the merge checks for a change.",
       "featured": true,
       "kind": "ts",
       "path": ".smithers/flows/gate/flow.ts",
@@ -34,8 +34,8 @@
     },
     {
       "id": "greenfield-app",
-      "description": "Plan and verify a greenfield local-first Ethereum app on Stax with SRI sealing and Base AppEntrypoint registration.",
-      "summary": "Scaffold, verify, and seal a local-first Stax Ethereum app with stax.json SRI manifest and Base entrypoint.",
+      "description": "Plan a Stax app scaffold, requested capabilities, verification and registration. This flow returns steps only.",
+      "summary": "Plan a greenfield Stax app and its verification steps.",
       "featured": true,
       "kind": "ts",
       "path": ".smithers/flows/greenfield-app/flow.ts",
@@ -46,8 +46,8 @@
     },
     {
       "id": "uphill",
-      "description": "Run 6-category Uphill backpressure checks across Lean verification, correctness, testing, security, footprint, and read-only wiki link hygiene.",
-      "summary": "Run Uphill backpressure checks across Lean verification, secret/path security, and wiki link hygiene.",
+      "description": "Plan Uphill checks, benchmarks and audit reporting. A separate runner must execute the selected commands.",
+      "summary": "Plan Uphill checks and optional benchmarks and reporting.",
       "featured": true,
       "kind": "ts",
       "path": ".smithers/flows/uphill/flow.ts",
@@ -58,8 +58,8 @@
     },
     {
       "id": "release",
-      "description": "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
-      "summary": "Deploy verified stack.tevm.sh edge worker via Alchemy-Effect using private DeploymentConfig layer (personOnly).",
+      "description": "Plan a person-only release of stack.tevm.sh. Even with dryRun set to false, this flow only returns steps.",
+      "summary": "Plan a person-only release of stack.tevm.sh.",
       "featured": false,
       "kind": "ts",
       "path": ".smithers/flows/release/flow.ts",
@@ -70,8 +70,8 @@
     },
     {
       "id": "gardening",
-      "description": "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
-      "summary": "Daily repository gardening across graph parity, VibeLang typecheck, Bun/Foundry tests, Uphill metrics, and docs hygiene.",
+      "description": "Check the gardening prompt, graph and Uphill metrics. Run typecheck and workspace tests when Bun is available.",
+      "summary": "Check the gardening prompt, graph and Uphill metrics. Run typecheck and workspace tests when Bun is available.",
       "featured": false,
       "kind": "ts",
       "path": ".smithers/workflows/gardening.ts",
@@ -97,22 +97,22 @@
     {
       "event": "change.opened",
       "flow": ["ci", "gate"],
-      "description": "Run trusted CI and formal verification merge gate on every opened Change"
+      "description": "Plan CI and merge checks when a change opens"
     },
     {
       "event": "change.updated",
       "flow": ["ci", "gate"],
-      "description": "Re-run trusted CI and formal verification gate on every updated Change"
+      "description": "Plan CI and merge checks when a change is updated"
     },
     {
       "event": "change.landed",
       "flow": ["uphill"],
-      "description": "Refresh Uphill backpressure metrics after landing on main"
+      "description": "Plan Uphill checks after landing on main"
     },
     {
       "event": "schedule:0 6 * * *",
       "flow": "uphill",
-      "description": "Daily verification, security, and documentation backpressure check"
+      "description": "Prepare the daily Uphill plan"
     }
   ],
   "github": {
