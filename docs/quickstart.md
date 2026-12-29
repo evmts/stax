@@ -110,6 +110,7 @@ Wire your app against universal Effect service ports from `@stax/services` and `
 import { Effect } from "effect"
 import { WalletService, ExplorerService } from "@stax/services"
 import { StaxNode } from "@stax/node"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { makeWebHostLayers } from "@stax/host"
 
 const program = Effect.gen(function* () {
@@ -127,11 +128,13 @@ const program = Effect.gen(function* () {
 const result = await Effect.runPromise(
   program.pipe(
     Effect.provide(
-      makeWebHostLayers("0x1111111111111111111111111111111111111111")
+      makeWebHostLayers("0x1111111111111111111111111111111111111111", ExecutionEngineLocal)
     )
   )
 )
 ```
+
+`ExecutionEngineLocal` runs the snippet in Bun. In a browser bundle, pass `ExecutionEngineWeb` from `@stax/node/engine-web` instead.
 
 Every package declares its build and test graph in `PACKAGE.ts` and registers ownership in `factory/smithers.ts`. Verify graph parity at any time:
 

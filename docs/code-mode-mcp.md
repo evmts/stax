@@ -131,7 +131,47 @@ When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow
 
 - **Local stdio:** `bun --cwd /path/to/stax packages/mcp/src/stdio.ts` from a checkout (free forever, zero hosted metering). No Stax package is published to npm yet, and the npm package named `stax` is unrelated to this project. Client registration commands are in the [Quickstart](./quickstart.md).
 - **Local Host + 2-Way CLI/MCP SSE Bridge (`bun run dev:host`):** `scripts/stax-local-host.mjs` serves the Brotli/Gzip sealed `apps/host/dist/` bundle on `http://127.0.0.1:4177` alongside `POST /api/mcp` and session-authenticated 2-way SSE bridge endpoints (`GET /api/agent/status`, `GET /api/agent/events`, `POST /api/agent/connect`, `POST /api/agent/message`, `POST /api/agent/stop`, `POST /api/agent/disconnect`) for local Claude Code, Codex, and external MCP clients.
-- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot, auth, otcAdminToken }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
+
+The HTTP handler fails closed. Without `auth`, every JSON-RPC request returns HTTP 401. For loopback development only, `allowUnauthenticatedLocalDev: true` replaces `auth`. Minting reads the admin token from the `x-stax-admin-token` header, not from `Authorization`, and returns HTTP 403 when `otcAdminToken` is not configured. `tools/call` requires the `mcp:run` scope and returns HTTP 403 without it.
+
+```ts
+import { createStaxMcpServer, makeMcpAuthService } from "@stax/mcp"
+
+const otcAdminToken = crypto.randomUUID()
+const server = createStaxMcpServer({
+  workspaceRoot: process.cwd(),
+  auth: makeMcpAuthService(),
+  otcAdminToken
+})
+
+const post = (path: string, headers: Record<string, string>, body: unknown) =>
+  server.handleHttpRequest(
+    new Request(`http://127.0.0.1${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body)
+    })
+  )
+
+const minted = await post("/mcp/auth/otc", { "x-stax-admin-token": otcAdminToken }, {
+  issuer: "operator",
+  tenant: "evmts/stax",
+  tier: "trusted:agent",
+  scopes: ["mcp:run"]
+})
+const { code } = await minted.json()
+
+const redeemed = await post("/mcp/auth/redeem", {}, { code })
+const { token } = await redeemed.json()
+
+const response = await post("/mcp", { authorization: `Bearer ${token}` }, {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/call",
+  params: { name: "run", arguments: { code: "return done({ ok: true })" } }
+})
+```
 
 ## Related Guides
 

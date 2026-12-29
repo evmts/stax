@@ -125,8 +125,9 @@ A wallet for a live network therefore never signs from a fork with local edits, 
 Bundles with more than one call or with `blockOverrides` are refused. A bundle whose prestate omits an account the call reads, such as one built from `prestateTracer` in diffMode, fails closed.
 
 ```ts
-import { Effect } from "effect"
-import { StaxNode, StaxNodeLayer } from "@stax/node"
+import { Effect, Layer } from "effect"
+import { StaxNode, StaxNodeLayer, devChainGenesis } from "@stax/node"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { WalletService, WalletServiceMemory } from "@stax/services"
 
 const signOnLocalChain = Effect.gen(function* () {
@@ -147,7 +148,23 @@ const signOnLocalChain = Effect.gen(function* () {
   const simulation = yield* node.simulateBeforeSign(tx)
   return yield* wallet.signTransaction({ tx, simulation, trigger: "user" })
 })
+
+const account = "0x1111111111111111111111111111111111111111"
+const attestationSecret = crypto.randomUUID()
+const layers = Layer.mergeAll(
+  StaxNodeLayer({
+    mode: "trusted_local",
+    chainId: 8453,
+    attestationSecret,
+    initialAccounts: devChainGenesis({ accounts: { [account]: 10n ** 18n } })
+  }).pipe(Layer.provide(ExecutionEngineLocal)),
+  WalletServiceMemory(account, attestationSecret, "local_dev")
+)
+
+const signed = await Effect.runPromise(signOnLocalChain.pipe(Effect.provide(layers)))
 ```
+
+The node and the wallet must share one attestation secret, or the wallet cannot verify the receipt. The wallet also needs the `local_dev` scope, because the default `canonical` scope refuses `local_evm` receipts.
 
 ## 3. Unified Node, Simulator Studio v2 and Local-First Explorer
 

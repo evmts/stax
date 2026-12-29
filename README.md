@@ -32,7 +32,7 @@ Stax sits at the **application and framework layer of the Tevm Ethereum stack**:
 - **`apps/site/`** (`@stax/site`) — Archival Instrument Folio marketing site with live Chromium AVIF/WebM specimens, 2x contact sheet, and interactive WebCrypto SHA-384 Tamper Lab.
 - **`apps/desktop/`** (`@stax/desktop`) — Electrobun native host wrapper with loopback-only server, single-instance token auth, OS Keychain wallet isolation, and `stax://` custom scheme integrity verifier.
 - **`infra/`** (`@stax/infra`) — Alchemy-Effect IaC for `stack.tevm.sh` (`StaxEdge` Worker, `SyncRoom` Durable Object, `AppArtifacts` R2 bucket) with private `DeploymentConfig` Effect service isolation.
-- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth`, `Wallet`, `NonVacuity` — 178 theorems with zero `sorry`s, axiom-audited by `formal/AuditAxioms.lean`) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`, `fuzz/lean-oracle.fuzz.test.ts`).
+- **`formal/`** — Lean 4 formal proofs (`Integrity`, `Capabilities`, `BillingVault`, `NodeRouter`, `SyncJournal`, `McpAuth`, `Wallet`, `ReservationBacking`, `PracticeMath`, `NonVacuity` — 241 theorems with zero `sorry`s, axiom-audited by `formal/AuditAxioms.lean`) plus the native `stax-oracle` differential oracle (`scripts/diff-oracle.test.ts`, `fuzz/lean-oracle.fuzz.test.ts`).
 - **`verify/smt/`** — Fail-closed Z3 SMT-LIB2 suite. Every theorem models production functions whose exact source text is hash-pinned in `model_pins.json`, so source drift fails CI until the model is reviewed.
 - **`fuzz/`** — Seeded model-based and adversarial fuzzers for the wallet, MCP auth, capabilities and broker grants, sync journal, simulator and untrusted-input parsers.
 - **[`SAFETY.md`](./SAFETY.md)** — Zero-drift audit of every security boundary operation, enforced by `scripts/check-safety-audit.py`.
@@ -151,10 +151,10 @@ Every number below was measured by one run of the listed command in a 4 vCPU Lin
 | --- | --- | --- |
 | Unit, integration and regression tests | `bun run test` | 86 tests pass, 0 fail |
 | Foundry unit, fuzz and invariant suites | `bun run test:contracts` | 31 tests pass, 0 fail |
-| Lean 4 proofs | `bun run test:formal` | 8 modules, 178 named theorems, 0 `sorry`, warnings are errors |
-| Lean axiom audit | `lake env lean AuditAxioms.lean` | 483 theorem constants, 0 disallowed axioms |
+| Lean 4 proofs | `bun run test:formal` | 10 modules, 241 named theorems, 0 `sorry`, warnings are errors |
+| Lean axiom audit | `lake env lean AuditAxioms.lean` | 625 theorem constants, 0 disallowed axioms |
 | Lean differential oracle | `bun run test:oracle` | 16,305 randomized wallet, capability and sync transitions plus 3,094 vectors across 6 domains, 0 discrepancies |
-| Z3 SMT suite | `bun run test:smt` | 15 theorems `unsat`, 15 vacuity checks `sat`, 14 production source pins |
+| Z3 SMT suite | `bun run test:smt` | 16 theorems `unsat`, 16 vacuity checks `sat`, 18 production source pins |
 | Safety audit | `bun run check:safety` | 199 audited scopes, 850 boundary operations, 0 drift |
 | Seeded fuzzers | `bun run fuzz` | 121,585 vectors across 7 suites, 0 failures |
 | Parity benchmark | `bun run bench:parity` | 8 targets, 288,072 parity checks, 0 mismatches |

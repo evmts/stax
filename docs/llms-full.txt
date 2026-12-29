@@ -127,6 +127,7 @@ Wire your app against universal Effect service ports from `@stax/services` and `
 import { Effect } from "effect"
 import { WalletService, ExplorerService } from "@stax/services"
 import { StaxNode } from "@stax/node"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { makeWebHostLayers } from "@stax/host"
 
 const program = Effect.gen(function* () {
@@ -144,11 +145,13 @@ const program = Effect.gen(function* () {
 const result = await Effect.runPromise(
   program.pipe(
     Effect.provide(
-      makeWebHostLayers("0x1111111111111111111111111111111111111111")
+      makeWebHostLayers("0x1111111111111111111111111111111111111111", ExecutionEngineLocal)
     )
   )
 )
 ```
+
+`ExecutionEngineLocal` runs the snippet in Bun. In a browser bundle, pass `ExecutionEngineWeb` from `@stax/node/engine-web` instead.
 
 Every package declares its build and test graph in `PACKAGE.ts` and registers ownership in `factory/smithers.ts`. Verify graph parity at any time:
 
@@ -512,8 +515,9 @@ A wallet for a live network therefore never signs from a fork with local edits, 
 Bundles with more than one call or with `blockOverrides` are refused. A bundle whose prestate omits an account the call reads, such as one built from `prestateTracer` in diffMode, fails closed.
 
 ```ts
-import { Effect } from "effect"
-import { StaxNode, StaxNodeLayer } from "@stax/node"
+import { Effect, Layer } from "effect"
+import { StaxNode, StaxNodeLayer, devChainGenesis } from "@stax/node"
+import { ExecutionEngineLocal } from "@stax/node/engine-local"
 import { WalletService, WalletServiceMemory } from "@stax/services"
 
 const signOnLocalChain = Effect.gen(function* () {
@@ -534,7 +538,23 @@ const signOnLocalChain = Effect.gen(function* () {
   const simulation = yield* node.simulateBeforeSign(tx)
   return yield* wallet.signTransaction({ tx, simulation, trigger: "user" })
 })
+
+const account = "0x1111111111111111111111111111111111111111"
+const attestationSecret = crypto.randomUUID()
+const layers = Layer.mergeAll(
+  StaxNodeLayer({
+    mode: "trusted_local",
+    chainId: 8453,
+    attestationSecret,
+    initialAccounts: devChainGenesis({ accounts: { [account]: 10n ** 18n } })
+  }).pipe(Layer.provide(ExecutionEngineLocal)),
+  WalletServiceMemory(account, attestationSecret, "local_dev")
+)
+
+const signed = await Effect.runPromise(signOnLocalChain.pipe(Effect.provide(layers)))
 ```
+
+The node and the wallet must share one attestation secret, or the wallet cannot verify the receipt. The wallet also needs the `local_dev` scope, because the default `canonical` scope refuses `local_evm` receipts.
 
 ## 3. Unified Node, Simulator Studio v2 and Local-First Explorer
 
@@ -778,7 +798,47 @@ When `isPersonOnlyFlow(flowName)` is `true` and `trigger === "agent"`, `callFlow
 
 - **Local stdio:** `bun --cwd /path/to/stax packages/mcp/src/stdio.ts` from a checkout (free forever, zero hosted metering). No Stax package is published to npm yet, and the npm package named `stax` is unrelated to this project. Client registration commands are in the [Quickstart](./quickstart.md).
 - **Local Host + 2-Way CLI/MCP SSE Bridge (`bun run dev:host`):** `scripts/stax-local-host.mjs` serves the Brotli/Gzip sealed `apps/host/dist/` bundle on `http://127.0.0.1:4177` alongside `POST /api/mcp` and session-authenticated 2-way SSE bridge endpoints (`GET /api/agent/status`, `GET /api/agent/events`, `POST /api/agent/connect`, `POST /api/agent/message`, `POST /api/agent/stop`, `POST /api/agent/disconnect`) for local Claude Code, Codex, and external MCP clients.
-- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` with admin Bearer token and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
+- **Programmatic HTTP handler:** `createStaxMcpServer({ workspaceRoot, auth, otcAdminToken }).handleHttpRequest(request)` serves JSON-RPC 2.0 `POST /mcp` and `POST /api/mcp` (`initialize`, `ping`, `tools/list`, `tools/call`), auth endpoints (`POST /mcp/auth/otc` and `POST /mcp/auth/redeem`), and returns HTTP 202 for notifications.
+
+The HTTP handler fails closed. Without `auth`, every JSON-RPC request returns HTTP 401. For loopback development only, `allowUnauthenticatedLocalDev: true` replaces `auth`. Minting reads the admin token from the `x-stax-admin-token` header, not from `Authorization`, and returns HTTP 403 when `otcAdminToken` is not configured. `tools/call` requires the `mcp:run` scope and returns HTTP 403 without it.
+
+```ts
+import { createStaxMcpServer, makeMcpAuthService } from "@stax/mcp"
+
+const otcAdminToken = crypto.randomUUID()
+const server = createStaxMcpServer({
+  workspaceRoot: process.cwd(),
+  auth: makeMcpAuthService(),
+  otcAdminToken
+})
+
+const post = (path: string, headers: Record<string, string>, body: unknown) =>
+  server.handleHttpRequest(
+    new Request(`http://127.0.0.1${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body)
+    })
+  )
+
+const minted = await post("/mcp/auth/otc", { "x-stax-admin-token": otcAdminToken }, {
+  issuer: "operator",
+  tenant: "evmts/stax",
+  tier: "trusted:agent",
+  scopes: ["mcp:run"]
+})
+const { code } = await minted.json()
+
+const redeemed = await post("/mcp/auth/redeem", {}, { code })
+const { token } = await redeemed.json()
+
+const response = await post("/mcp", { authorization: `Bearer ${token}` }, {
+  jsonrpc: "2.0",
+  id: 1,
+  method: "tools/call",
+  params: { name: "run", arguments: { code: "return done({ ok: true })" } }
+})
+```
 
 ## Related Guides
 
@@ -815,7 +875,7 @@ flowchart TB
 
 ## 1. Lean 4 Formal Proof Architecture (`formal/StaxFormal/`)
 
-All formal proofs compile under Lean 4.35.0 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (178 named theorems across 8 modules). `formal/AuditAxioms.lean` then walks all 483 theorem constants and fails if any proof depends on an axiom other than `propext`, `Classical.choice` or `Quot.sound`, which also rejects `sorry` and `native_decide`. Run the full formal check with:
+All formal proofs compile under Lean 4.35.0 (`formal/lean-toolchain`) with **zero `sorry` placeholders** and `-DwarningAsError=true` (241 named theorems across 10 modules). `formal/AuditAxioms.lean` then walks all 625 theorem constants and fails if any proof depends on an axiom other than `propext`, `Classical.choice` or `Quot.sound`, which also rejects `sorry` and `native_decide`. Run the full formal check with:
 
 ```bash
 bun run test:formal
@@ -830,6 +890,8 @@ bun run test:formal
 | `StaxFormal.SyncJournal` | `@stax/services` (`SyncService`, `JournalStore`) | Monotonic `(cursor, generation)` fencing rejects stale generations and hash-chain tampering |
 | `StaxFormal.McpAuth` | `@stax/mcp` (`McpAuthService`) | Single-use `smotc_` replay rejection, strict scope attenuation on `delegateToken`, `person:only` exclusion |
 | `StaxFormal.Wallet` | `@stax/services` (`WalletService`) | `approve_ok_requires_verified_simulation`, `approve_agent_never_ok`, `sign_agent_never_ok`, `sign_ok_requires_recorded_approval`, `approve_then_sign_bounded_by_receipt`, `opaqueRawSign_always_refused` |
+| `StaxFormal.ReservationBacking` | `StaxBillingVault.sol` | Every reachable vault state keeps both reserved balances equal to the open reservations' unsettled remainders (`trace_backed`), so an expired reservation can always be reclaimed (`reachable_reclaim_succeeds`) |
+| `StaxFormal.PracticeMath` | `@stax/host` (`practice-math.ts`) | `empty_pool`, `positive_denominator`, `exact_rounding`, `reserve_never_drained` |
 | `StaxFormal.NonVacuity` | All modules | Concrete witnesses closed by `decide`: every success path the safety theorems mention is reachable, and each refusal path refuses a concrete hostile input |
 
 ## 2. Native `stax-oracle` Differential Fuzzing
@@ -861,7 +923,7 @@ bun run test:smt
 | `sync_fencing_*` (2) | `applyFencedEvent` | Accepted events strictly advance the cursor, and a redelivered or stale event is refused |
 | `wallet_signature_bounded_by_simulation_expiry` | `makeMemoryWalletService` | No signature after the envelope or its simulation receipt expires, whatever expiry the caller claims |
 
-`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 16 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
+`verify/smt/model_pins.json` stores the SHA-256 of the exact source text of all 18 modeled functions and of every proof file. Editing one character of a pinned function fails `python3 verify/smt/run_smt_suite.py --check` until a person reviews the model and runs `--update-pins`. `--self-test` proves that the gate fails closed: a mutated pin, a false claim, contradictory hypotheses, a missing marker and a malformed query are all rejected.
 
 ## 4. Zero-Drift Safety Audit (`SAFETY.md`)
 
@@ -1052,7 +1114,7 @@ If the `meterOperator` goes offline or fails to close a finished job, customer r
 - Refunds `refunded = r.maxAmount - r.settledAmount` from `reservedBalance` back to `freeBalance`.
 - The customer immediately calls `withdraw(asset, refunded)` to pull funds back to their wallet.
 
-Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves this succeeds unconditionally after `claimWindowEnd`, preserves 3-bucket conservation, and leaves every other account's balances unchanged.
+Lean 4 theorem `closeReservation_permissionless_reclaim_after_window` proves this succeeds after `claimWindowEnd` when the remainder is within both reserved balances, preserves 3-bucket conservation, and leaves every other account's balances unchanged. `ReservationBacking.reachable_reclaim_succeeds` proves those balance bounds hold after any trace from the empty vault.
 
 ## 5. Account Standings (`0 = New`, `1 = Paid`, `2 = Enterprise`)
 

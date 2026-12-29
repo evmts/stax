@@ -71,6 +71,8 @@ PINS: Dict[str, Tuple[str, str]] = {
     "vault.openReservation": (VAULT, "openReservation"),
     "vault.settleCumulative": (VAULT, "settleCumulative"),
     "vault._closeReservation": (VAULT, "_closeReservation"),
+    "vault.closeReservation": (VAULT, "closeReservation"),
+    "vault.reclaimExpired": (VAULT, "reclaimExpired"),
     "vault.withdraw": (VAULT, "withdraw"),
     "vault.claimFees": (VAULT, "claimFees"),
     "vault.claimFeesAmount": (VAULT, "claimFeesAmount"),
@@ -117,7 +119,13 @@ THEOREMS: Tuple[Theorem, ...] = (
     ),
     Theorem(
         "vault_close_authorization_window",
-        ("vault._closeReservation", "vault.openReservation", "vault.settleCumulative"),
+        (
+            "vault._closeReservation",
+            "vault.closeReservation",
+            "vault.reclaimExpired",
+            "vault.openReservation",
+            "vault.settleCumulative",
+        ),
         "a non-operator can close only after the claim window, the payer can always reclaim after it, and the operator gets >= 600 s",
     ),
     Theorem(

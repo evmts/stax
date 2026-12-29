@@ -1,6 +1,7 @@
 import StaxFormal.Integrity
 import StaxFormal.Capabilities
 import StaxFormal.BillingVault
+import StaxFormal.ReservationBacking
 import StaxFormal.NodeRouter
 import StaxFormal.SyncJournal
 import StaxFormal.McpAuth
