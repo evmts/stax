@@ -5,6 +5,7 @@ import { HostPlatform } from "@stax/host"
 import { sealManifest } from "@stax/integrity"
 import { StaxNode } from "@stax/node"
 import { WalletService } from "@stax/services"
+import electrobun from "../../electrobun.config.ts"
 import {
   INSTANCE_TOKEN_HEADER,
   LOOPBACK_HOST,
@@ -20,6 +21,67 @@ const OTHER = "0x2222222222222222222222222222222222222222"
 const enc = new TextEncoder()
 
 describe("@stax/desktop Electrobun native host wrapper", () => {
+  it("accepts exactly one matching nonempty instance header after Fetch normalization", async () => {
+    // All words of length 0..2 over {a, A}, and all ordered lists of 0..2 such fields.
+    // The model uses the original fields, independent of how Fetch combines them.
+    const words = ["", "a", "A", "aa", "aA", "Aa", "AA"]
+    const lists = [
+      [],
+      ...words.map((word) => [word]),
+      ...words.flatMap((first) => words.map((second) => [first, second])),
+    ]
+    const header = electrobun.runtime.singleInstanceTokenHeader
+    for (const instanceToken of words) {
+      const handler = createDesktopLoopbackHandler({ port: 4173, instanceToken, bundles: new Map() })
+      for (const fields of lists) {
+        const headers: [string, string][] = fields.map((value, index) => [
+          index === 0 ? header.toUpperCase() : header,
+          ` ${value}\t`,
+        ])
+        const response = await handler(new Request("http://127.0.0.1:4173/health", { headers }))
+        const accepted = fields.length === 1 && instanceToken !== "" && fields[0] === instanceToken
+        expect(response.status, JSON.stringify({ instanceToken, fields })).toBe(accepted ? 200 : 401)
+        expect(await response.json()).toEqual(
+          accepted
+            ? { ok: true, host: "127.0.0.1", runtime: "electrobun" }
+            : { error: "Unauthorized: invalid single-instance token" },
+        )
+      }
+    }
+  })
+
+  it("keeps two loopback handlers independent across health, scheme, and host requests", async () => {
+    function makeInstance(port: number, instanceToken: string) {
+      const handler = createDesktopLoopbackHandler({ port, instanceToken, bundles: new Map() })
+      return {
+        instanceToken,
+        request(path: string, token: string) {
+          const headers = { [electrobun.runtime.singleInstanceTokenHeader]: token }
+          return handler(new Request(`http://127.0.0.1:${port}${path}`, { headers }))
+        },
+      }
+    }
+
+    const first = makeInstance(4173, "0".repeat(64))
+    const second = makeInstance(4174, "0".repeat(63) + "1")
+    for (const [instance, other] of [[first, second], [second, first]] as const) {
+      for (const path of ["/health", "/scheme?uri=stax%3A%2F%2Fexample", "/"]) {
+        const response = await instance.request(path, other.instanceToken)
+        expect(response.status, path).toBe(401)
+        expect(response.headers.get("content-type")).toBe("application/json")
+        expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+        expect(response.headers.get("cache-control")).toBe("no-store")
+        expect(response.headers.get("referrer-policy")).toBe("no-referrer")
+        expect(response.headers.has("x-stax-verified")).toBe(false)
+        expect(await response.json()).toEqual({ error: "Unauthorized: invalid single-instance token" })
+      }
+      const own = await instance.request("/health?view=desktop", instance.instanceToken)
+      expect(own.status).toBe(200)
+      expect(own.headers.get("cache-control")).toBe("no-store")
+      expect(own.headers.get("referrer-policy")).toBe("no-referrer")
+    }
+  })
+
   it("refuses non-loopback host bindings, enforces single-instance token auth, and sends strict security headers", async () => {
     const token = generateInstanceToken()
     expect(token).toHaveLength(64)
