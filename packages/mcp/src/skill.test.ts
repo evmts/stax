@@ -93,17 +93,6 @@ describe("skills/stax/SKILL.md", () => {
 const STAX_PACKAGE_RUNNER =
   /\b(?:bunx|npx|pnpx|pnpm dlx|yarn dlx|bun x)\s+(?:-\S+\s+)*stax(?:@[\w.-]+)?(?![\w@/-])|(?<![\w@/.-])stax mcp\b/
 
-/**
- * `wiki/` lines that still print the command. Engineering work may not write to `wiki/` (AGENTS.md
- * section 4), and the server serves these pages to agents through `wiki/read`, so the scan reads them
- * and holds the list to what evmts/stax#3 tracks. Delete an entry when the wiki owner fixes its line.
- */
-const KNOWN_STALE_WIKI_LINES: ReadonlyArray<string> = [
-  "wiki/Code-Mode-MCP.md: - **Local:** `bunx stax mcp` (stdio JSON-RPC 2.0) or `http://127.0.0.1:47474/mcp` (Electrobun local host, free forever).",
-  "wiki/Design-Language.md: │ stax mcp                                                Copy  │",
-  "wiki/PRD.md: 1. Switches to Creator Mode or copies the single MCP snippet (`https://stack.tevm.sh/mcp` or `bunx stax mcp`) into Claude Code, Codex, or Antigravity.",
-]
-
 /** Lines of `files` that run the unrelated package, as `file: line`. A line that warns against it is exempt. */
 function packageRunnerLines(files: ReadonlyArray<string>): ReadonlyArray<string> {
   return files.flatMap((file) =>
@@ -141,11 +130,10 @@ describe("how the docs tell a person to start the MCP server", () => {
     expect(packageRunnerLines(surfaces)).toEqual([])
   })
 
-  it("lets no new wiki line print the command, beyond the lines the wiki owner has yet to fix", () => {
+  it("never prints the command in the wiki, which the server serves to agents through `wiki/read`", () => {
     const wiki = textFiles("wiki")
     expect(wiki).toContain("wiki/Code-Mode-MCP.md")
-    const unexpected = packageRunnerLines(wiki).filter((line) => !KNOWN_STALE_WIKI_LINES.includes(line))
-    expect(unexpected).toEqual([])
+    expect(packageRunnerLines(wiki)).toEqual([])
   })
 
   it("recognises each way of running an npm package named stax, and leaves real commands alone", () => {

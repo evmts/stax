@@ -53,7 +53,7 @@ flowchart TD
 6. User can inspect any tx/block inline via the swappable **Explorer Service** and click **Replay locally** in WASM ZEVM, or swap out the default Wallet or Explorer service with any EIP-6963-announced Effect Service.
 
 ### Journey B: Builder in Creator Mode (Bring Your Own Agent)
-1. Switches to Creator Mode or copies the single MCP snippet (`https://stack.tevm.sh/mcp` or `bunx stax mcp`) into Claude Code, Codex, or Antigravity.
+1. Switches to Creator Mode or copies the single MCP snippet (`https://stack.tevm.sh/mcp` or `bun --cwd /path/to/stax packages/mcp/src/stdio.ts`) into Claude Code, Codex, or Antigravity.
 2. Agent executes Code-Mode `run` cells (`await ctx.call(...)`) against the project's **code-synced Obsidian wiki**, **`jj` Mythical History** linear stack, isolated **sandboxes**, and **Greenfield Workflow**.
 3. Greenfield scaffolds a stock VibeLang (`0.0.15`) + Effect `4.1.6` + `@effect/ui` + `@tevm/effect` + `voltaire-effect` + Foundry + Alchemy-Effect + Lean 4 + Uphill app in seconds using Bazel-like cached `@smthrs/targets` (`WORKSPACE.ts` / `PACKAGE.ts`).
 4. In Creator Mode's chat shell, the builder views live cards (Build DAG, Mythical History diffs, Uphill score, Live Preview) and clicks **Maximize** (user-only) to inspect full-screen without remounting, then hits `Escape` to drop back into chat.
